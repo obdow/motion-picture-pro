@@ -23,7 +23,9 @@ vec3 hlg2sdr(vec3 c){ return pow(knee(M27*(hlgLight(c)*1000./203.)),vec3(1./2.2)
 vec3 sdr2hlg(vec3 c){ return lightHlg(max(M72*pow(max(c,0.),vec3(2.2)),0.)*.203); }
 `;
 /** Video planes (8 to 16 bit) to R'G'B' */
-export const YUV = HEAD + `
+export const YUV =
+  HEAD +
+  `
 uniform usampler2D u_y,u_u,u_v,u_al; uniform vec2 u_sub; uniform float u_max; uniform int u_range; uniform int u_hasA; uniform vec2 u_k;
 float cs(usampler2D t, vec2 p){ ivec2 s=textureSize(t,0)-1; vec2 q=p-.5; ivec2 i=ivec2(floor(q)); vec2 f=q-vec2(i); 
  float a=float(texelFetch(t,clamp(i,ivec2(0),s),0).r),b=float(texelFetch(t,clamp(i+ivec2(1,0),ivec2(0),s),0).r),c=float(texelFetch(t,clamp(i+ivec2(0,1),ivec2(0),s),0).r),d=float(texelFetch(t,clamp(i+ivec2(1,1),ivec2(0),s),0).r); return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
@@ -31,7 +33,10 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy); float y=float(texelFetch(u_y,p,0).r
  float k=(u_max+1.)/256.; if(u_range==0){ y=(y-16.*k)/(219.*k); u=(u-128.*k)/(224.*k); v=(v-128.*k)/(224.*k); } else { y/=u_max; u=(u-128.*k)/u_max; v=(v-128.*k)/u_max; }
  float kr=u_k.x,kb=u_k.y,kg=1.-kr-kb; vec3 r=vec3(y+2.*(1.-kr)*v, y-2.*kb*(1.-kb)/kg*u-2.*kr*(1.-kr)/kg*v, y+2.*(1.-kb)*u); float a=u_hasA==1?float(texelFetch(u_al,p,0).r)/u_max:1.; o=vec4(r*a,a); }`;
 /** Place source pixels in clip space with crop, rounded corners, camera transform. */
-export const SOURCE = HEAD + HDRLIB + `
+export const SOURCE =
+  HEAD +
+  HDRLIB +
+  `
 uniform sampler2D u_tex; uniform mat3 u_uv; uniform vec4 u_box; uniform vec4 u_crop; uniform float u_radius; uniform vec2 u_size; uniform float u_lod; uniform int u_xf; uniform mat3 u_gm; uniform int u_tvcode; uniform int u_lutN; uniform sampler3D u_lut; uniform vec3 u_dmin,u_dmax; uniform float u_blend; uniform sampler2D u_tex2; uniform vec2 u_flip; uniform int u_hdr; uniform sampler2D u_fill,u_hole; uniform int u_hasFill;
 float holeAt(vec2 q){ vec2 t=1.2/vec2(textureSize(u_hole,0)); float s=0.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) s+=texture(u_hole,q+vec2(x,y)*t).r; return smoothstep(.15,.85,s/9.); }
 float p10(float x){return pow(10.,x);} 
@@ -54,7 +59,10 @@ vec4 S(sampler2D t, vec2 q){ return textureLod(t,(u_uv*vec3(q,1.)).xy,u_lod); }
 void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); vec2 s=u_size*(u_box.zw-u_box.xy); vec2 a=vec2(u_crop.x,u_crop.y)*s,b=vec2(1.-u_crop.z,1.-u_crop.w)*s,p=q*s; vec2 h=max((b-a)*.5,0.),m=(a+b)*.5; float r=min(u_radius,min(h.x,h.y)); vec2 d=abs(p-m)-h+r; float sd=length(max(d,0.))+min(max(d.x,d.y),0.)-r; 
  bool full=u_crop==vec4(0)&&u_radius==0.; float cov=full?(all(greaterThan(q,vec2(0)))&&all(lessThan(q,vec2(1)))?1.:0.):clamp(.5-sd,0.,1.); if(cov<=0.){ o=vec4(0); return; }
  vec2 f=mix(q,1.-q,u_flip); vec4 c=S(u_tex,f); if(u_blend>0.) c=mix(c,S(u_tex2,f),u_blend); if(u_hasFill==1) c=mix(c,vec4(texture(u_fill,f).rgb,1.),holeAt(f)); if(u_xf!=0||u_lutN>0||u_hdr==1){ vec3 k=c.a>0.?c.rgb/c.a:c.rgb; if(u_hdr==1&&u_lutN==0) k=xformH(k); else { k=xform(k); if(u_lutN>0) k=lut(k); if(u_hdr==1) k=sdr2hlg(k); } c.rgb=k*c.a; } o=c*cov; }`;
-export const GRADE = HEAD + HDRLIB + `
+export const GRADE =
+  HEAD +
+  HDRLIB +
+  `
 uniform int u_hdr; vec3 L_(vec3 c){ return u_hdr==1?hlg3(max(c,0.)):sign(c)*pow(abs(c),vec3(2.2)); } vec3 G_(vec3 l){ return u_hdr==1?hlgO3(l):sign(l)*pow(abs(l),vec3(1./2.2)); }
 uniform sampler2D u_tex,u_curves; uniform sampler3D u_lut; uniform int u_lutN; uniform vec3 u_dmin,u_dmax; uniform float u_lutMix;
 uniform float u_exposure,u_contrast,u_pivot,u_sat,u_vib,u_hi,u_sh,u_wh,u_bl,u_hue; uniform vec3 u_wb,u_lift,u_gamma,u_gain,u_offset; uniform int u_hasCurves,u_hasHue,u_ns,u_show;
@@ -82,7 +90,9 @@ void main(){ vec4 t=texture(u_tex,v_uv); if(t.a<=0.){o=t;return;} vec3 c=t.rgb/t
  if(u_show>=0) c=mix(vec3(.18),c,shown);
  o=vec4(max(c,0.)*t.a,t.a); }`;
 /** Transform a layer into the frame and blend it with what is below, in one pass. */
-export const COMP = HEAD + `
+export const COMP =
+  HEAD +
+  `
 uniform sampler2D u_back,u_layer; uniform int u_blend,u_ns; uniform mat3 u_inv[9]; uniform float u_opacity; uniform vec2 u_size; uniform vec4 u_box; uniform sampler2D u_mask; uniform int u_hasMask; uniform int u_hq;
 /* Lanczos-3 resize for exports. When shrinking, the filter widens so every source pixel counts; when enlarging, it keeps edges crisp. */
 float lz(float x){ x=abs(x); if(x<1e-4) return 1.; if(x>=3.) return 0.; float a=3.14159265*x; return 3.*sin(a)*sin(a/3.)/(a*a); }
@@ -94,37 +104,68 @@ vec3 bl(vec3 b,vec3 s){ int m=u_blend; if(m==1)return b*s; if(m==2)return b+s-b*
  if(m==9){ vec3 d=mix(((16.*b-12.)*b+4.)*b,sqrt(max(b,0.)),step(.25,b)); return mix(b-(1.-2.*s)*b*(1.-b),b+(2.*s-1.)*(d-b),step(.5,s)); } if(m==10)return abs(b-s); if(m==11)return b+s-2.*b*s; if(m==12)return b+s; if(m==13)return max(b-s,0.); if(m==14)return sl(ss(s,st(b)),lm(b)); if(m==15)return sl(ss(b,st(s)),lm(b)); if(m==16)return sl(s,lm(b)); if(m==17)return sl(b,lm(s)); return s; }
 void main(){ vec4 b=texture(u_back,v_uv); vec4 s=L(v_uv*u_size)*u_opacity; if(u_hasMask==1) s*=texture(u_mask,v_uv).r; if(u_blend==0||s.a<=0.){ o=s+b*(1.-s.a); return; } vec3 bc=b.a>0.?clamp(b.rgb/b.a,0.,1.):vec3(0),sc=clamp(s.rgb/s.a,0.,1.); vec3 r=bl(bc,sc); o=vec4(s.rgb*(1.-b.a)+b.rgb*(1.-s.a)+r*s.a*b.a, s.a+b.a*(1.-s.a)); }`;
 export const COPY = HEAD + `uniform sampler2D u_tex; void main(){ o=texture(u_tex,v_uv); }`;
-export const MASK = HEAD + `uniform sampler2D u_tex,u_mask; uniform vec4 u_box; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); o=texture(u_tex,v_uv)*texture(u_mask,q).r; }`;
+export const MASK =
+  HEAD +
+  `uniform sampler2D u_tex,u_mask; uniform vec4 u_box; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); o=texture(u_tex,v_uv)*texture(u_mask,q).r; }`;
 /** Adjustment layers: blend processed picture over the original by mask and opacity. */
-export const MIXM = HEAD + `uniform sampler2D u_a,u_b,u_mask; uniform int u_hasMask; uniform float u_opacity; void main(){ float m=u_opacity*(u_hasMask==1?texture(u_mask,v_uv).r:1.); o=mix(texture(u_a,v_uv),texture(u_b,v_uv),m); }`;
+export const MIXM =
+  HEAD +
+  `uniform sampler2D u_a,u_b,u_mask; uniform int u_hasMask; uniform float u_opacity; void main(){ float m=u_opacity*(u_hasMask==1?texture(u_mask,v_uv).r:1.); o=mix(texture(u_a,v_uv),texture(u_b,v_uv),m); }`;
 /** Cut-out: keep the person, or keep them sharp over a blurred or darkened background. */
-export const MATTE = HEAD + `uniform sampler2D u_tex,u_bg,u_matte; uniform vec4 u_box; uniform vec2 u_flip,u_lim; uniform int u_mode; void main(){ vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); q=mix(q,1.-q,u_flip); float a=smoothstep(u_lim.x,u_lim.y,texture(u_matte,q).r); if(u_mode==0){o=c*a;return;} if(u_mode==1){o=c*(1.-a);return;} vec4 b=texture(u_bg,v_uv); vec3 k=b.a>.004?b.rgb/b.a:c.rgb; o=vec4(mix(k*c.a,c.rgb,a),c.a); }`;
-export const PRESENT = HEAD + HDRLIB + `uniform sampler2D u_tex; uniform vec4 u_bg; uniform int u_check,u_hdr; uniform vec2 u_size; void main(){ vec4 c=texture(u_tex,vec2(v_uv.x,1.-v_uv.y)); if(u_hdr==1&&c.a>0.) c.rgb=hlg2sdr(c.rgb/c.a)*c.a; vec3 b=u_bg.rgb; if(u_check==1){ vec2 g=floor(gl_FragCoord.xy/10.); b=vec3(mod(g.x+g.y,2.)<1.?.32:.24); } o=vec4(clamp(c.rgb+b*(1.-c.a),0.,1.),1.); }`;
+export const MATTE =
+  HEAD +
+  `uniform sampler2D u_tex,u_bg,u_matte; uniform vec4 u_box; uniform vec2 u_flip,u_lim; uniform int u_mode; void main(){ vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); q=mix(q,1.-q,u_flip); float a=smoothstep(u_lim.x,u_lim.y,texture(u_matte,q).r); if(u_mode==0){o=c*a;return;} if(u_mode==1){o=c*(1.-a);return;} vec4 b=texture(u_bg,v_uv); vec3 k=b.a>.004?b.rgb/b.a:c.rgb; o=vec4(mix(k*c.a,c.rgb,a),c.a); }`;
+export const PRESENT =
+  HEAD +
+  HDRLIB +
+  `uniform sampler2D u_tex; uniform vec4 u_bg; uniform int u_check,u_hdr; uniform vec2 u_size; void main(){ vec4 c=texture(u_tex,vec2(v_uv.x,1.-v_uv.y)); if(u_hdr==1&&c.a>0.) c.rgb=hlg2sdr(c.rgb/c.a)*c.a; vec3 b=u_bg.rgb; if(u_check==1){ vec2 g=floor(gl_FragCoord.xy/10.); b=vec3(mod(g.x+g.y,2.)<1.?.32:.24); } o=vec4(clamp(c.rgb+b*(1.-c.a),0.,1.),1.); }`;
 /** RGB to planar YUV bytes, packed four to a texel so any driver can read them back quickly. */
-export const PACK = HEAD + HDRLIB + `uniform int u_map; /* 0 as is, 1 HLG to standard, 2 HLG, 3 HLG to PQ */ vec3 mp(vec3 c){ if(u_map==1) return hlg2sdr(c); if(u_map==3){ vec3 n=hlgLight(c)*.1; return vec3(pqO(n.r),pqO(n.g),pqO(n.b)); } return c; } float yy(vec3 r){ return dot(r,u_map>=2?Y20:vec3(.2126,.7152,.0722)); }uniform sampler2D u_tex; uniform ivec2 u_wh,u_sub; uniform int u_tw,u_hi,u_alpha,u_seed; uniform vec4 u_bg; uniform float u_dith;
+export const PACK =
+  HEAD +
+  HDRLIB +
+  `uniform int u_map; /* 0 as is, 1 HLG to standard, 2 HLG, 3 HLG to PQ */ vec3 mp(vec3 c){ if(u_map==1) return hlg2sdr(c); if(u_map==3){ vec3 n=hlgLight(c)*.1; return vec3(pqO(n.r),pqO(n.g),pqO(n.b)); } return c; } float yy(vec3 r){ return dot(r,u_map>=2?Y20:vec3(.2126,.7152,.0722)); }uniform sampler2D u_tex; uniform ivec2 u_wh,u_sub; uniform int u_tw,u_hi,u_alpha,u_seed; uniform vec4 u_bg; uniform float u_dith;
 vec4 at(vec2 p){ vec4 c=texture(u_tex,p/vec2(u_wh)); if(u_alpha==1) return vec4(c.a>0.?clamp(mp(c.rgb/c.a),0.,1.):vec3(0),c.a); return vec4(clamp(mp(c.rgb+u_bg.rgb*(1.-c.a)),0.,1.),1.); }
 float smp(int i){ int n=u_wh.x*u_wh.y,cw=u_wh.x/u_sub.x,m=cw*(u_wh.y/u_sub.y); float v;
  if(i<n){ v=16.+219.*yy(at(vec2(i%u_wh.x,i/u_wh.x)+.5).rgb); } else if(i<n+2*m){ i-=n; bool V=i>=m; if(V)i-=m; vec2 c=vec2(float(i%cw*u_sub.x)+.5,(float(i/cw)+.5)*float(u_sub.y)); vec3 r=u_sub.x==2?(at(c-vec2(.5,0)).rgb+at(c+vec2(.5,0)).rgb)*.5:at(c).rgb; float y=yy(r); v=128.+224.*(V?(r.r-y)/(u_map>=2?1.4746:1.5748):(r.b-y)/(u_map>=2?1.8814:1.8556)); } else { i-=n+2*m; if(i>=n) return 0.; return at(vec2(i%u_wh.x,i/u_wh.x)+.5).a*(u_hi==1?1023.:255.); }
  float d=(hash(vec2(i%u_wh.x,i/u_wh.x)+float(u_seed)*vec2(17.,31.))-.5)*u_dith; return u_hi==1?clamp(floor(v*4.+d+.5),0.,1023.):clamp(floor(v+d+.5),0.,255.); }
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int b=p.y*u_tw+p.x; if(u_hi==1){ float x=smp(b*2),y=smp(b*2+1); float xh=floor(x/256.),yh=floor(y/256.); o=vec4(x-xh*256.,xh,y-yh*256.,yh)/255.; } else o=vec4(smp(b*4),smp(b*4+1),smp(b*4+2),smp(b*4+3))/255.; }`;
-export const OUTRGBA = HEAD + `uniform sampler2D u_tex; uniform int u_straight; void main(){ vec4 c=texture(u_tex,v_uv); vec3 r=u_straight==1&&c.a>0.?c.rgb/c.a:c.rgb; o=vec4(clamp(r,0.,1.),c.a); }`;
-export const FX_HEAD = HEAD + `uniform sampler2D u_tex,u_orig; uniform vec2 u_size,u_dir; uniform float u_time,u_px,u_down; uniform vec4 u_box;\n`;
-export const TR_HEAD = HEAD + `uniform sampler2D u_a_,u_b_; uniform float u_p,u_ratio,u_time; vec4 A(vec2 p){return texture(u_a_,p);} vec4 B(vec2 p){return texture(u_b_,p);} float ease(float x){return x<.5?4.*x*x*x:1.-pow(-2.*x+2.,3.)/2.;} vec4 over(vec4 a,vec4 b){return a+b*(1.-a.a);}\n`;
+export const OUTRGBA =
+  HEAD +
+  `uniform sampler2D u_tex; uniform int u_straight; void main(){ vec4 c=texture(u_tex,v_uv); vec3 r=u_straight==1&&c.a>0.?c.rgb/c.a:c.rgb; o=vec4(clamp(r,0.,1.),c.a); }`;
+export const FX_HEAD =
+  HEAD + `uniform sampler2D u_tex,u_orig; uniform vec2 u_size,u_dir; uniform float u_time,u_px,u_down; uniform vec4 u_box;\n`;
+export const TR_HEAD =
+  HEAD +
+  `uniform sampler2D u_a_,u_b_; uniform float u_p,u_ratio,u_time; vec4 A(vec2 p){return texture(u_a_,p);} vec4 B(vec2 p){return texture(u_b_,p);} float ease(float x){return x<.5?4.*x*x*x:1.-pow(-2.*x+2.,3.)/2.;} vec4 over(vec4 a,vec4 b){return a+b*(1.-a.a);}\n`;
 
 /** A saved selection as a mask. Its edge is pulled onto the real edges in the picture by weighing neighbors with a similar color. */
-export const M_MAGIC = HEAD + `uniform sampler2D u_sel,u_pic; uniform vec4 u_box; uniform vec2 u_flip; uniform float u_snap; uniform vec2 u_lim;
+export const M_MAGIC =
+  HEAD +
+  `uniform sampler2D u_sel,u_pic; uniform vec4 u_box; uniform vec2 u_flip; uniform float u_snap; uniform vec2 u_lim;
 vec3 P(vec2 q){ return texture(u_pic,mix(u_box.xy,u_box.zw,q)).rgb; } float A(vec2 q){ return texture(u_sel,mix(q,1.-q,u_flip)).r; }
 void main(){ float a=A(v_uv); if(u_snap>0.){ vec2 t=1./vec2(textureSize(u_sel,0)); float lo=a,hi=a; for(int i=0;i<8;i++){ float g=float(i)*.7853982; float b=A(v_uv+vec2(cos(g),sin(g))*t*4.); lo=min(lo,b); hi=max(hi,b); }
   if(hi-lo>.08){ vec3 c=P(v_uv); float s=0.,w=0.; for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){ vec2 q=v_uv+vec2(x,y)*t*1.6; vec3 d=P(q)-c; float k=exp(-dot(d,d)*mix(20.,400.,u_snap)-float(x*x+y*y)*.06); s+=A(q)*k; w+=k; } a=mix(a,s/w,min(1.,u_snap*1.4)); } } o=vec4(vec3(smoothstep(u_lim.x,u_lim.y,a)),1.); }`;
 /** Mask from a color or brightness range. */
-export const M_RANGE = HEAD + `uniform sampler2D u_pic; uniform vec4 u_box; uniform vec4 u_r1; uniform vec3 u_r2; uniform int u_lum;
+export const M_RANGE =
+  HEAD +
+  `uniform sampler2D u_pic; uniform vec4 u_box; uniform vec4 u_r1; uniform vec3 u_r2; uniform int u_lum;
 float band(float x,float lo,float hi,float s){ return smoothstep(lo-s,lo,x)*(1.-smoothstep(hi,hi+s,x)); } void main(){ vec4 t=texture(u_pic,mix(u_box.xy,u_box.zw,v_uv)); vec3 c=t.a>0.?clamp(t.rgb/t.a,0.,1.):vec3(0); float a=max(c.r,max(c.g,c.b)),b=min(c.r,min(c.g,c.b)),d=a-b,h=0.,y=dot(c,vec3(.2126,.7152,.0722)),sf=u_r2.z+.002; if(d>1e-5){ if(a==c.r)h=mod((c.g-c.b)/d,6.); else if(a==c.g)h=(c.b-c.r)/d+2.; else h=(c.r-c.g)/d+4.; h/=6.; } float s=d/max(a,.0001)*smoothstep(0.,.06,a),dh=abs(fract(h-u_r1.x+.5)-.5)*2.; float w=band(y,u_r2.x,u_r2.y,sf); if(u_lum==0){ w*=band(s,u_r1.z,u_r1.w,sf); if(u_r1.y<1.) w*=1.-smoothstep(u_r1.y,u_r1.y+sf,dh); } o=vec4(vec3(w*t.a),1.); }`;
 /** Grow or shrink a mask along one direction. */
-export const M_GROW = HEAD + `uniform sampler2D u_tex; uniform vec2 u_dir; uniform float u_r; void main(){ vec2 t=u_dir/vec2(textureSize(u_tex,0)); float r=abs(u_r),m=texture(u_tex,v_uv).r; int n=int(min(24.,ceil(r))); for(int i=1;i<=n;i++){ float k=r*float(i)/float(n); float a=texture(u_tex,v_uv+t*k).r,b=texture(u_tex,v_uv-t*k).r; m=u_r>0.?max(m,max(a,b)):min(m,min(a,b)); } o=vec4(vec3(m),1.); }`;
-export const M_BLUR = HEAD + `uniform sampler2D u_tex; uniform vec2 u_dir; uniform float u_r; void main(){ vec2 t=u_dir/vec2(textureSize(u_tex,0)); float s=0.,w=0.,n=min(24.,ceil(u_r*2.5)); for(float i=-n;i<=n;i++){ float d=i/n*u_r*2.5,k=exp(-d*d/(2.*u_r*u_r)); s+=texture(u_tex,v_uv+t*d).r*k; w+=k; } o=vec4(vec3(s/w),1.); }`;
+export const M_GROW =
+  HEAD +
+  `uniform sampler2D u_tex; uniform vec2 u_dir; uniform float u_r; void main(){ vec2 t=u_dir/vec2(textureSize(u_tex,0)); float r=abs(u_r),m=texture(u_tex,v_uv).r; int n=int(min(24.,ceil(r))); for(int i=1;i<=n;i++){ float k=r*float(i)/float(n); float a=texture(u_tex,v_uv+t*k).r,b=texture(u_tex,v_uv-t*k).r; m=u_r>0.?max(m,max(a,b)):min(m,min(a,b)); } o=vec4(vec3(m),1.); }`;
+export const M_BLUR =
+  HEAD +
+  `uniform sampler2D u_tex; uniform vec2 u_dir; uniform float u_r; void main(){ vec2 t=u_dir/vec2(textureSize(u_tex,0)); float s=0.,w=0.,n=min(24.,ceil(u_r*2.5)); for(float i=-n;i<=n;i++){ float d=i/n*u_r*2.5,k=exp(-d*d/(2.*u_r*u_r)); s+=texture(u_tex,v_uv+t*d).r*k; w+=k; } o=vec4(vec3(s/w),1.); }`;
 /** Add one mask to those before it. */
-export const M_JOIN = HEAD + `uniform sampler2D u_a,u_b; uniform int u_mode,u_inv; uniform float u_op; void main(){ float a=texture(u_a,v_uv).r,b=texture(u_b,v_uv).r; if(u_inv==1) b=1.-b; float r=u_mode==0?a+(1.-a)*b*u_op:u_mode==1?a*(1.-b*u_op):a*mix(1.,b,u_op); o=vec4(vec3(r),1.); }`;
+export const M_JOIN =
+  HEAD +
+  `uniform sampler2D u_a,u_b; uniform int u_mode,u_inv; uniform float u_op; void main(){ float a=texture(u_a,v_uv).r,b=texture(u_b,v_uv).r; if(u_inv==1) b=1.-b; float r=u_mode==0?a+(1.-a)*b*u_op:u_mode==1?a*(1.-b*u_op):a*mix(1.,b,u_op); o=vec4(vec3(r),1.); }`;
 /** Keep the change only inside the mask. */
-export const M_MIX = HEAD + `uniform sampler2D u_a,u_b,u_mask; uniform vec4 u_box; uniform int u_inv; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); float m=texture(u_mask,q).r; if(any(lessThan(q,vec2(0)))||any(greaterThan(q,vec2(1)))) m=0.; if(u_inv==1) m=1.-m; o=mix(texture(u_a,v_uv),texture(u_b,v_uv),m); }`;
+export const M_MIX =
+  HEAD +
+  `uniform sampler2D u_a,u_b,u_mask; uniform vec4 u_box; uniform int u_inv; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); float m=texture(u_mask,q).r; if(any(lessThan(q,vec2(0)))||any(greaterThan(q,vec2(1)))) m=0.; if(u_inv==1) m=1.-m; o=mix(texture(u_a,v_uv),texture(u_b,v_uv),m); }`;
 /** Show the mask over the picture, or by itself. */
-export const M_VIEW = HEAD + `uniform sampler2D u_tex,u_mask; uniform vec4 u_box; uniform int u_bw; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); vec4 c=texture(u_tex,v_uv); float m=texture(u_mask,q).r; if(any(lessThan(q,vec2(0)))||any(greaterThan(q,vec2(1)))){ o=c; return; } if(u_bw==1){ o=vec4(vec3(m),1.); return; } float e=length(vec2(dFdx(m),dFdy(m))); vec3 t=mix(c.rgb,vec3(.95,.16,.42)*c.a,m*.5); o=vec4(mix(t,vec3(1.)*c.a,clamp(e*1.6,0.,.85)),c.a); }`;
+export const M_VIEW =
+  HEAD +
+  `uniform sampler2D u_tex,u_mask; uniform vec4 u_box; uniform int u_bw; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); vec4 c=texture(u_tex,v_uv); float m=texture(u_mask,q).r; if(any(lessThan(q,vec2(0)))||any(greaterThan(q,vec2(1)))){ o=c; return; } if(u_bw==1){ o=vec4(vec3(m),1.); return; } float e=length(vec2(dFdx(m),dFdy(m))); vec3 t=mix(c.rgb,vec3(.95,.16,.42)*c.a,m*.5); o=vec4(mix(t,vec3(1.)*c.a,clamp(e*1.6,0.,.85)),c.a); }`;

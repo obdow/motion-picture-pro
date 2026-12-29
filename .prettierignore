@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-electron
+release
+vendor
+public
+docs
+LICENSE
+*.md
+package-lock.json
+.assets
+.test
