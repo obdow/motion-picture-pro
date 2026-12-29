@@ -554,7 +554,9 @@ impl App {
         let of = |c: &Clip| self.doc.p.media_of(c).filter(|m| m.kind == MediaKind::Multicam).cloned();
         let l: Vec<&Arc<Clip>> =
             s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.locked).flat_map(|t| &t.clips).filter(|c| of(c).is_some()).collect();
-        let c = l.iter().find(|c| self.ui.sel.contains(&c.id)).or(l.iter().find(|c| f >= c.start && f < c.end()))?;
+        // A cut leaves the part before it selected, so what is under the playhead comes first.
+        let (sel, here) = (|c: &&&Arc<Clip>| self.ui.sel.contains(&c.id), |c: &&&Arc<Clip>| f >= c.start && f < c.end());
+        let c = l.iter().find(|c| sel(c) && here(c)).or(l.iter().find(here)).or(l.iter().find(sel))?;
         let m = of(c)?;
         let seq = self.doc.p.sequences.get(m.sequence_id.as_ref()?)?.clone();
         let all = l.iter().filter(|x| x.media_id == c.media_id).map(|c| c.id.clone()).collect();

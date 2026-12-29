@@ -721,7 +721,13 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
         a.ui.focus = focus;
         (crate::cmd::command(id).run)(a);
     };
-    let mid = Rect::from_center_size(low.center(), vec2(150.0, low.height()));
+    // Next to another monitor there is little room on a small screen.
+    let narrow = low.width() < 460.0;
+    let mid = if narrow {
+        Rect::from_min_size(pos2(low.left() + 84.0, low.top()), vec2(if src { 84.0 } else { 140.0 }, low.height()))
+    } else {
+        Rect::from_center_size(low.center(), vec2(150.0, low.height()))
+    };
     ui.scope_builder(UiBuilder::new().max_rect(mid).layout(Layout::left_to_right(Align::Center)).id_salt("m"), |ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let l: [(&'static str, &str, &str); 5] = [
@@ -732,6 +738,9 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
             ("next", if src { "Go to end" } else { "Next edit" }, if src { "end" } else { "nextEdit" }),
         ];
         for (icon, name, id) in l {
+            if narrow && src && matches!(icon, "prev" | "next") {
+                continue;
+            }
             if ib(ui, icon, a.hint(name, id), false) {
                 run(a, id);
             }
@@ -741,8 +750,10 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
     ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)).id_salt("r"), |ui| {
         ui.set_clip_rect(right.intersect(ui.clip_rect()));
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(digits(timecode(dur, fps), DIM));
-        ui.add_space(4.0);
+        if !narrow {
+            ui.label(digits(timecode(dur, fps), DIM));
+            ui.add_space(4.0);
+        }
         if src {
             if small(ui, true, "Overwrite", a.hint("Overwrite at playhead", "overwrite")) {
                 run(a, "overwrite");
@@ -750,6 +761,23 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
             if small(ui, true, "Insert", a.hint("Insert at playhead, pushing later clips", "insert")) {
                 run(a, "insert");
             }
+            return;
+        }
+        if narrow {
+            let b = ui.add(Button::new("").min_size(vec2(24.0, 22.0)).frame_when_inactive(false));
+            paint_icon(ui, "dots", b.rect.center(), 14.0, INK);
+            b.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "More"));
+            egui::Popup::menu(&b).show(|ui| {
+                use super::shell::{item, plain};
+                a.ui.looped ^= item(ui, "Loop", a.keys_of("loop").first().map_or("", |k| k), true, a.ui.looped);
+                a.ui.compare ^= item(ui, "Before and after", a.keys_of("before").first().map_or("", |k| k), true, a.ui.compare);
+                a.ui.safe ^= item(ui, "Safe margins", "", true, a.ui.safe);
+                if plain(ui, "Save this frame as an image", true) {
+                    a.snapshot();
+                }
+                ui.separator();
+                note(ui, format!("{} long", timecode(dur, fps)));
+            });
             return;
         }
         if ib(ui, "camera", "Save this frame as an image", false) {

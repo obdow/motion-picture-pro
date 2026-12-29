@@ -28,7 +28,8 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let all = ui.max_rect();
     ui.painter().rect_filled(all, 0.0, LINE);
     let blocked = a.ui.dialog.is_some();
-    if !blocked {
+    // Keys belong to an open menu.
+    if !blocked && !egui::Popup::is_any_open(ui.ctx()) {
         super::masks::keys(a, ui.ctx());
         super::captions::keys(a, ui.ctx());
         a.shortcuts();
@@ -321,7 +322,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.ui.dialog = Some(Dialog::Matte { id: id.unwrap(), best: false });
         }
         let many = a.ui.sel.iter().filter(|i| a.seq().track_of(i).is_some_and(|t| t.kind == TrackKind::Video)).count();
-        if plain(ui, "Cut to the beat…", many > 1) {
+        if plain(ui, "Cut selected clips to the beat…", many > 1) {
             a.ui.dialog = Some(Dialog::Beat { every: 4 });
         }
         ui.separator();

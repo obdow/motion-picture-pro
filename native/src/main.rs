@@ -47,7 +47,7 @@ mod work;
 /// A mistake in the app is written down and shown, so that it can be reported.
 fn note_mistakes() {
     static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let silent = std::env::args().nth(1).is_some_and(|a| a.starts_with("--"));
+    let silent = std::env::args_os().nth(1).is_some_and(|a| a.to_string_lossy().starts_with("--"));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| {
         before(i);
@@ -72,7 +72,7 @@ fn main() {
     media::quiet();
     // The AV1 encoder writes about itself otherwise.
     unsafe { std::env::set_var("SVT_LOG", "1") };
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().is_some_and(|a| a == "--helper") {
         return ai::helper();
     }
@@ -88,7 +88,11 @@ fn main() {
             let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![] };
             app::run(args[2..].to_vec(), started, Some(p))
         }
-        _ => app::run(args.clone(), started, None),
+        _ => {
+            // The folder that the app was started from may change.
+            let full = |a: &String| std::path::absolute(a).map_or(a.clone(), |p| p.to_string_lossy().into_owned());
+            app::run(args.iter().map(full).collect(), started, None)
+        }
     };
     if let Err(e) = r {
         if args.first().is_none_or(|a| !a.starts_with("--")) {

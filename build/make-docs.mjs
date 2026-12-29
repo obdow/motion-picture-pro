@@ -1,4 +1,5 @@
 // Builds the guide: docs/pages/*.md -> public/help. The app ships the result, and it works on any web server.
+// With the word native it builds the guide of version 2 (folder native) into native/dist/guide, and compares it with that app.
 // Shortcuts, effect settings, presets and formats come from the source, and the build stops if a page names a button, menu, shortcut, link or picture that does not exist.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,10 +8,13 @@ import { build } from 'esbuild';
 import { pathToFileURL } from 'node:url';
 const root = path.resolve(import.meta.dirname, '..'),
   P = (...a) => path.join(root, ...a),
-  out = P('public/help'),
+  native = process.argv[2] === 'native',
+  out = P(native ? 'native/dist/guide' : 'public/help'),
   errors = [],
   bad = (m) => errors.push(m);
-const { version } = JSON.parse(fs.readFileSync(P('package.json'), 'utf8')),
+const version = native
+    ? /^version = "([^"]+)"/m.exec(fs.readFileSync(P('native/Cargo.toml'), 'utf8'))[1]
+    : JSON.parse(fs.readFileSync(P('package.json'), 'utf8')).version,
   nav = JSON.parse(fs.readFileSync(P('docs/nav.json'), 'utf8')),
   blurbs = JSON.parse(fs.readFileSync(P('docs/blurbs.json'), 'utf8'));
 // ---- facts from the app ----
@@ -53,14 +57,21 @@ const read = (d) =>
     fs
       .readdirSync(P(d), { withFileTypes: true })
       .flatMap((e) =>
-        e.isDirectory() ? read(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [fs.readFileSync(P(d, e.name), 'utf8')] : [],
+        e.isDirectory() ? read(`${d}/${e.name}`) : /\.(tsx?|rs|json)$/.test(e.name) ? [fs.readFileSync(P(d, e.name), 'utf8')] : [],
       ),
   // line breaks and trailing commas from the formatter don't matter here
-  SRC = [...read('src'), ...read('electron')]
-    .join('\n')
-    .replace(/\s+/g, ' ')
-    .replace(/([[(]) /g, '$1')
-    .replace(/,? ([\])])/g, '$1');
+  flat = (l) =>
+    l
+      .join('\n')
+      .replace(/\s+/g, ' ')
+      .replace(/([[(]) /g, '$1')
+      .replace(/,? ([\])])/g, '$1'),
+  SRC = flat([...read('src'), ...read('electron')]),
+  NAMES = native ? flat([...read('native/src'), ...read('native/assets')]).replace(/\\"/g, '"') : SRC;
+if (native)
+  for (const c of A.COMMANDS)
+    if (!NAMES.includes(`"${c.id}" "${c.label}" [${c.keys.map((k) => JSON.stringify(k).replace(/\\"/g, '"')).join(', ')}]`))
+      bad(`shortcut ${c.id} differs: ${c.label} ${c.keys.join(', ')}`);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
   slug = (s) =>
     s
@@ -84,7 +95,7 @@ const cmd = (id) => {
   return `<span class="k">${kbd(c.keys[0])}</span>`;
 };
 const label = (s, where) => {
-  if (!SRC.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
+  if (!NAMES.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
   return esc(s);
 };
 const have = new Set(fs.readdirSync(P('docs/images'))),
@@ -292,4 +303,8 @@ const body = ids
 const t = fs.readFileSync(P('docs/template.html'), 'utf8'),
   html = t.replace(/%(VERSION|SIDE|HOME|BODY)%/g, (_, k) => ({ VERSION: version, SIDE: side, HOME: home, BODY: body })[k]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
+// Windows drops what follows # when a program opens a file, so version 2 opens these.
+if (native)
+  for (const i of ids)
+    fs.writeFileSync(path.join(out, `${i}.html`), `<!doctype html><meta http-equiv="refresh" content="0;url=index.html#${i}">\n`);
 console.log(`Guide: ${ids.length} pages, ${used.size} pictures, ${(html.length / 1024).toFixed(0)} KB of HTML`);

@@ -271,7 +271,8 @@ impl Player {
             && old.size == v.size
             && old.opts == v.opts
             && old.sample == v.sample
-            && Arc::ptr_eq(&old.previews, &v.previews)
+            // Without previews there is a new empty list each time.
+            && (Arc::ptr_eq(&old.previews, &v.previews) || old.previews.is_empty() && v.previews.is_empty())
         {
             return;
         }

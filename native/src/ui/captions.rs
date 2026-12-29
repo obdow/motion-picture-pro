@@ -399,10 +399,10 @@ fn make(a: &mut App, ui: &mut Ui, flow: &Flow) {
     let c = &mut a.ui.cap;
     let mut letters = c.letters.unwrap_or(if tall { 22.0 } else { 42.0 });
     let mut words = c.words.unwrap_or(if tall { 4.0 } else { 12.0 });
-    if let Some(v) = sld(ui, "Most letters", letters, span(8.0, 90.0).def(42.0)) {
+    if let Some(v) = sld(ui, "Letters per caption", letters, span(8.0, 90.0).def(42.0)) {
         (letters, c.letters) = (v, Some(v));
     }
-    if let Some(v) = sld(ui, "Most words", words, span(1.0, 20.0).def(12.0)) {
+    if let Some(v) = sld(ui, "Words per caption", words, span(1.0, 20.0).def(12.0)) {
         (words, c.words) = (v, Some(v));
     }
     let many = flow.voices.iter().flatten().any(|v| *v > 0);

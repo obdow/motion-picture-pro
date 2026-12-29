@@ -11,7 +11,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         a.ui.shelf = t;
     }
     Frame::new().inner_margin(Margin { left: 8, right: 6, top: 0, bottom: 0 }).show(ui, |ui| match a.ui.shelf {
-        Shelf::Media => bin_in(a, ui),
+        Shelf::Media => bin(a, ui),
         Shelf::Effects => effects(a, ui),
         Shelf::Transitions => transitions(a, ui),
         Shelf::Titles => titles(a, ui),
@@ -118,9 +118,6 @@ pub fn icon_of(m: &Media) -> &'static str {
     }
 }
 fn bin(a: &mut App, ui: &mut Ui) {
-    Frame::new().inner_margin(Margin { left: 8, right: 6, top: 0, bottom: 0 }).show(ui, |ui| bin_in(a, ui));
-}
-fn bin_in(a: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         if primary(ui, true, "Import").clicked() {
