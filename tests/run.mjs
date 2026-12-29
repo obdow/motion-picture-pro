@@ -10,6 +10,7 @@ const all = [
     'render',
     'export',
     'advanced',
+    'crash',
     'extras',
     'smart',
     'vision',

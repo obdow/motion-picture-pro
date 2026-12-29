@@ -292,7 +292,9 @@ app.whenReady().then(() => {
       s = l.find((x) => x.id === recPick.id) || l[0];
     cb(s ? { video: s, ...(recPick.audio && process.platform === 'win32' ? { audio: 'loopback' as const } : {}) } : {});
   });
-  createWindow();
+  // The test tool can get stuck if it attaches while the window is being made, so tests say when they are ready for it.
+  if (TEST && process.env.RW_HOLD) (globalThis as any).__rwOpen = createWindow;
+  else createWindow();
 });
 
 // ---- IPC -------------------------------------------------------------------

@@ -295,9 +295,8 @@ await R(async () => {
   await window.rw.call('auto:save', r.proj().id, 'Crashy', JSON.stringify(r.proj()));
 });
 const n0 = await R(() => Object.keys(window.__rw.proj().media).length);
-const pr = app.process();
-pr.kill('SIGKILL');
-await new Promise((r) => setTimeout(r, 1500));
+const alive = await app.crash();
+ok('a crash leaves nothing running', alive === 0, alive ? alive + ' processes left' : '');
 ({ app, page, errs, shot } = await launch({ fresh: false }));
 R = (f, a) => page.evaluate(f, a);
 await page.waitForTimeout(600);

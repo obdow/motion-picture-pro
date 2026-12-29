@@ -14,10 +14,24 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
   fs.mkdirSync(ud, { recursive: true });
   if (!process.env.KEEP)
     fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ bounds: { x: 0, y: 0, width: w, height: h } }));
-  // The test tool sometimes misses the app's start signal when the machine is busy (checked against older versions too), so try again.
+  // If the test tool attaches between the window being made and its page loading, it misses the page and waits forever.
+  // The app itself is fine then. RW_HOLD makes the app wait with its window until the tool has attached.
+  const open = async (app) => {
+    for (let i = 0; i < 400; i++) {
+      const done = await app.evaluate(() => {
+        const f = globalThis.__rwOpen;
+        delete globalThis.__rwOpen;
+        f?.();
+        return !!f;
+      });
+      if (done) return app;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('The app started, but was not ready to open its window after 20 seconds');
+  };
   const start = async (n = 0) => {
       try {
-        return await _electron.launch(opts);
+        return await open(await _electron.launch(opts));
       } catch (e) {
         if (n > 2 || !/Timeout/.test(e.message)) throw e;
         return start(n + 1);
@@ -36,7 +50,7 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
           : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']),
         '--use-fake-device-for-media-stream',
       ],
-      env: { ...process.env, RW_TEST: '1', RW_USERDATA: ud, NODE_OPTIONS: '' },
+      env: { ...process.env, RW_TEST: '1', RW_USERDATA: ud, RW_HOLD: '1', NODE_OPTIONS: '' },
     };
   const app = await start();
   const page = await app.firstWindow();
@@ -52,7 +66,33 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
   });
   await page.waitForFunction(() => window.__rw && window.__rw.views.program, null, { timeout: 30000 });
   await page.waitForTimeout(500);
-  const proc = app.process();
+  // On Windows the test tool starts the app through cmd.exe, and app.process() is that cmd.exe. Killing it leaves the app
+  // running, with its settings folder in use. So ask the app itself which processes it has.
+  const pids = () => app.evaluate(({ app }) => [process.pid, ...app.getAppMetrics().map((m) => m.pid)]),
+    [main] = await pids();
+  const gone = (pid) => {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    // Linux keeps a finished process in the list until its parent has noticed.
+    return process.platform === 'linux' && /\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  };
+  const kill = () => {
+    try {
+      process.kill(main, 'SIGKILL');
+    } catch {
+      /* already closed */
+    }
+  };
+  /** Ends the main process without warning, like a crash. The others have to notice by themselves. Returns how many did not. */
+  app.crash = async () => {
+    const all = [...new Set(await pids())];
+    kill();
+    for (let i = 0; i < 50 && !all.every(gone); i++) await new Promise((r) => setTimeout(r, 200));
+    return all.filter((p) => !gone(p)).length;
+  };
   app.close2 = async () => {
     await page
       .evaluate(() => {
@@ -60,7 +100,7 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
       })
       .catch(() => 0);
     await new Promise((r) => setTimeout(r, 1200));
-    proc.kill('SIGKILL');
+    kill();
   };
   return { app, page, errs, shot: (n) => page.screenshot({ path: SH + n + '.png' }) };
 }
