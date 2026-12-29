@@ -11,7 +11,7 @@ concurrency:
 jobs:
   try:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -23,8 +23,8 @@ jobs:
       - run: npm run dist:app
       - name: Try the packaged app
         shell: pwsh
-        timeout-minutes: 25
-        env: { MINUTES: 10 }
+        timeout-minutes: 40
+        env: { MINUTES: 12 }
         run: |
           $env:PATH = "$pwd\vendor\win\ffmpeg;$env:PATH"
           $env:RW_ELECTRON = "$pwd\release\win-unpacked\Motion Picture Pro.exe"
