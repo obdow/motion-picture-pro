@@ -30,7 +30,8 @@ for (let i = 0; i < N; i++) {
     ms.push(Date.now() - t);
     fs.appendFileSync(TEST + 'out/soak.txt', '.');
     process.stdout.write(Date.now() - t + ' ');
-    a.process().kill('SIGKILL');
+    // Not a.process(): on Windows that is the cmd.exe the test tool starts the app with.
+    process.kill(await a.evaluate(() => process.pid), 'SIGKILL');
     await new Promise((r) => setTimeout(r, 300));
   } catch (e) {
     (process.stdout.write('HUNG '), fs.appendFileSync(TEST + 'out/soak.txt', 'H'));

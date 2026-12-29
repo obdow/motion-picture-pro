@@ -52,7 +52,33 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
   });
   await page.waitForFunction(() => window.__rw && window.__rw.views.program, null, { timeout: 30000 });
   await page.waitForTimeout(500);
-  const proc = app.process();
+  // On Windows the test tool starts the app through cmd.exe, and app.process() is that cmd.exe. Killing it leaves the app
+  // running, with its settings folder in use. So ask the app itself which processes it has.
+  const pids = () => app.evaluate(({ app }) => [process.pid, ...app.getAppMetrics().map((m) => m.pid)]),
+    [main] = await pids();
+  const gone = (pid) => {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    // Linux keeps a finished process in the list until its parent has noticed.
+    return process.platform === 'linux' && /\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  };
+  const kill = () => {
+    try {
+      process.kill(main, 'SIGKILL');
+    } catch {
+      /* already closed */
+    }
+  };
+  /** Ends the main process without warning, like a crash. The others have to notice by themselves. Returns how many did not. */
+  app.crash = async () => {
+    const all = [...new Set(await pids())];
+    kill();
+    for (let i = 0; i < 50 && !all.every(gone); i++) await new Promise((r) => setTimeout(r, 200));
+    return all.filter((p) => !gone(p)).length;
+  };
   app.close2 = async () => {
     await page
       .evaluate(() => {
@@ -60,7 +86,7 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
       })
       .catch(() => 0);
     await new Promise((r) => setTimeout(r, 1200));
-    proc.kill('SIGKILL');
+    kill();
   };
   return { app, page, errs, shot: (n) => page.screenshot({ path: SH + n + '.png' }) };
 }
