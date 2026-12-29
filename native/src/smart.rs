@@ -618,8 +618,13 @@ impl App {
                 let ids: Vec<Id> = t.clips.iter().filter(|c| x.all.contains(&c.id)).map(|c| c.id.clone()).collect();
                 for id in ids {
                     let c0 = t.get(&id).unwrap().clone();
-                    let mut cuts: Vec<i64> =
-                        plan.iter().map(|q| c0.frame_of(q.0, fps).round() as i64).filter(|f| *f > c0.start && *f < c0.end()).collect();
+                    // The first angle also shows before its first word, so nothing is cut there.
+                    let mut cuts: Vec<i64> = plan
+                        .iter()
+                        .skip(1)
+                        .map(|q| c0.frame_of(q.0, fps).round() as i64)
+                        .filter(|f| *f > c0.start && *f < c0.end())
+                        .collect();
                     cuts.sort();
                     cuts.dedup();
                     let mut cur = id;
