@@ -1,0 +1,61 @@
+# Sound
+Viewers forgive an average picture sooner than bad sound.
+
+![The Audio workspace with the mixer and ducking](shot:audio)
+
+## Set levels on the timeline
+
+- **Volume:** drag the yellow line on an audio clip.
+- **Change over time:** Ctrl-click the line to add a point, then drag it. Ctrl-click a point to remove it.
+- **Fades:** select the clip and drag the white dots at its top corners.
+- **Avoid clicks at a cut:** drag a crossfade onto it from the {u:Transitions} tab.
+
+## Good target levels
+
+| Sound | Peaks around |
+| --- | --- |
+| Voice | −12 to −6 dB |
+| Music under a voice | −30 to −20 dB |
+| Music alone | −12 to −6 dB |
+| Everything together | Below −1 dB |
+
+If the master meter turns red, it's too loud. Lower something, or add a {u:Limiter} to the master.
+
+## Fix a voice
+
+Select the clip and open its {u:Audio} settings.
+
+1. **One click:** {u:Clear voice} for most recordings, or {u:Podcast} for a fuller, more even sound.
+2. **Noisy background:** turn on {u:Voice isolation}. It removes music, traffic and room noise. Turn it on before you judge anything else.
+3. **Steady hum or hiss only:** {u:Noise reduction} is gentler than isolation.
+4. **Voice in one ear:** set {u:Channels} to {u:Left only} or {u:Right only}.
+
+{u:Phone call} and {u:Large hall} are special effects, not repairs.
+
+## Lower music under speech
+
+This is called ducking. The music drops when someone speaks and comes back afterward.
+
+1. In the {u:Audio} workspace, click the **music** track's name in the mixer.
+2. Turn on {u:Ducking}.
+3. Set {u:Listen to} to the track with the voice.
+4. Adjust {u:Lower by}. 12 dB is a good start.
+
+If the music pumps up and down between words, raise {u:Fade up}. If it doesn't react, lower {u:Trigger level}.
+
+## The mixer
+
+Each strip controls a whole track: pan, fader, mute (**M**), solo (**S**) and effects (**FX**). Double-click a fader to return to 0 dB. Use **FX** to process every clip on a track the same way.
+
+The {u:Master} strip shows loudness in LUFS, which is how platforms measure volume. −14 suits YouTube and Spotify. You don't have to hit it by hand: choose a {u:Loudness} target when you export.
+
+Each effect is described in [Audio effects](#audio-effects).
+
+## Record a voice-over
+
+1. Put the playhead where you want to start.
+2. Press the microphone button above the media panel.
+3. Speak while the video plays. Its sound is turned down as you record, but use headphones to keep it out of the microphone.
+4. Press {u:Stop and add}.
+
+The recording is placed at the playhead and saved in your Documents folder.

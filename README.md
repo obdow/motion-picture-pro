@@ -1,0 +1,52 @@
+# Motion Picture Pro
+
+A free, open source video editor for Windows 10 and 11 (64-bit).
+
+## What it does
+
+**Record.** Screen, window or game with PC sound, webcam and microphone, each saved to its own file and placed on its own track.
+
+**Edit.** Multi-track timeline with ripple, roll, slip and slide trimming, linked picture and sound, three-point editing from a source monitor, markers, nested sequences, and multicam synced by sound. Find shots, cut to the beat, switch angles by speaker, and save templates for reuse. Timelines go to and from Premiere Pro and DaVinci Resolve as Final Cut Pro 7 XML.
+
+**Motion.** Keyframes with an editable graph, speed ramps, motion tracking, stabilization, motion blur, animated titles, background removal without a green screen, auto reframe for vertical video, 33 effects and 20 transitions.
+
+**Masks.** Magic select that finds and follows anything you click, pen, lasso, brush, gradient, color and brightness masks, masks on single effects and grades, face blurring, and object erase.
+
+**Performance.** Live readout of processor, graphics and memory, a test that finds what slows playback down, and automatic preview quality.
+
+**Color.** Wheels, curves, hue curves, color selections, LUTs, scopes, shot matching, and conversion for HLG, PQ, S-Log3, V-Log, Canon Log 3, LogC3, Apple Log, D-Log and F-Log.
+
+**Sound.** Mixer with EQ, compressor, de-esser, gate, noise reduction, reverb and limiter; ducking; voice isolation; loudness metering.
+
+**Captions.** Offline transcription with speaker names, animated captions, SRT and VTT, and editing by deleting words from the transcript.
+
+**Deliver.** H.264, H.265, AV1, ProRes up to 4444 XQ, DNxHR up to 444, lossless FFV1, VP9, GIF, 8 and 16-bit PNG, WAV and MP3, at sizes up to 8K, with 10-bit and 4:4:4 color, using NVIDIA, AMD or Intel encoders when present. HDR export as HLG or HDR10. Exports run in the background, and heavy sections can be rendered ahead for smooth playback.
+
+## Documentation
+
+Press F1 in the app, or open `public/help/index.html` after a build. The source is in `docs/`: guides for common kinds of video, a full manual, a visual list of every effect, shortcuts, troubleshooting, and notes for developers.
+
+## Build it
+
+You need Node.js 22 or newer.
+
+```
+npm install
+node build/fetch-vendor.mjs   # FFmpeg, speech and vision engines, models
+npm start                     # build and run
+npm test                      # unit tests and edit fuzzing
+npm run docs                  # rebuild the guide
+npm run dist                  # Windows installer in release/
+```
+
+Building the installer on Linux or macOS also works and needs `7z` and `unzip`. Pushing a `v*` tag to GitHub builds the installer and publishes a release.
+
+How the code is organized, how to add an effect, and the project file format are in the guide under For developers (`docs/pages/developers.md`).
+
+## Status
+
+Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export, but run on Linux. Hardware encoding, PC sound capture and game capture still need testing on real Windows PCs.
+
+## License
+
+GPL-3.0-or-later. See `LICENSE` and `THIRD-PARTY.md`.

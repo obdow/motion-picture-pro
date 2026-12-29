@@ -1,0 +1,19 @@
+{
+ "effects": {
+  "blur": "Softens the whole picture. Good behind titles.", "dirblur": "Smears in one direction, like fast movement.", "zoomblur": "Streaks outward from a point, as if rushing forward.", "sharpen": "Makes edges crisper. Protect noise keeps grain from being sharpened too.", "denoisev": "Smooths grain and speckle while keeping edges.",
+  "chroma": "Removes a green or blue screen. See Cut-outs for the steps.", "lumakey": "Removes dark or bright areas. Useful for fire, smoke or stars shot on black.",
+  "glow": "Bright areas spill light around them.", "shadow": "A soft shadow behind the clip or title.", "outline": "A line around the visible edge, including cut-outs.", "vignette": "Darkens the corners, or lightens them with a negative amount.", "leak": "Warm light drifting across, like an old film camera.",
+  "grain": "Moving film grain.", "vhs": "Color bleed, wobble and noise from old tape.", "glitch": "Blocks jump and colors separate at random.", "rgb": "Pulls red and blue apart.", "pixel": "Large blocks. Use it with a mask to hide a number plate or screen.", "scan": "Horizontal lines like an old screen.", "halftone": "Printed dots, like a comic or newspaper.", "posterize": "Reduces the picture to a few flat tones.", "edges": "Shows only the outlines.",
+  "corner": "Moves each corner separately. Use it to place video on a screen or sign.", "lens": "Bulges or pinches the picture, or corrects a wide-angle lens.", "wave": "Ripples across, like water or heat.", "shake": "Adds handheld movement.", "mirror": "Reflects half the picture, or makes a kaleidoscope.",
+  "duotone": "Maps dark and light to two colors.", "bw": "Black and white, with control over how bright each color becomes.", "invert": "Swaps every color for its opposite.",
+  "gradmap": "Lays a two-color gradient over the picture.", "letterbox": "Bars for a wide cinema shape.", "border": "A frame around the clip.", "bars": "Fills empty space around a clip with a blurred copy of itself. Made for vertical video in a wide frame."
+ },
+ "transitions": {
+  "dissolve": "One clip fades into the next. The standard choice for time passing.", "dipblack": "Fades to a color, then back. Black for an ending, white for a memory.", "flash": "A burst of white on the cut.", "lumafade": "Dark areas change first, then bright ones.", "blurfade": "Goes out of focus and back.",
+  "wipe": "A line sweeps the new clip in.", "iris": "Opens from a circle.", "clock": "Sweeps round like a clock hand.", "blinds": "Opens in vertical strips.",
+  "push": "The new clip pushes the old one out.", "slide": "The new clip slides over the top.", "whip": "A fast, blurred camera pan.",
+  "zoom": "Rushes in through the picture.", "zoomout": "The old clip shrinks away.", "spin": "Both clips turn quickly.",
+  "glitcht": "Breaks up into digital noise.", "burn": "Burns away like overheated film.", "pixelt": "Dissolves into large blocks.", "ripple": "Ripples out from the center.", "inkmask": "Spreads in like ink on paper."
+ },
+ "transforms": { "none": "Leaves the file's colors exactly as they are", "hlg": "HDR from phones and cameras", "pq": "HDR10 files", "slog3": "Sony cameras", "vlog": "Panasonic Lumix and cinema cameras", "clog3": "Canon cameras", "logc3": "ARRI cameras before LogC4", "applelog": "iPhone Pro models, when recording ProRes Log", "dlog": "DJI drones and cameras. D-Log M is a different format, so use DJI's LUT for that", "flog": "Fujifilm cameras. F-Log2 is a different format, so use Fujifilm's LUT for that" }
+}

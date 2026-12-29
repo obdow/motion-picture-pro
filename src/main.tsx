@@ -1,0 +1,6 @@
+import { createRoot } from 'react-dom/client';
+import '@fontsource/ibm-plex-sans/400.css'; import '@fontsource/ibm-plex-sans/500.css'; import '@fontsource/ibm-plex-sans/600.css'; import '@fontsource/ibm-plex-sans/700.css';
+import '@fontsource/archivo/400.css'; import '@fontsource/archivo/600.css'; import '@fontsource/archivo/700.css'; import '@fontsource/archivo/800.css'; import '@fontsource/archivo/900.css';
+import '@fontsource/ibm-plex-mono/500.css'; import '@fontsource/anton/400.css'; import '@fontsource/cormorant-garamond/500.css'; import '@fontsource/cormorant-garamond/500-italic.css'; import '@fontsource/cormorant-garamond/600.css'; import '@fontsource/cormorant-garamond/700.css'; import '@fontsource/caveat/700.css'; import '@fontsource/bebas-neue/400.css'; import '@fontsource/playfair-display/400.css'; import '@fontsource/playfair-display/700.css'; import '@fontsource/oswald/400.css'; import '@fontsource/oswald/700.css'; import '@fontsource/poppins/400.css'; import '@fontsource/poppins/700.css'; import '@fontsource/roboto-slab/400.css'; import '@fontsource/roboto-slab/700.css'; import '@fontsource/permanent-marker/400.css';
+import './styles.css';
+if (location.hash === '#export') void import('./export/exporter').then(m => m.exportMain()); else void import('./ui/App').then(m => createRoot(document.getElementById('root')!).render(<m.App />));

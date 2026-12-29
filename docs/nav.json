@@ -1,0 +1,9 @@
+[
+  { "group": "Start here", "pages": ["install", "first-video", "workspace"] },
+  { "group": "Guides", "pages": ["talking-head", "shorts", "gameplay", "montage", "interview", "film-look", "client-work"] },
+  { "group": "Editing", "pages": ["import", "timeline", "motion", "effects", "titles", "masks", "cutouts", "multicam"] },
+  { "group": "Color, sound and captions", "pages": ["color", "audio", "captions"] },
+  { "group": "Recording and delivery", "pages": ["recording", "smooth-playback", "export", "projects"] },
+  { "group": "Reference", "pages": ["shortcuts", "effects-list", "transitions-list", "looks-and-titles", "audio-effects", "formats", "troubleshooting", "privacy", "glossary"] },
+  { "group": "Project", "pages": ["whats-new", "developers"] }
+]

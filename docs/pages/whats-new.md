@@ -1,0 +1,72 @@
+# What's new
+## Version 1.4
+
+**Masks**
+
+- {u:Magic select}: click anything in the picture to select it, then follow it through the clip
+- New tools: {u:Pen}, {u:Lasso}, {u:Brush}, {u:Gradient}, {u:Color range} and {u:Brightness}
+- Drawn shapes can change over time, grow or shrink, and have round corners
+- Limit any effect, grade or color selection to a mask, or to everything outside it
+- Masks have names, can be reordered, and can be shown as a tint or in black and white
+- {u:Find faces…} blurs or pixelates every face in a clip
+- {u:Erase it…} removes an object and fills in the background
+
+**Performance**
+
+- Processor, graphics and memory use in the title bar, and a {u:Performance} panel with graphs
+- A test that shows which clip or effect is slowing playback down
+- Settings for what the app does by itself when playback struggles or memory runs low
+
+**Other changes**
+
+- This popup appears once after each update. {m:Help > What's new} opens it again.
+- The installer is larger, because the new AI models are included and work offline.
+
+## Version 1.3
+
+- Sharper exports. Footage that's resized, such as 4K in a 1080p video, keeps more fine detail.
+- New presets: {u:Maximum quality MP4}, {u:ProRes 4444 XQ}, {u:DNxHR 444}, {u:Lossless archive} and {u:PNG images, 16-bit}
+- An {u:Effort} setting, and a quality slider that reaches much higher
+- 4:2:2 and 4:4:4 color for H.264 and H.265
+- Sizes up to 8K, and bitrates up to 800 Mbps
+- {u:YouTube 4K} and {u:AV1} are now 10-bit
+- 24-bit sound in ProRes and DNxHR files
+- Nested sequences use the full detail of the footage inside them
+- Footage with 4:4:4 color keeps all of it
+- Stabilized and smoothed clips lose less quality. Clips you processed earlier stay as they were until you do it again.
+
+## Version 1.2
+
+- The app is now called **Motion Picture Pro**. It was Reelwright.
+- New project files end in `.mppro`. Older `.rwproj` projects still open.
+- Setup replaces the older app, and your settings and templates come along.
+- This guide is built in. Press {k:help}.
+- The app no longer contacts a dictionary server when it starts.
+
+## Version 1.1
+
+- Record your screen, webcam and microphone, each on its own track
+- Auto reframe for vertical and square video
+- Remove or blur a background without a green screen
+- Rendered previews for heavy sections
+- Find shots, find the beat, and cut to the beat
+- Speaker labels, names in captions, and automatic angle switching
+- Templates
+- Collect project files, and exchange timelines with Premiere Pro and DaVinci Resolve
+- Shot matching, and HDR export in HLG and HDR10
+- Fixed: inserting a gap at a cut could leave its transition stranded
+
+## Version 1.0
+
+First release.
+
+## Known limits
+
+- **Windows testing is still early.** Automated tests cover editing, color, sound and export, but they run on Linux. Hardware encoding, graphics-accelerated background removal, PC sound capture and game capture need more testing on real Windows PCs.
+- Timeline exchange hasn't been checked inside Premiere Pro or Resolve.
+- Graphics and disk use are read from Windows and haven't been tested on many PCs yet. If a graph is missing, everything else still works.
+- Erase works best with a steady camera. See [Erase an object](#masks--erase-an-object).
+- The preview can't show HDR.
+- Stabilizing and smooth slow motion work in 8-bit, even with 10-bit footage.
+- Audio plug-ins (VST) and video effect plug-ins aren't supported.
+- The app doesn't update itself. Install new versions by hand.

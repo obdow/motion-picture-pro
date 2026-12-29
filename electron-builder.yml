@@ -1,0 +1,23 @@
+appId: org.motionpicturepro.editor
+productName: Motion Picture Pro
+copyright: Motion Picture Pro contributors, GPL-3.0-or-later
+electronVersion: 45.8.2
+directories: { output: release, buildResources: build }
+files: ["dist/**", "dist-electron/**", "build/icon.png", "package.json", "!node_modules/**"]
+asar: true
+compression: normal
+publish: null
+npmRebuild: false
+extraResources:
+  - { from: vendor/win/ffmpeg, to: ffmpeg }
+  - { from: vendor/win/speech, to: speech }
+  - { from: vendor/win/vision, to: vision }
+  - { from: vendor/models, to: models }
+  - { from: LICENSE, to: LICENSE.txt }
+  - { from: THIRD-PARTY.md, to: THIRD-PARTY.md }
+fileAssociations:
+  - { ext: mppro, name: Motion Picture Pro project, icon: build/icon.ico }
+electronLanguages: [en-US]
+win:
+  icon: build/icon.ico
+  target: [{ target: dir, arch: [x64] }]
