@@ -1,6 +1,6 @@
 //! Reading media with FFmpeg's libraries, inside this process.
 //! Video is decoded by the graphics chip where possible, and by the processor where not.
-use crate::timeline::{Fps, Media};
+use crate::model::{ColorInfo, Fps, Media, MediaKind, uid};
 use rusty_ffmpeg::ffi::*;
 use std::ffi::{CStr, CString};
 use std::ptr::{null, null_mut};
@@ -53,6 +53,12 @@ impl Frame {
     pub fn height(&self) -> u32 {
         self.get().height as u32
     }
+    fn rotation(&self) -> u32 {
+        unsafe {
+            let d = av_frame_get_side_data(self.0, AV_FRAME_DATA_DISPLAYMATRIX);
+            if d.is_null() { 0 } else { turned((*d).data) }
+        }
+    }
     /// The bytes of one plane, with the distance between rows.
     pub fn plane(&self, i: usize, rows: u32) -> Option<(&[u8], u32)> {
         let (d, l) = (self.get().data[i], self.get().linesize[i]);
@@ -81,6 +87,22 @@ impl Drop for Input {
     }
 }
 impl Input {
+    /// Reads the whole file to find its length. For recordings that were cut off.
+    fn count_seconds(&self) -> f64 {
+        let p = Packet(unsafe { av_packet_alloc() });
+        let mut end = 0f64;
+        unsafe {
+            while av_read_frame(self.0, p.0) >= 0 {
+                let s = &**(*self.0).streams.add((*p.0).stream_index as usize);
+                if (*p.0).pts != NOPTS {
+                    let first = if s.start_time == NOPTS { 0 } else { s.start_time };
+                    end = end.max(((*p.0).pts - first + (*p.0).duration.max(0)) as f64 * q(s.time_base));
+                }
+                av_packet_unref(p.0);
+            }
+        }
+        end
+    }
     fn open(path: &str) -> Res<Self> {
         let mut p = null_mut();
         unsafe {
@@ -128,49 +150,117 @@ fn rotation(s: &AVStream) -> u32 {
     unsafe {
         let p = &*s.codecpar;
         let d = av_packet_side_data_get(p.coded_side_data, p.nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
-        if d.is_null() {
-            return 0;
-        }
-        let a = -av_display_rotation_get((*d).data as *const i32);
-        if a.is_finite() { ((a / 90.0).round() as i32 * 90).rem_euclid(360) as u32 } else { 0 }
+        if d.is_null() { 0 } else { turned((*d).data) }
     }
 }
+/// Degrees clockwise.
+unsafe fn turned(matrix: *const u8) -> u32 {
+    let r = unsafe { av_display_rotation_get(matrix as *const i32) };
+    if r.is_nan() { 0 } else { ((-r / 90.0).round() as i64 * 90).rem_euclid(360) as u32 }
+}
 
+const PICTURES: [AVCodecID; 14] = [
+    AV_CODEC_ID_PNG,
+    AV_CODEC_ID_MJPEG,
+    AV_CODEC_ID_WEBP,
+    AV_CODEC_ID_BMP,
+    AV_CODEC_ID_TIFF,
+    AV_CODEC_ID_GIF,
+    AV_CODEC_ID_HEVC,
+    AV_CODEC_ID_AV1,
+    AV_CODEC_ID_PSD,
+    AV_CODEC_ID_EXR,
+    AV_CODEC_ID_DPX,
+    AV_CODEC_ID_TARGA,
+    AV_CODEC_ID_RADIANCE_HDR,
+    AV_CODEC_ID_JPEG2000,
+];
+/// Everything the app wants to know about a file.
 pub fn probe(path: &str) -> Res<Media> {
     let f = Input::open(path)?;
     let v = f.best(AVMEDIA_TYPE_VIDEO);
-    let a = f.best(AVMEDIA_TYPE_AUDIO);
+    let a = f.sounds().next();
     if v.is_none() && a.is_none() {
         return Err("There is no picture or sound in this file".into());
     }
+    let word = |p: *const std::ffi::c_char| if p.is_null() { String::new() } else { text(p) };
+    let known = |s: String, d: &str| if s.is_empty() || s == "unknown" || s == "reserved" { d.to_string() } else { s };
+    let c = unsafe { &*f.0 };
+    let second = AV_TIME_BASE as f64;
+    let stat = std::fs::metadata(path).ok();
     let mut m = Media {
-        id: 0,
+        id: uid(),
         path: path.into(),
         name: std::path::Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy().into_owned()),
-        duration: unsafe { (*f.0).duration.max(0) as f64 / AV_TIME_BASE as f64 },
-        width: 0,
-        height: 0,
-        fps: Fps { num: 30, den: 1 },
-        codec: String::new(),
-        pix: String::new(),
-        has_video: v.is_some(),
+        kind: if v.is_some() { MediaKind::Video } else { MediaKind::Audio },
+        duration: c.duration.max(0) as f64 / second,
+        container: word(unsafe { (*c.iformat).name }),
+        start_time: if c.start_time == NOPTS { 0.0 } else { (c.start_time as f64 / second).max(0.0) },
+        size: stat.as_ref().map_or(0.0, |s| s.len() as f64),
+        mtime: stat.and_then(|s| s.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_millis() as f64),
         has_audio: a.is_some(),
+        audio_streams: f.sounds().count() as f64,
+        ..Default::default()
     };
+    if let Some((_, s)) = a {
+        let p = unsafe { &*s.codecpar };
+        m.audio_codec = word(unsafe { avcodec_get_name(p.codec_id) });
+        m.channels = p.ch_layout.nb_channels as f64;
+    }
     if let Some((_, s)) = v {
         let p = unsafe { &*s.codecpar };
-        (m.width, m.height) = (p.width as u32, p.height as u32);
-        if rotation(s) % 180 == 90 {
+        let sar = if s.sample_aspect_ratio.num > 0 { s.sample_aspect_ratio } else { p.sample_aspect_ratio };
+        let sar = if sar.num > 0 && sar.den > 0 { q(sar) } else { 1.0 };
+        (m.width, m.height) = ((p.width as f64 * sar).round(), p.height as f64);
+        let rot = rotation(s);
+        m.rotation = rot as f64;
+        if rot % 180 == 90 {
             std::mem::swap(&mut m.width, &mut m.height);
         }
-        let r = if s.avg_frame_rate.num > 0 { s.avg_frame_rate } else { s.r_frame_rate };
+        let real = s.r_frame_rate;
+        let r = if s.avg_frame_rate.num > 0 { s.avg_frame_rate } else { real };
         if r.num > 0 && r.den > 0 {
             m.fps = tidy(r);
+            m.vfr = real.num > 0 && (q(r) - q(real)).abs() / q(real) > 0.02;
         }
-        if s.duration > 0 {
-            m.duration = s.duration as f64 * q(s.time_base);
+        m.codec = word(unsafe { avcodec_get_name(p.codec_id) });
+        m.pix_fmt = word(unsafe { av_get_pix_fmt_name(p.format as _) });
+        let d = unsafe { av_pix_fmt_desc_get(p.format as _) };
+        let flag = |b: u32| !d.is_null() && unsafe { (*d).flags } & b as u64 != 0;
+        m.bit_depth = if d.is_null() { 8.0 } else { unsafe { (*d).comp[0].depth as f64 } };
+        let tagged = unsafe { !av_dict_get(s.metadata, c"alpha_mode".as_ptr(), null(), 0).is_null() };
+        m.has_alpha = flag(AV_PIX_FMT_FLAG_ALPHA) || flag(AV_PIX_FMT_FLAG_PAL) || tagged;
+        let rgb = flag(AV_PIX_FMT_FLAG_RGB) || flag(AV_PIX_FMT_FLAG_PAL);
+        let hd = m.height >= 720.0 || m.width >= 1280.0;
+        m.color = ColorInfo {
+            trc: known(word(unsafe { av_color_transfer_name(p.color_trc) }), "bt709"),
+            prim: known(word(unsafe { av_color_primaries_name(p.color_primaries) }), "bt709"),
+            matrix: if rgb {
+                "bt709".into()
+            } else {
+                known(word(unsafe { av_color_space_name(p.color_space) }), if hd { "bt709" } else { "smpte170m" })
+            },
+            range: if p.color_range == AVCOL_RANGE_JPEG && !rgb { "pc" } else { "tv" }.into(),
+        };
+        let still = m.container.contains("_pipe") || m.container.contains("image2");
+        let single = a.is_none() && (still || (PICTURES.contains(&p.codec_id) && s.nb_frames <= 1 && m.duration < 0.2));
+        if single && !(p.codec_id == AV_CODEC_ID_GIF && m.duration > 0.1) {
+            m.kind = MediaKind::Image;
+            m.duration = 0.0;
+            // Photos keep their rotation inside the picture.
+            if let Ok(mut r) = VideoReader::open(path, false)
+                && let Ok(g) = r.got(0.0, false)
+                && g.rotation % 180 == 90
+                && rot % 180 == 0
+            {
+                std::mem::swap(&mut m.width, &mut m.height);
+                m.rotation = g.rotation as f64;
+            }
+            return Ok(m);
         }
-        m.codec = text(unsafe { avcodec_get_name(p.codec_id) });
-        m.pix = text(unsafe { av_get_pix_fmt_name(p.format as _) });
+    }
+    if m.duration <= 0.0 {
+        m.duration = f.count_seconds();
     }
     if m.duration <= 0.0 {
         return Err("The length of this file is unknown".into());
@@ -190,7 +280,7 @@ fn tidy(r: AVRational) -> Fps {
     if v > 240.0 || v < 1.0 {
         return Fps { num: 30, den: 1 };
     }
-    Fps { num: (v * 1000.0).round() as i32, den: 1000 }
+    Fps { num: (v * 1000.0).round() as u32, den: 1000 }
 }
 
 /// What the picture's numbers mean.
@@ -487,7 +577,9 @@ impl VideoReader {
             }
             _ => None,
         };
-        Ok(crate::compose::Got { a, b, color: self.color, rotation: self.rotation })
+        // Photos keep their rotation inside the picture.
+        let rotation = if self.rotation == 0 { a.rotation() } else { self.rotation };
+        Ok(crate::compose::Got { a, b, color: self.color, rotation })
     }
     fn after(&mut self) -> Res<Arc<Frame>> {
         let (ts, f) = self.next.as_ref().ok_or("There is no next picture")?;

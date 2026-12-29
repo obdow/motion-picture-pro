@@ -1,6 +1,6 @@
-//! Drawing. Preview and export both use `Renderer`, so they show the same picture.
-use crate::media::{Color, Frame, Layout, Res};
-use eframe::wgpu::{self, *};
+//! The graphics chip: starting it, making pictures on it, and getting finished frames back.
+use crate::media::Res;
+use eframe::wgpu::*;
 use std::sync::Arc;
 
 pub const WORK: TextureFormat = TextureFormat::Rgba16Float;
@@ -22,20 +22,18 @@ pub struct Src {
 }
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Fx {
-    dir: [f32; 2],
-    sigma: f32,
-    pad: f32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Pk {
+    bg: [f32; 4],
     w: u32,
     h: u32,
     stride: u32,
-    planar: u32,
-    wide: u32,
+    sx: u32,
+    sy: u32,
+    kind: u32,
+    bits: u32,
+    alpha: u32,
     seed: u32,
+    map: u32,
     pad: [u32; 2],
 }
 
@@ -81,8 +79,6 @@ pub struct Gpu {
 pub struct Pipes {
     pub source: [RenderPipeline; 2],
     pub plain: RenderPipeline,
-    blur: RenderPipeline,
-    copy: [RenderPipeline; 2],
     pack: ComputePipeline,
     pub linear: Sampler,
 }
@@ -113,8 +109,6 @@ impl Gpu {
         let p = Pipes {
             source: [draw("source", SCREEN), draw("source", WORK)],
             plain: draw("plain", WORK),
-            blur: draw("blur", WORK),
-            copy: [draw("copy", SCREEN), draw("copy", WORK)],
             pack: device.create_compute_pipeline(&ComputePipelineDescriptor {
                 label: Some("pack"),
                 layout: None,
@@ -192,241 +186,58 @@ impl Gpu {
     }
 }
 
-pub struct Picture<'a> {
-    pub frame: &'a Arc<Frame>,
-    pub rotation: u32,
-    pub color: Color,
-    pub blur: f32,
-}
-struct Planes {
-    key: (i32, u32, u32),
-    layout: Layout,
-    tex: Vec<Texture>,
-    views: Vec<TextureView>,
-    holds: *const Frame,
-}
-/// Draws frames. Each thread that draws has its own, because it keeps textures to use again.
-pub struct Renderer {
-    pub gpu: Gpu,
-    planes: Option<Planes>,
-    temp: Vec<Texture>,
-    keep: Option<Arc<Frame>>,
-}
-unsafe impl Send for Renderer {}
-
-impl Renderer {
-    pub fn new(gpu: Gpu) -> Self {
-        Self { gpu, planes: None, temp: vec![], keep: None }
-    }
-    fn upload(&mut self, f: &Arc<Frame>) -> Res<()> {
-        let g = f.get();
-        let key = (g.format, f.width(), f.height());
-        if self.planes.as_ref().is_some_and(|p| p.holds == Arc::as_ptr(f) && p.key == key) {
-            return Ok(());
-        }
-        let layout = Layout::of(g.format as _).ok_or("This kind of picture is not supported")?;
-        let (cw, ch) = (key.1.div_ceil(layout.sub[0]), key.2.div_ceil(layout.sub[1]));
-        let sizes: &[(u32, u32)] = if layout.paired { &[(key.1, key.2), (cw, ch)] } else { &[(key.1, key.2), (cw, ch), (cw, ch)] };
-        if self.planes.as_ref().is_none_or(|p| p.key != key) {
-            let deep = self.gpu.device.features().contains(Features::TEXTURE_FORMAT_16BIT_NORM);
-            if layout.wide && !deep {
-                return Err("This graphics chip cannot show 10-bit video".into());
-            }
-            let tex: Vec<_> = sizes
-                .iter()
-                .enumerate()
-                .map(|(i, s)| {
-                    self.gpu.device.create_texture(&TextureDescriptor {
-                        label: Some("plane"),
-                        size: Extent3d { width: s.0, height: s.1, depth_or_array_layers: 1 },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: TextureDimension::D2,
-                        format: match (layout.wide, layout.paired && i == 1) {
-                            (false, false) => TextureFormat::R8Unorm,
-                            (false, true) => TextureFormat::Rg8Unorm,
-                            (true, false) => TextureFormat::R16Unorm,
-                            (true, true) => TextureFormat::Rg16Unorm,
-                        },
-                        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-                        view_formats: &[],
-                    })
-                })
-                .collect();
-            let views = tex.iter().map(|t| t.create_view(&Default::default())).collect();
-            self.planes = Some(Planes { key, layout, tex, views, holds: std::ptr::null() });
-        }
-        let p = self.planes.as_mut().unwrap();
-        for (i, (t, s)) in p.tex.iter().zip(sizes).enumerate() {
-            let (data, row) = f.plane(i, s.1).ok_or("The picture is incomplete")?;
-            self.gpu.queue.write_texture(
-                t.as_image_copy(),
-                data,
-                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
-                t.size(),
-            );
-        }
-        p.holds = Arc::as_ptr(f);
-        self.keep = Some(f.clone()); // the pointer above stays valid as long as this does
-        Ok(())
-    }
-    fn temp(&mut self, i: usize, w: u32, h: u32) -> TextureView {
-        while self.temp.len() <= i {
-            self.temp.push(self.gpu.target(1, 1, WORK));
-        }
-        if (self.temp[i].width(), self.temp[i].height()) != (w, h) {
-            self.temp[i] = self.gpu.target(w, h, WORK);
-        }
-        self.temp[i].create_view(&Default::default())
-    }
-    /// Draws one frame of the project. `size` is the size of the project; the picture is scaled to the target.
-    pub fn draw(&mut self, pic: Option<&Picture>, size: (u32, u32), to: &Texture) -> Res<()> {
-        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        let out = to.create_view(&Default::default());
-        let (tw, th) = (to.width(), to.height());
-        let deep = (to.format() == WORK) as usize;
-        let Some(pic) = pic else {
-            pass(&mut enc, &out, None);
-            self.gpu.queue.submit([enc.finish()]);
-            return Ok(());
-        };
-        self.upload(pic.frame)?;
-        // The picture keeps its shape and is centered, with black around it.
-        let (fw, fh) = (pic.frame.width() as f32, pic.frame.height() as f32);
-        let turned = pic.rotation % 180 == 90;
-        let (dw, dh) = if turned { (fh, fw) } else { (fw, fh) };
-        let k = (size.0 as f32 / dw).min(size.1 as f32 / dh);
-        let zoom = (tw as f32 / size.0 as f32, th as f32 / size.1 as f32);
-        let (mut bw, mut bh) = (dw * k * zoom.0, dh * k * zoom.1);
-        // Less than half a pixel off is a rounding difference, not a bar.
-        if (bw - tw as f32).abs() < 1.0 {
-            bw = tw as f32;
-        }
-        if (bh - th as f32).abs() < 1.0 {
-            bh = th as f32;
-        }
-        let area = [(tw as f32 - bw) / 2.0, (th as f32 - bh) / 2.0, bw, bh];
-        let sigma = pic.blur * 0.5 * zoom.1;
-        let down = if sigma > 48.0 {
-            8.0
-        } else if sigma > 24.0 {
-            4.0
-        } else if sigma > 10.0 {
-            2.0
-        } else {
-            1.0
-        };
-        let (rw, rh) = ((bw / down).ceil().max(1.0), (bh / down).ceil().max(1.0));
-        let blurred = pic.blur > 0.0;
-        let tmp = blurred.then(|| [self.temp(0, rw as u32, rh as u32), self.temp(1, rw as u32, rh as u32)]);
-        let g = &self.gpu;
-        let p = self.planes.as_ref().unwrap();
-        let l = p.layout;
-        let foot = if turned { [fw / rh, fh / rw] } else { [fw / rw, fh / rh] };
-        let src = g.uniform(&Src {
-            size: [fw, fh],
-            sub: [l.sub[0] as f32, l.sub[1] as f32],
-            k: pic.color.k,
-            foot,
-            unit: if l.wide { 65535.0 / 256.0 * l.scale as f32 } else { 255.0 },
-            full: if !pic.color.full_range {
-                0.0
-            } else if l.wide {
-                255.75
-            } else {
-                255.0
-            },
-            rot: pic.rotation,
-            hdr: pic.color.hdr,
-            paired: l.paired as u32,
-            pad: [0; 3],
-        });
-        let bind = |pipe: &RenderPipeline, list: &[BindingResource]| {
-            g.device.create_bind_group(&BindGroupDescriptor {
-                label: None,
-                layout: &pipe.get_bind_group_layout(0),
-                entries: &list
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| BindGroupEntry { binding: i as u32, resource: r.clone() })
-                    .collect::<Vec<_>>(),
-            })
-        };
-        let pipe = &g.p.source[if blurred { 1 } else { deep }];
-        let last = p.views.last().unwrap();
-        let bg = bind(
-            pipe,
-            &[
-                src.as_entire_binding(),
-                BindingResource::Sampler(&g.p.linear),
-                BindingResource::TextureView(&p.views[0]),
-                BindingResource::TextureView(&p.views[1]),
-                BindingResource::TextureView(last),
-            ],
-        );
-        if let Some([a, b]) = &tmp {
-            pass(&mut enc, a, Some((pipe, &bg, [0.0, 0.0, rw, rh])));
-            for (dir, from, to) in [([1.0, 0.0], a, b), ([0.0, 1.0], b, a)] {
-                let u = g.uniform(&Fx { dir, sigma: sigma / down, pad: 0.0 });
-                let bg =
-                    bind(&g.p.blur, &[u.as_entire_binding(), BindingResource::Sampler(&g.p.linear), BindingResource::TextureView(from)]);
-                pass(&mut enc, to, Some((&g.p.blur, &bg, [0.0, 0.0, rw, rh])));
-            }
-            let pipe = &g.p.copy[deep];
-            let bg = g.device.create_bind_group(&BindGroupDescriptor {
-                label: None,
-                layout: &pipe.get_bind_group_layout(0),
-                entries: &[
-                    BindGroupEntry { binding: 1, resource: BindingResource::Sampler(&g.p.linear) },
-                    BindGroupEntry { binding: 2, resource: BindingResource::TextureView(a) },
-                ],
-            });
-            pass(&mut enc, &out, Some((pipe, &bg, area)));
-        } else {
-            pass(&mut enc, &out, Some((pipe, &bg, area)));
-        }
-        g.queue.submit([enc.finish()]);
-        Ok(())
-    }
-}
-fn pass(e: &mut CommandEncoder, to: &TextureView, draw: Option<(&RenderPipeline, &BindGroup, [f32; 4])>) {
-    let mut r = e.begin_render_pass(&RenderPassDescriptor {
-        label: None,
-        color_attachments: &[Some(RenderPassColorAttachment {
-            view: to,
-            depth_slice: None,
-            resolve_target: None,
-            ops: Operations { load: LoadOp::Clear(wgpu::Color::BLACK), store: StoreOp::Store },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    if let Some((p, b, a)) = draw {
-        r.set_viewport(a[0], a[1], a[2], a[3], 0.0, 1.0);
-        r.set_pipeline(p);
-        r.set_bind_group(0, b, &[]);
-        r.draw(0..3, 0..1);
-    }
-}
-
 /// How the encoder wants its pictures.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub w: u32,
     pub h: u32,
-    pub wide: bool,
-    pub planar: bool,
+    pub sub: [u32; 2],
+    pub kind: Planes,
+    /// 8, 10, 11 (10 bits at the upper end of 16) or 16.
+    pub bits: u32,
+    pub alpha: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Planes {
+    Separate,
+    Paired,
+    Rgba,
 }
 impl Shape {
     /// Samples per row. The graphics chip writes four bytes at a time.
     pub fn stride(&self) -> u32 {
-        self.w.next_multiple_of(64)
+        if self.kind == Planes::Rgba { self.w * 4 } else { self.w.next_multiple_of(64) }
+    }
+    pub fn sample(&self) -> usize {
+        if self.bits > 8 { 2 } else { 1 }
     }
     pub fn bytes(&self) -> u64 {
-        self.stride() as u64 * self.h as u64 * 3 / 2 * if self.wide { 2 } else { 1 }
+        let y = self.stride() as u64 * self.h as u64;
+        let c = if self.kind == Planes::Rgba { 0 } else { 2 * y / (self.sub[0] * self.sub[1]) as u64 };
+        (y + c + if self.alpha && self.kind != Planes::Rgba { y } else { 0 }) * self.sample() as u64
     }
+    /// Rows, bytes used per row, and bytes from row to row of each plane.
+    pub fn planes(&self) -> Vec<(usize, usize, usize)> {
+        let b = self.sample();
+        let (w, h, row) = (self.w as usize, self.h as usize, self.stride() as usize);
+        let (x, y) = (self.sub[0] as usize, self.sub[1] as usize);
+        let mut l = match self.kind {
+            Planes::Rgba => return vec![(h, w * 4 * b, row * b)],
+            Planes::Paired => vec![(h, w * b, row * b), (h / y, w / x * 2 * b, row * b)],
+            Planes::Separate => vec![(h, w * b, row * b), (h / y, w / x * b, row / x * b), (h / y, w / x * b, row / x * b)],
+        };
+        if self.alpha {
+            l.push(l[0]);
+        }
+        l
+    }
+}
+/// What happens to colors on the way to the file.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tone {
+    pub bg: [f32; 3],
+    /// 0 as they are, 1 HLG to standard, 2 HLG, 3 HLG to PQ.
+    pub map: u32,
 }
 /// Turns finished frames into bytes for the encoder. Three are under way at a time, so nobody waits.
 pub struct Packer {
@@ -458,15 +269,20 @@ impl Packer {
             mapped_at_creation: false,
         })
     }
-    pub fn pack(&mut self, frame: &Texture, buf: Buffer) -> Packed {
+    pub fn pack(&mut self, frame: &Texture, tone: Tone, buf: Buffer) -> Packed {
         let (g, s) = (&self.gpu, self.shape);
         let u = g.uniform(&Pk {
+            bg: [tone.bg[0], tone.bg[1], tone.bg[2], 1.0],
             w: s.w,
             h: s.h,
             stride: s.stride(),
-            planar: s.planar as u32,
-            wide: s.wide as u32,
+            sx: s.sub[0],
+            sy: s.sub[1],
+            kind: s.kind as u32,
+            bits: s.bits,
+            alpha: s.alpha as u32,
             seed: self.n % 64,
+            map: tone.map,
             pad: [0; 2],
         });
         self.n += 1;
@@ -487,8 +303,9 @@ impl Packer {
             let mut c = e.begin_compute_pass(&Default::default());
             c.set_pipeline(&g.p.pack);
             c.set_bind_group(0, &bg, &[]);
-            let words = s.stride() / if s.wide { 2 } else { 4 };
-            c.dispatch_workgroups(words.div_ceil(8), (s.h * 3 / 2).div_ceil(8), 1);
+            let words = s.stride() * s.sample() as u32 / 4;
+            let rows = (s.bytes() / 4).div_ceil(words as u64) as u32;
+            c.dispatch_workgroups(words.div_ceil(8), rows.div_ceil(8), 1);
         }
         e.copy_buffer_to_buffer(&self.store, 0, &buf, 0, s.bytes());
         g.queue.submit([e.finish()]);

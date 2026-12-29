@@ -43,6 +43,10 @@ pub const COMMON_FPS: [(&str, Fps); 9] = [
     ("120", fps(120, 1)),
 ];
 
+/// The first sample of sound that belongs to a frame.
+pub fn sample_of(frame: i64, f: Fps) -> i64 {
+    (frame as i128 * crate::media::RATE as i128 * f.den as i128 / f.num.max(1) as i128) as i64
+}
 pub fn timecode(frame: i64, f: Fps) -> String {
     let neg = if frame < 0 { "-" } else { "" };
     let mut n = frame.abs();

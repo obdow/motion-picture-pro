@@ -128,6 +128,42 @@ static TRANS: LazyLock<HashMap<&str, &TransDef>> = LazyLock::new(|| LOOKS.transi
 pub fn effect(kind: &str) -> Option<&'static EffectDef> {
     EFFECT.get(kind).copied()
 }
+/// An effect with its usual settings.
+pub fn new_effect(kind: &str) -> crate::model::Effect {
+    use crate::model::Effect;
+    let params = effect(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), p.usual())).collect());
+    Effect { mask: None, mask_invert: false, id: crate::model::uid(), kind: kind.into(), enabled: true, params }
+}
+impl PDef {
+    pub fn usual(&self) -> crate::model::Value {
+        use crate::model::Value;
+        match &self.def {
+            Def::Bool(b) => Value::Bool(*b),
+            Def::Num(n) => Value::P((*n).into()),
+            Def::Text(t) => Value::Text(t.clone()),
+        }
+    }
+}
+pub fn audio_fx(kind: &str) -> Option<&'static AudioDef> {
+    LOOKS.audio_fx.iter().find(|a| a.kind == kind)
+}
+pub fn new_audio_fx(kind: &str) -> crate::model::AudioFx {
+    let num = |d: &Def| if let Def::Num(n) = d { *n } else { 0.0 };
+    let params = audio_fx(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), num(&p.def))).collect());
+    crate::model::AudioFx { id: crate::model::uid(), kind: kind.into(), enabled: true, params }
+}
+impl Voice {
+    pub fn chain(&self) -> Vec<crate::model::AudioFx> {
+        self.fx
+            .iter()
+            .map(|v| {
+                let mut f = new_audio_fx(&v.kind);
+                v.params.iter().for_each(|(k, x)| _ = f.params.insert(k.clone(), *x));
+                f
+            })
+            .collect()
+    }
+}
 /// An unknown transition is shown as a dissolve, like in the current app.
 pub fn transition(kind: &str) -> &'static TransDef {
     TRANS.get(kind).copied().unwrap_or_else(|| TRANS["dissolve"])

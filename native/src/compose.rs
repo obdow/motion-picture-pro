@@ -100,7 +100,7 @@ pub fn auto_transform(m: &Media) -> InputTransform {
         t => t,
     }
 }
-fn sdr_to_hlg(c: [f64; 3]) -> [f64; 3] {
+pub fn sdr_to_hlg(c: [f64; 3]) -> [f64; 3] {
     let l = c.map(|v| v.max(0.0).powf(2.2));
     let m = [0.627404, 0.329283, 0.043313, 0.069097, 0.91954, 0.011362, 0.016391, 0.088013, 0.895595];
     let r: [f64; 3] = std::array::from_fn(|i| (0..3).map(|k| m[i * 3 + k] * l[k]).sum::<f64>() * 0.203);
@@ -133,7 +133,7 @@ struct Prog {
 }
 /// All graphics programs, made when they are needed first and then shared by everything that draws.
 pub struct Programs {
-    gpu: Gpu,
+    pub gpu: Gpu,
     vertex: ShaderModule,
     sources: HashMap<String, String>,
     made: Mutex<HashMap<String, Arc<Prog>>>,
@@ -285,7 +285,7 @@ pub struct Got {
     pub rotation: u32,
 }
 pub type Pictures = HashMap<String, Got>;
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Opts {
     /// Shows this clip without its effects.
     pub no_fx: Option<Id>,
@@ -1128,7 +1128,7 @@ impl Compositor {
         let lim = [(mid - wd).max(0.0), (mid + wd).min(1.0)];
         let edge = l.edge;
         let src = l.pic.clone();
-        let mut run = |me: &mut Self, mode: i32, bg: Option<&Pic>| {
+        let run = |me: &mut Self, mode: i32, bg: Option<&Pic>| {
             let out = me.new_pic(src.w, src.h);
             me.pass(
                 "MATTE",

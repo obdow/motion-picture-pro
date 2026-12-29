@@ -42,7 +42,7 @@ fn num<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
 fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
-fn no(b: &bool) -> bool {
+pub fn no(b: &bool) -> bool {
     !*b
 }
 
@@ -67,6 +67,8 @@ macro_rules! names {
         }
     };
 }
+
+pub(crate) use names;
 
 // ---- values that can change over time ----------------------------------------------
 #[derive(Clone, Copy, PartialEq, Debug)]

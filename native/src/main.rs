@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(dead_code)]
 mod bench;
+mod captions;
 mod compose;
 mod dsp;
 mod export;
@@ -18,9 +19,8 @@ mod ops;
 mod paint;
 mod plan;
 mod player;
+mod settings;
 mod time;
-mod timeline;
-mod ui;
 
 /// A mistake in the app is written down and shown, so that it can be reported.
 fn note_mistakes() {
@@ -48,16 +48,17 @@ fn main() {
     let started = std::time::Instant::now();
     note_mistakes();
     media::quiet();
+    // The AV1 encoder writes about itself otherwise.
+    unsafe { std::env::set_var("SVT_LOG", "1") };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tmp = std::env::temp_dir();
     let r = match args.first().map(String::as_str) {
-        Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp)),
+        Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
+        Some("--formats") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, Some(args.get(2).map_or("all", |a| a)))),
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
         Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
-        // --probe results.txt files...
-        Some("--probe") => ui::run(args[2..].to_vec(), started, Some(ui::Probe::new(args[1].clone(), 6.0))),
-        _ => ui::run(args.clone(), started, None),
+        _ => Err("The window is being rebuilt".into()),
     };
     if let Err(e) = r {
         if args.first().is_none_or(|a| !a.starts_with("--")) {

@@ -6,10 +6,14 @@ use crate::media::Res;
 use crate::model::Project;
 
 pub fn png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Res<()> {
+    png_deep(path, w, h, rgba, false)
+}
+/// `deep` means 16 bits per color, high byte first.
+pub fn png_deep(path: &str, w: u32, h: u32, rgba: &[u8], deep: bool) -> Res<()> {
     let f = std::fs::File::create(path).map_err(|e| format!("The picture could not be saved: {e}"))?;
     let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
+    e.set_depth(if deep { png::BitDepth::Sixteen } else { png::BitDepth::Eight });
     e.set_compression(png::Compression::Fast);
     e.write_header().and_then(|mut e| e.write_image_data(rgba)).map_err(|e| e.to_string())
 }

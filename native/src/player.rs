@@ -1,99 +1,33 @@
 //! Playback. Three threads work ahead of the screen: one decodes, one draws, one mixes the sound.
 //! The sound device is the clock. A late picture is skipped, so picture and sound never drift apart.
-use crate::gpu::{Gpu, Picture, Renderer, SCREEN};
-use crate::media::{AudioReader, Color, Frame, RATE, ReadStats, Res, VideoReader};
-use crate::timeline::{Clip, Project};
+use crate::compose::{Compositor, Opts, Pictures, Programs};
+use crate::dsp::Loudness;
+use crate::feed::{FeedOpts, Feeder};
+use crate::gpu::SCREEN;
+use crate::media::{RATE, ReadStats, Res};
+use crate::mixer::{Ctx, Mixer};
+use crate::model::{Fps, Id, Project, Sequence};
+use crate::time::sample_of;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use eframe::wgpu::Texture;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{
-    AtomicBool, AtomicI64, AtomicU64,
+    AtomicBool, AtomicI64, AtomicU32, AtomicU64,
     Ordering::{AcqRel, Acquire, Release},
 };
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// Keeps the files used last open, because opening one takes a moment.
-pub struct Readers {
-    list: Vec<(u64, VideoReader)>,
-    hw: bool,
-    max: usize,
-}
-impl Readers {
-    pub fn new(hw: bool, max: usize) -> Self {
-        Self { list: vec![], hw, max }
-    }
-    pub fn get(&mut self, p: &Project, media: u64) -> Res<&mut VideoReader> {
-        if let Some(i) = self.list.iter().position(|r| r.0 == media) {
-            let r = self.list.remove(i);
-            self.list.push(r);
-        } else {
-            let m = p.media(media).ok_or("The file is not in the project")?;
-            if self.list.len() >= self.max {
-                self.list.remove(0);
-            }
-            self.list.push((media, VideoReader::open(&m.path, self.hw)?));
-        }
-        Ok(&mut self.list.last_mut().unwrap().1)
-    }
-    pub fn stats(&self) -> ReadStats {
-        self.list.iter().fold(ReadStats::default(), |a, r| ReadStats {
-            decode: a.decode + r.1.stats.decode,
-            copy: a.copy + r.1.stats.copy,
-            frames: a.frames + r.1.stats.frames,
-        })
-    }
-}
-
-/// Mixes the timeline's sound. Preview and export use the same code.
-#[derive(Default)]
-pub struct Mixer {
-    list: Vec<(u64, Option<AudioReader>)>,
-}
-impl Mixer {
-    fn reader(&mut self, p: &Project, media: u64) -> Option<&mut AudioReader> {
-        if let Some(i) = self.list.iter().position(|r| r.0 == media) {
-            let r = self.list.remove(i);
-            self.list.push(r);
-        } else {
-            let m = p.media(media)?;
-            if self.list.len() >= 6 {
-                self.list.remove(0);
-            }
-            self.list.push((media, m.has_audio.then(|| AudioReader::open(&m.path).ok()).flatten()));
-        }
-        self.list.last_mut()?.1.as_mut()
-    }
-    /// Stereo sound from a sample position of the timeline on.
-    pub fn mix(&mut self, p: &Project, from: i64, out: &mut [f32]) {
-        out.fill(0.0);
-        let end = from + out.len() as i64 / 2;
-        let f = p.fps;
-        for c in &p.clips {
-            let (a, b) = (sample_of(c.start, f), sample_of(c.end(), f));
-            if b <= from || a >= end {
-                continue;
-            }
-            let (x, y) = (a.max(from), b.min(end));
-            let src = (c.src_in * RATE as f64).round() as i64 + x - a;
-            if let Some(r) = self.reader(p, c.media) {
-                r.read(src, &mut out[(x - from) as usize * 2..(y - from) as usize * 2]);
-            }
-        }
-    }
-}
-pub fn sample_of(frame: i64, f: crate::timeline::Fps) -> i64 {
-    (frame as i128 * RATE as i128 * f.den as i128 / f.num as i128) as i64
-}
-
 /// The position of the sound that is audible right now.
 struct Clock {
-    /// Sample where this playback started.
+    /// Sample of the timeline where this playback started.
     from: AtomicI64,
+    /// How fast it plays, times 1000. Below zero is backward.
+    rate: AtomicI64,
     /// The moment `from` was heard, in microseconds since `born`. Moves later when the sound had to wait.
     zero: AtomicI64,
-    /// The device has no sound after this sample yet, so the clock stops there.
+    /// The device has no more sound than this many samples yet, so the clock stops there.
     limit: AtomicI64,
     running: AtomicBool,
     born: Instant,
@@ -107,8 +41,8 @@ impl Clock {
         if !self.running.load(Acquire) {
             return from;
         }
-        let t = from + (self.us() - self.zero.load(Acquire)).max(0) * RATE as i64 / 1_000_000;
-        t.min(self.limit.load(Acquire))
+        let t = (self.us() - self.zero.load(Acquire)).max(0) * RATE as i64 / 1_000_000;
+        from + (t.min(self.limit.load(Acquire)) as i128 * self.rate.load(Acquire) as i128 / 1000) as i64
     }
     /// Without a sound device, time passes by itself.
     fn free_run(&self) {
@@ -116,17 +50,32 @@ impl Clock {
         self.zero.store(self.us(), Release);
         self.running.store(true, Release);
     }
+    fn frame(&self, f: Fps) -> i64 {
+        (self.now() as f64 / RATE as f64 * f.val() + 1e-6).floor() as i64
+    }
 }
 
+/// What the monitor shows.
+#[derive(Clone)]
+pub struct View {
+    pub project: Arc<Project>,
+    pub seq: Arc<Sequence>,
+    pub size: (u32, u32),
+    pub opts: Opts,
+    pub feed: FeedOpts,
+    /// Finished previews of slow parts: first frame, end, file.
+    pub previews: Arc<Vec<(i64, i64, String)>>,
+    /// Keeps a small copy of the picture for the scopes and the color picker.
+    pub sample: bool,
+}
 #[derive(Clone)]
 struct Want {
     /// Changes when everything prepared so far is useless.
     turn: u64,
-    project: Arc<Project>,
+    view: View,
     frame: i64,
+    rate: f64,
     playing: bool,
-    size: (u32, u32),
-    hw: bool,
     quit: bool,
 }
 struct Shared {
@@ -136,10 +85,28 @@ struct Shared {
     stats: Mutex<Stats>,
     /// Sound turns: raised with every start and stop.
     sound: AtomicU64,
+    volume: AtomicU32,
+    meters: Mutex<VecDeque<(i64, Meter)>>,
+    sample: Mutex<Option<Arc<Sample>>>,
+}
+/// A small copy of the picture on screen.
+pub struct Sample {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+    pub n: u64,
+}
+/// How loud it is at one moment.
+#[derive(Clone, Default, Debug)]
+pub struct Meter {
+    pub tracks: HashMap<Id, [f32; 2]>,
+    pub out: [f32; 2],
+    /// Momentary, short term and integrated loudness in LUFS.
+    pub lufs: [f64; 3],
 }
 #[derive(Default, Clone, Debug)]
 pub struct Stats {
-    pub how: &'static str,
+    pub how: Option<&'static str>,
     /// Milliseconds per picture, smoothed.
     pub decode: f64,
     pub copy: f64,
@@ -148,13 +115,16 @@ pub struct Stats {
     pub skipped: u64,
     pub error: Option<String>,
     pub no_sound: Option<String>,
+    /// Files that could not be read.
+    pub bad: HashMap<Id, String>,
 }
 struct Decoded {
     turn: u64,
     /// Not part of playback. Shown even when it is no longer the newest, so that fast scrubbing keeps moving.
     still: bool,
     frame: i64,
-    pic: Option<(Clip, Arc<Frame>, u32, Color)>,
+    view: View,
+    got: Pictures,
 }
 pub struct Slot {
     tex: Texture,
@@ -175,26 +145,53 @@ pub struct Player {
     line: VecDeque<Ready>,
     shown: Option<Ready>,
     pub playing: bool,
+    pub rate: f64,
     last_shown: i64,
-    last_project: Arc<Project>,
+    fps: Fps,
+    end: i64,
     sound: Sender<Sound>,
+    pub mix: Arc<Ctx>,
+    meter: Meter,
 }
 enum Sound {
-    Play(u64, i64),
+    /// Turn, first sample, speed, and for scrubbing how many samples to play.
+    Play(u64, i64, f64, Option<i64>),
     Stop,
 }
 
 impl Player {
-    pub fn new(gpu: Gpu, ctx: eframe::egui::Context, hw: bool) -> Self {
-        let project = Arc::new(Project::default());
+    pub fn new(progs: Arc<Programs>, ctx: eframe::egui::Context, project: Arc<Project>) -> Self {
+        let gpu = progs.gpu.clone();
+        let seq = project.seq().clone();
+        let fps = seq.fps;
+        let mix = Arc::new(Ctx::new(project.clone(), false));
+        let view = View {
+            project,
+            seq,
+            size: (640, 360),
+            opts: Opts::default(),
+            feed: FeedOpts::default(),
+            previews: Default::default(),
+            sample: false,
+        };
         let s = Arc::new(Shared {
-            want: Mutex::new(Want { turn: 1, project: project.clone(), frame: 0, playing: false, size: (640, 360), hw, quit: false }),
+            want: Mutex::new(Want { turn: 1, view, frame: 0, rate: 1.0, playing: false, quit: false }),
             wake: Condvar::new(),
-            clock: Clock { from: 0.into(), zero: 0.into(), limit: 0.into(), running: false.into(), born: Instant::now() },
+            clock: Clock {
+                from: 0.into(),
+                rate: 1000.into(),
+                zero: 0.into(),
+                limit: 0.into(),
+                running: false.into(),
+                born: Instant::now(),
+            },
             stats: Default::default(),
             sound: 0.into(),
+            volume: 1f32.to_bits().into(),
+            meters: Default::default(),
+            sample: Default::default(),
         });
-        let (dt, dr) = bounded(5);
+        let (dt, dr) = bounded(4);
         let (rt, ready) = unbounded();
         let (free, fr) = unbounded();
         for _ in 0..5 {
@@ -204,10 +201,24 @@ impl Player {
         let a = s.clone();
         thread("decode", move || decode_loop(&a, &dt));
         let (a, back, c) = (s.clone(), free.clone(), ctx.clone());
-        thread("draw", move || draw_loop(&a, gpu, &dr, &fr, &back, &rt, &c));
-        let a = s.clone();
-        thread("sound", move || sound_loop(&a, &sr, &ctx));
-        Self { s, ready, free, line: VecDeque::new(), shown: None, playing: false, last_shown: -1, last_project: project, sound }
+        thread("draw", move || draw_loop(&a, progs, &dr, &fr, &back, &rt, &c));
+        let (a, m) = (s.clone(), mix.clone());
+        thread("sound", move || sound_loop(&a, &m, &sr, &ctx));
+        Self {
+            s,
+            ready,
+            free,
+            line: VecDeque::new(),
+            shown: None,
+            playing: false,
+            rate: 1.0,
+            last_shown: -1,
+            fps,
+            end: 0,
+            sound,
+            mix,
+            meter: Meter::default(),
+        }
     }
     fn change(&mut self, flush: bool, f: impl FnOnce(&mut Want)) {
         {
@@ -224,52 +235,70 @@ impl Player {
         }
         self.s.wake.notify_all();
     }
-    pub fn set_project(&mut self, p: &Arc<Project>) {
-        if Arc::ptr_eq(p, &self.last_project) {
+    /// Shows something else, or the same thing after an edit. While it plays, the change is picked up on the way.
+    pub fn set_view(&mut self, v: View) {
+        let old = self.s.want.lock().unwrap().view.clone();
+        let seq = Arc::ptr_eq(&old.seq, &v.seq);
+        let project = Arc::ptr_eq(&old.project, &v.project);
+        let feed = old.feed.hw == v.feed.hw && Arc::ptr_eq(&old.feed.proxies, &v.feed.proxies);
+        if seq
+            && project
+            && feed
+            && old.size == v.size
+            && old.opts == v.opts
+            && old.sample == v.sample
+            && Arc::ptr_eq(&old.previews, &v.previews)
+        {
             return;
         }
-        // While playing, a new blur amount is picked up on the way. New cuts need new pictures.
-        let bare = |p: &Project| p.clips.iter().map(|c| Clip { blur: 0.0, ..c.clone() }).collect::<Vec<_>>();
-        let cuts = bare(p) != bare(&self.last_project) || p.fps != self.last_project.fps;
-        self.last_project = p.clone();
-        let here = self.frame();
-        self.change(!self.playing || cuts, |w| {
-            w.project = p.clone();
-            w.frame = here;
-        });
-    }
-    pub fn set_size(&mut self, size: (u32, u32)) {
-        if self.s.want.lock().unwrap().size != size {
-            let here = self.frame();
-            self.change(!self.playing, |w| {
-                w.size = size;
-                w.frame = here;
-            });
+        if !project {
+            *self.mix.project.write().unwrap() = v.project.clone();
         }
+        let other = old.seq.id != v.seq.id;
+        if self.playing && (other || old.seq.fps != v.seq.fps) {
+            self.stop();
+        }
+        (self.fps, self.end) = (v.seq.fps, v.seq.duration());
+        let playing = self.playing;
+        self.change(!playing, |w| w.view = v);
     }
     pub fn seek(&mut self, frame: i64) {
-        let same = !self.playing && self.s.want.lock().unwrap().frame == frame;
-        if same {
+        let frame = frame.max(0);
+        if !self.playing && self.s.want.lock().unwrap().frame == frame {
             return;
         }
         let playing = self.playing;
         if playing {
             self.stop();
         }
-        self.change(true, |w| w.frame = frame.max(0));
+        self.change(true, |w| w.frame = frame);
         if playing {
-            self.play();
+            self.play(self.rate);
         }
     }
-    pub fn play(&mut self) {
+    /// A short bit of sound at the playhead, while it is dragged.
+    pub fn scrub(&mut self) {
+        if !self.playing {
+            let n = self.s.sound.fetch_add(1, AcqRel) + 1;
+            let from = sample_of(self.frame(), self.fps);
+            _ = self.sound.send(Sound::Play(n, from, 1.0, Some(RATE as i64 * 7 / 100)));
+        }
+    }
+    pub fn play(&mut self, rate: f64) {
+        if self.playing {
+            self.stop();
+        }
         let from = self.s.want.lock().unwrap().frame;
         self.last_shown = from;
-        self.playing = true;
+        (self.playing, self.rate) = (true, rate);
         let n = self.s.sound.fetch_add(1, AcqRel) + 1;
-        self.s.clock.running.store(false, Release);
-        self.s.clock.from.store(sample_of(from, self.last_project.fps), Release);
-        self.change(true, |w| w.playing = true);
-        _ = self.sound.send(Sound::Play(n, sample_of(from, self.last_project.fps)));
+        let c = &self.s.clock;
+        c.running.store(false, Release);
+        c.from.store(sample_of(from, self.fps), Release);
+        c.rate.store((rate * 1000.0) as i64, Release);
+        self.s.meters.lock().unwrap().clear();
+        self.change(true, |w| (w.playing, w.rate) = (true, rate));
+        _ = self.sound.send(Sound::Play(n, sample_of(from, self.fps), rate, None));
     }
     pub fn stop(&mut self) {
         let here = self.frame();
@@ -277,10 +306,9 @@ impl Player {
         self.s.sound.fetch_add(1, AcqRel);
         self.s.clock.running.store(false, Release);
         _ = self.sound.send(Sound::Stop);
-        self.change(true, |w| {
-            w.playing = false;
-            w.frame = here;
-        });
+        self.s.meters.lock().unwrap().clear();
+        self.meter = Meter { lufs: self.meter.lufs, ..Default::default() };
+        self.change(true, |w| (w.playing, w.frame) = (false, here));
     }
     /// The sound is on its way, and with it the clock.
     pub fn running(&self) -> bool {
@@ -288,15 +316,26 @@ impl Player {
     }
     /// The frame at the playhead.
     pub fn frame(&self) -> i64 {
-        if self.playing {
-            frame_at(&self.s.clock, self.last_project.fps).clamp(0, self.last_project.len())
-        } else {
-            self.s.want.lock().unwrap().frame
+        if self.playing { self.s.clock.frame(self.fps).clamp(0, self.end) } else { self.s.want.lock().unwrap().frame }
+    }
+    pub fn set_volume(&self, v: f32) {
+        self.s.volume.store(v.to_bits(), Release);
+    }
+    /// How loud it is right now.
+    pub fn meter(&mut self) -> &Meter {
+        let now = self.s.clock.now();
+        let mut l = self.s.meters.lock().unwrap();
+        while l.front().is_some_and(|m| if self.rate < 0.0 { m.0 >= now } else { m.0 <= now }) {
+            self.meter = l.pop_front().unwrap().1;
         }
+        &self.meter
+    }
+    pub fn sample(&self) -> Option<Arc<Sample>> {
+        self.s.sample.lock().unwrap().clone()
     }
     /// Seconds until the next frame is due.
     pub fn next_in(&self) -> f64 {
-        let f = self.last_project.fps.val();
+        let f = self.fps.val() * self.rate.abs().max(0.1);
         let t = self.s.clock.now() as f64 / RATE as f64;
         (((t * f).floor() + 1.0) / f - t).clamp(0.001, 0.05)
     }
@@ -311,7 +350,8 @@ impl Player {
             }
         }
         let now = self.frame();
-        while self.line.front().is_some_and(|x| !self.playing || x.frame <= now) {
+        let due = |f: i64| if self.rate < 0.0 { f >= now } else { f <= now };
+        while self.line.front().is_some_and(|x| !self.playing || due(x.frame)) {
             let mut x = self.line.pop_front().unwrap();
             if x.slot.fresh {
                 let view = x.slot.tex.create_view(&Default::default());
@@ -325,7 +365,7 @@ impl Player {
             if self.playing {
                 let mut s = self.s.stats.lock().unwrap();
                 s.shown += 1;
-                s.skipped += (x.frame - self.last_shown - 1).max(0) as u64;
+                s.skipped += ((x.frame - self.last_shown).abs() - 1).max(0) as u64;
                 self.last_shown = x.frame;
             }
             if let Some(old) = self.shown.replace(x) {
@@ -354,9 +394,6 @@ impl Drop for Player {
         self.change(true, |w| w.quit = true);
     }
 }
-fn frame_at(c: &Clock, f: crate::timeline::Fps) -> i64 {
-    (c.now() as f64 / RATE as f64 * f.val() + 1e-6).floor() as i64
-}
 fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new().name(name.into()).spawn(f).expect("Windows could not start a thread");
 }
@@ -364,15 +401,34 @@ fn smooth(old: &mut f64, new: f64) {
     *old = if *old == 0.0 { new } else { *old * 0.85 + new * 0.15 };
 }
 
+/// A finished preview takes the place of the clips that it was made from.
+fn with_preview(v: &View, f: i64) -> Option<View> {
+    let (a, b, path) = v.previews.iter().find(|p| (p.0..p.1).contains(&f))?;
+    let mut p = Project::default();
+    let mut m = crate::media::probe(path).ok()?;
+    m.input_transform = crate::model::InputTransform::None;
+    let id = m.id.clone();
+    let mut c = crate::model::Clip::new(crate::model::ClipKind::Media, *a, b - a);
+    c.media_id = Some(id.clone());
+    p.media.insert(id, Arc::new(m));
+    let mut t = crate::model::Track::new(crate::model::TrackKind::Video, "V1");
+    t.clips = vec![Arc::new(c)];
+    // Captions are not part of the preview, so they can still be changed.
+    let mut tracks = vec![Arc::new(t)];
+    tracks.extend(v.seq.tracks.iter().filter(|t| t.kind == crate::model::TrackKind::Caption).cloned());
+    let seq = Arc::new(Sequence { tracks, ..(*v.seq).clone() });
+    Some(View { project: Arc::new(p), seq, opts: Opts { no_captions: v.opts.no_captions, ..Default::default() }, ..v.clone() })
+}
 fn decode_loop(s: &Shared, out: &Sender<Decoded>) {
-    let mut readers = Readers::new(true, 4);
-    let mut hw = true;
+    let mut feed = Feeder::new(6);
     let (mut turn, mut next) = (0, 0);
+    let mut before = ReadStats::default();
+    let mut preview: Option<((i64, i64, String), Arc<Sequence>, View)> = None;
     loop {
         let w = {
             let mut w = s.want.lock().unwrap();
             // Done with this turn: sleep until something changes.
-            while !w.quit && w.turn == turn && !(w.playing && next < w.project.len()) {
+            while !w.quit && w.turn == turn && !(w.playing && next >= 0 && next < w.view.seq.duration()) {
                 w = s.wake.wait(w).unwrap();
             }
             w.clone()
@@ -380,59 +436,69 @@ fn decode_loop(s: &Shared, out: &Sender<Decoded>) {
         if w.quit {
             return;
         }
-        if w.hw != hw {
-            hw = w.hw;
-            readers = Readers::new(hw, 4);
-        }
         if w.turn != turn {
             (turn, next) = (w.turn, w.frame);
         }
+        let fps = w.view.seq.fps;
+        let back = w.rate < 0.0;
         if w.playing && s.clock.running.load(Acquire) {
             // Too slow for this footage: go on where the sound will be when the picture is ready.
-            let now = frame_at(&s.clock, w.project.fps);
-            if next < now {
+            let now = s.clock.frame(fps);
+            if if back { next > now } else { next < now } {
                 let st = s.stats.lock().unwrap();
-                next = now + ((st.decode + st.copy + st.draw) * w.project.fps.val() / 1e3).ceil().min(15.0) as i64;
+                let takes = (st.decode + st.copy + st.draw) * fps.val() * w.rate.abs() / 1e3;
+                next = now + takes.ceil().min(15.0 * w.rate.abs()) as i64 * if back { -1 } else { 1 };
             }
         }
-        let mut pic = None;
-        if let Some(c) = w.project.at(next)
-            && w.project.media(c.media).is_some_and(|m| m.has_video)
+        let at = next.max(0);
+        let mut view = w.view;
+        if let Some(p) = view.previews.iter().find(|p| (p.0..p.1).contains(&at)) {
+            if preview.as_ref().is_none_or(|x| x.0 != *p || !Arc::ptr_eq(&x.1, &view.seq)) {
+                preview = with_preview(&view, at).map(|v| (p.clone(), view.seq.clone(), v));
+            }
+            if let Some(x) = &preview {
+                view = View { size: view.size, sample: view.sample, ..x.2.clone() };
+            }
+        }
+        let got = feed.get(&view.project.needs(&view.seq, at, None), &view.feed);
         {
-            let t = w.project.src_time(c, next);
-            let r = readers.get(&w.project, c.media).and_then(|r| {
-                let old = r.stats;
-                let f = r.at(t)?;
-                let mut st = s.stats.lock().unwrap();
-                if r.stats.frames > old.frames {
-                    smooth(&mut st.decode, (r.stats.decode - old.decode) * 1e3 / (r.stats.frames - old.frames) as f64);
-                    smooth(&mut st.copy, (r.stats.copy - old.copy) * 1e3);
-                }
-                st.how = r.how();
-                Ok((f, r.rotation, r.color))
-            });
-            match r {
-                Ok((f, rot, col)) => pic = Some((c.clone(), f, rot, col)),
-                Err(e) => s.stats.lock().unwrap().error = Some(e),
+            let mut st = s.stats.lock().unwrap();
+            let now = feed.stats();
+            if now.frames > before.frames {
+                smooth(&mut st.decode, (now.decode - before.decode) * 1e3 / (now.frames - before.frames) as f64);
+                smooth(&mut st.copy, (now.copy - before.copy) * 1e3);
+            }
+            before = now;
+            st.how = feed.how();
+            if st.bad.len() != feed.errors.len() {
+                st.error = feed.errors.iter().find(|e| !st.bad.contains_key(e.0)).map(|(m, e)| {
+                    let name = view.project.media.get(m).map_or("A file", |m| &m.name);
+                    format!("{name} could not be read: {e}")
+                });
+                st.bad = feed.errors.clone();
             }
         }
-        if out.send(Decoded { turn, still: !w.playing, frame: next, pic }).is_err() {
+        if out.send(Decoded { turn, still: !w.playing, frame: at, view, got }).is_err() {
             return;
         }
-        next += 1;
+        // At high speed, only the pictures that will be seen are made.
+        next += (w.rate.abs().round() as i64).max(1) * if back { -1 } else { 1 };
     }
 }
 
 fn draw_loop(
     s: &Shared,
-    gpu: Gpu,
+    progs: Arc<Programs>,
     from: &Receiver<Decoded>,
     free: &Receiver<Slot>,
     back: &Sender<Slot>,
     to: &Sender<Ready>,
     ctx: &eframe::egui::Context,
 ) {
-    let mut r = Renderer::new(gpu.clone());
+    let gpu = progs.gpu.clone();
+    let mut r = Compositor::new(progs);
+    let (mut count, mut sampled) = (0, Instant::now());
+    let small = gpu.target(320, 180, SCREEN);
     while let Ok(d) = from.recv() {
         let old = |w: &Want| w.turn != d.turn && !(d.still && !w.playing);
         if old(&s.want.lock().unwrap()) {
@@ -441,42 +507,54 @@ fn draw_loop(
         let Ok(mut slot) = free.recv() else { return };
         // Drawing falls behind: leave out pictures whose moment has passed, if a newer one is waiting.
         if !d.still && s.clock.running.load(Acquire) && !from.is_empty() {
-            let f = s.want.lock().unwrap().project.fps;
-            let takes = (s.stats.lock().unwrap().draw * f.val() / 1e3) as i64;
-            if d.frame < frame_at(&s.clock, f) + takes.min(15) {
+            let w = s.want.lock().unwrap().rate;
+            let f = d.view.seq.fps;
+            let takes = ((s.stats.lock().unwrap().draw * f.val() / 1e3) as i64).min(15);
+            let now = s.clock.frame(f);
+            if if w < 0.0 { d.frame > now - takes } else { d.frame < now + takes } {
                 _ = back.send(slot);
                 continue;
             }
         }
-        let w = s.want.lock().unwrap().clone();
-        if w.quit {
+        let (gone, quit) = {
+            let w = s.want.lock().unwrap();
+            (old(&w), w.quit)
+        };
+        if quit {
             return;
         }
-        if old(&w) {
+        if gone {
             _ = back.send(slot);
             continue;
         }
-        if (slot.tex.width(), slot.tex.height()) != w.size {
-            slot.tex = gpu.target(w.size.0, w.size.1, SCREEN);
+        let v = &d.view;
+        if (slot.tex.width(), slot.tex.height()) != v.size {
+            slot.tex = gpu.target(v.size.0, v.size.1, SCREEN);
             slot.fresh = true;
         }
         let t = Instant::now();
-        let p = d.pic.as_ref().map(|(c, f, rot, col)| Picture {
-            frame: f,
-            rotation: *rot,
-            color: *col,
-            blur: w.project.clip(c.id).map_or(c.blur, |c| c.blur),
-        });
-        let res = r.draw(p.as_ref(), (w.project.width, w.project.height), &slot.tex);
+        let pic = r.frame(&v.project, &v.seq, d.frame, v.size.0, v.size.1, &d.got, &v.opts, None);
+        r.finish(&pic, &slot.tex, &v.seq.bg, v.seq.hdr, false);
+        // Reading the picture back takes a moment, so while playing it happens a few times per second.
+        let sample = v.sample && (d.still || sampled.elapsed() > Duration::from_millis(120));
+        if sample {
+            r.finish(&pic, &small, &v.seq.bg, v.seq.hdr, false);
+        }
+        r.submit();
         {
             let mut st = s.stats.lock().unwrap();
             smooth(&mut st.draw, t.elapsed().as_secs_f64() * 1e3);
-            if let Err(e) = res {
+            if let Some(e) = r.trouble.take() {
                 st.error = Some(e);
             }
         }
         if to.send(Ready { turn: d.turn, still: d.still, frame: d.frame, slot }).is_err() {
             return;
+        }
+        if sample {
+            count += 1;
+            sampled = Instant::now();
+            *s.sample.lock().unwrap() = Some(Arc::new(Sample { w: 320, h: 180, rgba: gpu.read(&small), n: count }));
         }
         ctx.request_repaint();
     }
@@ -485,7 +563,8 @@ fn draw_loop(
 /// Sound that is on its way to the device.
 struct Feed {
     turn: u64,
-    start: i64,
+    /// Playback, and not just a bit of sound while scrubbing.
+    clock: bool,
     sent: i64,
     made: Instant,
     from: rtrb::Consumer<f32>,
@@ -510,9 +589,11 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
                 let turn = s.sound.load(Acquire);
                 let Some(f) = feed.as_mut().filter(|f| f.turn == turn) else { return };
                 let mut n = 0;
+                let v = f32::from_bits(s.volume.load(Acquire));
                 for o in out.chunks_exact_mut(ch) {
                     // With nothing ready, the clock waits too, and with it the picture.
                     let (Ok(l), Ok(r)) = (f.from.pop(), f.from.pop()) else { break };
+                    let (l, r) = ((l * v).clamp(-1.0, 1.0), (r * v).clamp(-1.0, 1.0));
                     if ch == 1 {
                         o[0] = (l + r) * 0.5;
                     } else {
@@ -520,7 +601,7 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
                     }
                     n += 1;
                 }
-                if n == 0 {
+                if n == 0 || !f.clock {
                     return;
                 }
                 let t = info.timestamp();
@@ -539,7 +620,7 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
                 }
                 f.sent += n;
                 c.zero.store(zero, Release);
-                c.limit.store(f.start + f.sent, Release);
+                c.limit.store(f.sent, Release);
                 c.running.store(true, Release);
             },
             move |_| broken.store(true, Release),
@@ -550,8 +631,15 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
     Ok((st, tx))
 }
 
-fn sound_loop(s: &Arc<Shared>, orders: &Receiver<Sound>, ctx: &eframe::egui::Context) {
-    const PIECE: usize = 1024;
+/// Sound that is being made: where to put it, the next sample, speed, and how much is left when scrubbing.
+struct Task {
+    out: rtrb::Producer<f32>,
+    pos: f64,
+    rate: f64,
+    left: Option<i64>,
+}
+const PIECE: usize = 1024;
+fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &eframe::egui::Context) {
     let broken = Arc::new(AtomicBool::new(false));
     // Opening the device can take a second, so do it before it is needed.
     let mut dev: Option<Device> = open_device(s, &broken).ok();
@@ -559,9 +647,53 @@ fn sound_loop(s: &Arc<Shared>, orders: &Receiver<Sound>, ctx: &eframe::egui::Con
         _ = d.0.pause();
     }
     let mut mixer = Mixer::default();
-    let mut job: Option<(rtrb::Producer<f32>, i64)> = None;
-    let mut buf = vec![0f32; PIECE * 2];
+    let mut loud = Loudness::default();
+    let mut job: Option<Task> = None;
     let mut turn = 0;
+    let mut wide = vec![];
+    let mut fill = |t: &mut Task, mixer: &mut Mixer, loud: &mut Loudness| {
+        let seq = s.want.lock().unwrap().view.seq.clone();
+        while t.out.slots() >= PIECE * 2 && t.left.is_none_or(|l| l > 0) {
+            // Faster or slower playback changes the pitch, like tape.
+            let span = PIECE as f64 * t.rate;
+            let first = t.pos.floor() as i64;
+            let n = if t.rate == 1.0 { PIECE } else { span.ceil() as usize + 2 };
+            wide.resize(n * 2, 0f32);
+            mixer.mix(ctx, &seq, first, &mut wide);
+            if t.left.is_none() {
+                let l: Vec<f32> = wide.iter().step_by(2).copied().collect();
+                let r: Vec<f32> = wide.iter().skip(1).step_by(2).copied().collect();
+                loud.push(&l, &r);
+                let m = Meter { tracks: mixer.meters.clone(), out: mixer.out, lufs: [loud.momentary(), loud.short(), loud.integrated()] };
+                let mut q = s.meters.lock().unwrap();
+                q.push_back((first, m));
+                if q.len() > 200 {
+                    q.pop_front();
+                }
+            }
+            for i in 0..PIECE {
+                for c in 0..2 {
+                    let v = if t.rate == 1.0 {
+                        wide[i * 2 + c]
+                    } else {
+                        let x = t.pos.fract() + i as f64 * t.rate;
+                        let (k, u) = (x as usize, x.fract() as f32);
+                        wide[k * 2 + c] * (1.0 - u) + wide[k * 2 + 2 + c] * u
+                    };
+                    // A bit of scrubbed sound fades in and out, so that it does not click.
+                    let fade = t.left.map_or(1.0, |l| {
+                        let left = (l - i as i64).max(0) as f32;
+                        (left / 480.0).min(1.0)
+                    });
+                    _ = t.out.push(v * fade);
+                }
+            }
+            t.pos += span;
+            if let Some(l) = &mut t.left {
+                *l -= PIECE as i64;
+            }
+        }
+    };
     loop {
         let order = if job.is_some() {
             match orders.recv_timeout(Duration::from_millis(8)) {
@@ -583,21 +715,34 @@ fn sound_loop(s: &Arc<Shared>, orders: &Receiver<Sound>, ctx: &eframe::egui::Con
                     _ = d.0.pause();
                 }
             }
-            Some(Sound::Play(n, from)) => {
+            Some(Sound::Play(n, from, rate, only)) => {
+                // Only the newest place matters when the playhead is dragged quickly.
+                if only.is_some() && !orders.is_empty() {
+                    continue;
+                }
                 turn = n;
-                start = Some(from);
+                start = Some((from, rate, only));
             }
             None => {}
         }
         // Headphones were unplugged, or another device was chosen: go on where we were.
         if broken.swap(false, AcqRel) {
             dev = None;
-            if job.is_some() && start.is_none() {
-                start = Some(s.clock.now());
+            if let (Some(j), None) = (&job, start) {
+                start = Some((s.clock.now(), j.rate, j.left));
             }
         }
-        if let Some(from) = start {
+        if let Some((from, rate, only)) = start {
             let t0 = Instant::now();
+            job = None;
+            // Backward and very fast playback is silent.
+            if rate <= 0.0 || rate > 4.0 {
+                if s.sound.load(Acquire) == turn {
+                    s.clock.free_run();
+                }
+                ui.request_repaint();
+                continue;
+            }
             let mut why = None;
             if dev.is_none() {
                 match open_device(s, &broken) {
@@ -606,38 +751,36 @@ fn sound_loop(s: &Arc<Shared>, orders: &Receiver<Sound>, ctx: &eframe::egui::Con
                 }
             }
             s.stats.lock().unwrap().no_sound = why;
-            let (mut tx, rx) = rtrb::RingBuffer::new(PIECE * 2 * 12);
-            let mut pos = from;
-            let p = s.want.lock().unwrap().project.clone();
             // Enough to start with. The rest follows while it plays.
-            for _ in 0..3 {
-                mixer.mix(&p, pos, &mut buf);
-                buf.iter().for_each(|x| _ = tx.push(*x));
-                pos += PIECE as i64;
+            let (tx, rx) = rtrb::RingBuffer::new(PIECE * 2 * 3);
+            let mut t = Task { out: tx, pos: from as f64, rate, left: only };
+            if only.is_none() {
+                loud = Loudness::default();
             }
-            s.clock.from.store(from, Release);
+            fill(&mut t, &mut mixer, &mut loud);
+            if only.is_none() {
+                s.clock.from.store(from, Release);
+            }
             match &dev {
                 Some(d) => {
-                    _ = d.0.play();
-                    _ = d.1.send(Feed { turn, start: from, sent: 0, made: t0, from: rx });
-                    job = Some((tx, pos));
-                }
-                None => {
-                    job = None;
-                    if s.sound.load(Acquire) == turn {
-                        s.clock.free_run();
+                    // The bigger buffer takes over with what is already mixed.
+                    let (mut tx, big) = rtrb::RingBuffer::new(PIECE * 2 * 12);
+                    let mut rx = rx;
+                    while let Ok(v) = rx.pop() {
+                        _ = tx.push(v);
                     }
+                    t.out = tx;
+                    _ = d.0.play();
+                    _ = d.1.send(Feed { turn, clock: only.is_none(), sent: 0, made: t0, from: big });
+                    job = Some(t);
                 }
+                None if only.is_none() && s.sound.load(Acquire) == turn => s.clock.free_run(),
+                None => {}
             }
-            ctx.request_repaint();
+            ui.request_repaint();
         }
-        if let Some((tx, pos)) = &mut job {
-            let p = s.want.lock().unwrap().project.clone();
-            while tx.slots() >= PIECE * 2 {
-                mixer.mix(&p, *pos, &mut buf);
-                buf.iter().for_each(|x| _ = tx.push(*x));
-                *pos += PIECE as i64;
-            }
+        if let Some(t) = &mut job {
+            fill(t, &mut mixer, &mut loud);
         }
     }
 }
