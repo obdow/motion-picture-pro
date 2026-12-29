@@ -20,7 +20,8 @@ Suites are in `tests/e2e/`. Output goes to `.test/logs`, screenshots to `.test/s
 
 ## Rules that keep it working
 
-- **One app test at a time.** Two copies of the app on a small machine make each other time out. The suites already retry the start, because Playwright sometimes misses Electron's start signal.
+- **To end the app in a test, use `app.crash()` or `app.close2()`** from the harness. On Windows `app.process()` is only the `cmd.exe` that started the app, and killing it leaves the app running.
+- **One app test at a time.** Two copies of the app on a small machine make each other time out. Start it with `launch()` from the harness: Playwright hangs if it attaches while the window is being made, so the app waits with its window until the test is ready (`RW_HOLD`).
 - **Edits go through `edit()` or `editSeq()`** with a name for undo. Timeline positions are whole frames, media positions are seconds, keyframes count from the start of the clip.
 - **Never return a new array or object from a store selector** (`useStore(s => s.jobs.filter(...))`). React loops and crashes. Select first, then filter.
 - **New messages between the window and the main process** must be added to the lists `CH` and `EV` in `electron/preload.ts`, or they are silently blocked.
@@ -40,7 +41,7 @@ Check the license of any new model or library before using it: it must allow use
 
 ## Windows
 
-The app is for Windows, but this machine is Linux. The Build workflow on GitHub starts the packaged app on real Windows (`tests/e2e/smoke.mjs`), then installs and uninstalls it. Those machines have no graphics card, so these remain untested unless the owner reports on them: AMD, NVIDIA and Intel encoding, DirectML speed, screen and game capture with PC sound, and the GPU and disk graphs. Say so when a change touches them. Never claim something works on Windows from a Linux test.
+The app is for Windows, but this machine is Linux. The Build workflow on GitHub starts the packaged app on real Windows (`tests/e2e/smoke.mjs`), then installs and uninstalls it. Those machines have no graphics card, so these remain untested unless the owner reports on them: AMD, NVIDIA and Intel encoding, DirectML speed, and screen and game capture with PC sound. The GPU and disk graphs do return numbers there, but have never been checked on a real graphics card. Say so when a change touches them. Never claim something works on Windows from a Linux test.
 
 To try something on Windows without the whole build, push a branch named `try-windows-...`. The suites come from a line in the last commit message, for example `suites: smoke masks:magic`. It takes 10 to 40 minutes. The first real run on Windows was on 2026-12-28 with 1.4.0: `smoke`, `session`, `guide`, `masks:magic`, `advanced`, `upgrade` and installing and uninstalling pass. Add a line `installer: yes` to test the installer too.
 

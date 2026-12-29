@@ -64,6 +64,9 @@ async function start() {
   while (Date.now() - t < 60000 && gone === null) {
     await sleep(100);
     try {
+      // Attach only once the editor has loaded: earlier, the test tool can miss the page and wait for it forever.
+      const l = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      if (!l.some((x) => /index\.html/.test(x.url) && x.title && !/index\.html/.test(x.title))) continue;
       const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }),
         page = b
           .contexts()
