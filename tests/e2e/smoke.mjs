@@ -41,6 +41,7 @@ const step = async (n, f) => {
 };
 const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 ok('starts and is the right version', (await app.evaluate(({ app }) => app.getVersion())) === version, version);
+ok("the AI engine's usage reports are off", (await app.evaluate(() => process.env.ORT_DISABLE_TELEMETRY)) === '1');
 console.log('     system:', await app.evaluate(() => `${process.platform} ${process.getSystemVersion()} ${process.arch}`));
 console.log(
   '     graphics:',

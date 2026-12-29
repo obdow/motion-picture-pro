@@ -27,6 +27,8 @@ import { MODELS, modelDir, downloadModel } from './models';
 
 import { createHash } from 'node:crypto';
 const TEST = !!process.env.RW_TEST;
+// Microsoft's AI engine sends usage reports unless this is set before its process starts. The app promises that nothing is sent.
+process.env.ORT_DISABLE_TELEMETRY = '1';
 if (process.env.RW_USERDATA) app.setPath('userData', process.env.RW_USERDATA);
 // This app was called Reelwright up to version 1.1. Bring its settings along the first time the new name starts.
 (() => {
