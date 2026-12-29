@@ -55,7 +55,8 @@ if (await page.locator('.dlg').count()) await page.keyboard.press('Enter');
 await page.waitForTimeout(200);
 let c = await clips();
 ok('drag from bin', c.find((t) => t[0] === 'V1')[1][0]?.[0] === 0 && c.find((t) => t[0] === 'A1')[1].length === 1, c);
-await R(() => window.__rw.setUI({ zoom: 2, scrollX: 0 }));
+// The whole 600-frame clip has to fit, also on a small screen.
+await R((z) => window.__rw.setUI({ zoom: z, scrollX: 0 }), Math.min(2, (tl.width - 200) / 640));
 await page.waitForTimeout(300);
 // trim tail with mouse (linked audio follows)
 await drag((await X(600)) - 2, await rowY('V1'), await X(300), await rowY('V1'));

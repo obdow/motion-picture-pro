@@ -53,7 +53,7 @@ run(
     '-V2',
     `-DVERSION=${version}`,
     `-DROOT=${root}`,
-    `-DSRC=${src}`,
+    `-DFILES=${path.join(src, '*')}`,
     `-DOUT=${out}`,
     `-DLIST=${list}`,
     path.join(root, 'build/installer.nsi'),

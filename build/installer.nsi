@@ -67,7 +67,7 @@ Section
   !insertmacro WaitClosed
   !insertmacro RemoveReelwright
   SetOutPath "$INSTDIR"
-  File /r "${SRC}/*"
+  File /r "${FILES}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\Motion Picture Pro.lnk" "$INSTDIR\Motion Picture Pro.exe"
   CreateShortCut "$DESKTOP\Motion Picture Pro.lnk" "$INSTDIR\Motion Picture Pro.exe"

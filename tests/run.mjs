@@ -57,6 +57,8 @@ for (const s of want.length ? want : all) {
     p.on('close', (c) => (clearTimeout(timer), stop(), done(c)));
     p.on('error', (e) => (clearTimeout(timer), done(e.message)));
   });
+  // On GitHub, close copies that a test for crashes left behind. They would keep files locked for the next suite.
+  if (process.env.CI && process.platform === 'win32') spawnSync('taskkill', ['/im', 'Motion Picture Pro.exe', '/f']);
   fs.closeSync(out);
   const text = fs.readFileSync(file, 'utf8'),
     fails = text.split('\n').filter((l) => /^FAIL|FAILED|Error:/.test(l)),

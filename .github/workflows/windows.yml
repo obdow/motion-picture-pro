@@ -1,5 +1,6 @@
 # Only the Windows part, to find Windows problems faster. Runs for branches named try-windows...
 # The suites come from the last commit message, if it has a line like "suites: smoke session masks:magic".
+# A line "installer: yes" also builds the installer, installs it and uninstalls it.
 name: Try on Windows
 on:
   push: { branches: ['try-windows*'] }
@@ -31,6 +32,11 @@ jobs:
           $line = (git log -1 --format=%B) -match '^suites: ' | Select-Object -First 1
           [string[]]$suites = if ($line) { ($line -replace '^suites: ', '').Trim() -split ' ' } else { 'smoke' }
           node tests/run.mjs @suites
+      - if: contains(github.event.head_commit.message, 'installer: yes')
+        run: npm run dist:installer
+      - if: contains(github.event.head_commit.message, 'installer: yes')
+        shell: pwsh
+        run: ./tests/windows-installer.ps1
       - if: always()
         name: What is still running
         shell: pwsh
