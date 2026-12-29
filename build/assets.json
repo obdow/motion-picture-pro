@@ -1,0 +1,4 @@
+{
+  "release": "assets-1",
+  "note": "Name of the GitHub release that holds models.tar and test-media.tar. Raise the number after changing build/models or tests/media, and GitHub rebuilds both."
+}

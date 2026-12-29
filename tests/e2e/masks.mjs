@@ -6,9 +6,10 @@ process.on('uncaughtException', (e) => {
   process.exit(1);
 });
 // Masks as a person uses them: click, drag and paint in the picture, then check the pixels.
+import { TEST } from '../env.mjs';
 import { launch, jobsDone, exportAs, at } from './harness.mjs';
 import fs from 'node:fs';
-const V = '/home/claude/test/v/',
+const V = TEST + 'v/',
   part = process.argv[2] || 'all',
   want = (p) => part === 'all' || part.split(',').includes(p);
 const { app, page, errs, shot } = await launch();
@@ -108,7 +109,7 @@ const click = async (x, y, o = {}) => {
     });
 await R(
   (l) => window.__rw.importFiles(l),
-  ['juggle.mp4', 'cricket.mp4', 'dogs.mp4'].map((n) => V + n).concat('/home/claude/test/m/person.mp4'),
+  ['juggle.mp4', 'cricket.mp4', 'dogs.mp4'].map((n) => V + n).concat(TEST + 'm/person.mp4'),
 );
 await jobsDone(page);
 if (want('magic')) {
@@ -500,7 +501,7 @@ if (want('erase')) {
     p.sequences[p.active].tracks.flatMap((t) => t.clips)[0].erase.on = true;
     window.__rw.store.setState({ project: p });
   });
-  const f = '/home/claude/test/out/masks.mppro';
+  const f = TEST + 'out/masks.mppro';
   await R(async (f) => {
     const r = window.__rw;
     r.store.setState({ path: f });

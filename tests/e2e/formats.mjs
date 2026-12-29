@@ -1,8 +1,9 @@
 // Every high-end format: right codec and pixel format, close to the source, transparency and 16-bit precision kept, 8K works.
+import { TEST } from '../env.mjs';
 import { launch, jobsDone, exportAs } from './harness.mjs';
 import fs from 'node:fs';
 import { execFileSync as X, spawnSync } from 'node:child_process';
-const Q = '/home/claude/test/q/';
+const Q = TEST + 'q/';
 const { app, page, errs } = await launch();
 const R = (f, a) => page.evaluate(f, a);
 let fail = 0;
@@ -10,10 +11,7 @@ const ok = (n, c, x = '') => {
   if (!c) fail++;
   console.log((c ? 'ok   ' : 'FAIL ') + n, typeof x === 'string' ? x : JSON.stringify(x));
 };
-await R(
-  (l) => window.__rw.importFiles(l),
-  ['city-hd.mp4', 'mtn-4k.mp4'].map((n) => Q + n).concat('/home/claude/test/m/voice10.wav'),
-);
+await R((l) => window.__rw.importFiles(l), ['city-hd.mp4', 'mtn-4k.mp4'].map((n) => Q + n).concat(TEST + 'm/voice10.wav'));
 await jobsDone(page);
 await R(() => {
   const r = window.__rw;

@@ -1,4 +1,5 @@
 // Live readout, performance panel, slowdown test, automatic quality, settings, and the what's new popup.
+import { TEST } from '../env.mjs';
 import { launch, jobsDone } from './harness.mjs';
 import fs from 'node:fs';
 const { app, page, errs, shot } = await launch();
@@ -8,10 +9,7 @@ const ok = (n, c, x = '') => {
   if (!c) fail++;
   console.log((c ? 'ok   ' : 'FAIL ') + n, typeof x === 'string' ? x : JSON.stringify(x));
 };
-await R(
-  (l) => window.__rw.importFiles(l),
-  ['/home/claude/test/v/cricket.mp4', '/home/claude/test/v/juggle.mp4', '/home/claude/test/q/mtn-4k.mp4'],
-);
+await R((l) => window.__rw.importFiles(l), [TEST + 'v/cricket.mp4', TEST + 'v/juggle.mp4', TEST + 'q/mtn-4k.mp4']);
 await jobsDone(page);
 await R(() => window.__rw.Perf.setPerf({ readout: true }));
 await page.waitForTimeout(3500);
@@ -112,7 +110,7 @@ ok('readout can be hidden', (await page.locator('.perf').count()) === 0);
 const st = await R(() => window.rw.call('settings:get'));
 ok('settings are saved', st.perf?.readout === false && st.perf?.auto === false, st.perf);
 await app.close2();
-const ud = '/home/claude/test/ud/settings.json';
+const ud = TEST + 'ud/settings.json';
 fs.writeFileSync(ud, JSON.stringify({ ...JSON.parse(fs.readFileSync(ud, 'utf8')), testNews: true, seen: '1.3.0' }));
 process.env.KEEP = '1';
 let b = await launch();

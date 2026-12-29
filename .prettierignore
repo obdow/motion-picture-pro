@@ -4,9 +4,10 @@ dist-electron
 release
 vendor
 public
-docs
+/docs
 LICENSE
 *.md
 package-lock.json
 .assets
 .test
+tests/media/samples

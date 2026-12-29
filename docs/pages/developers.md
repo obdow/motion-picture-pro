@@ -10,11 +10,14 @@ npm install
 node build/fetch-vendor.mjs   # FFmpeg, speech and vision engines, models
 npm start                     # build and run
 npm test                      # unit tests and edit fuzzing
+npm run test:e2e              # work through the real app
 npm run docs                  # rebuild this guide
 npm run dist                  # Windows installer, in release/
 ```
 
-The models for magic select and erase are converted once with Python and PyTorch. `fetch-vendor.mjs` prints the commands if they're missing. The scripts are in `build/models/`. `shrink.py` there can make the other models smaller too.
+The AI models and the test footage are too big for git. They're in a release of their own on GitHub, and the build downloads them. The scripts that made them are in `build/models/` and `tests/media/`.
+
+Every change is tested on GitHub, including on Windows. When the version number goes up, GitHub builds the installer and prepares the release.
 
 Building the installer on Linux or macOS also works, and needs `7z` and `unzip`.
 

@@ -1,7 +1,8 @@
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, code, at, exportAs, M } from './harness.mjs';
 import fs from 'node:fs';
 import { execFileSync as X } from 'node:child_process';
-const O = '/home/claude/test/out/';
+const O = TEST + 'out/';
 let { app, page, errs, shot } = await launch();
 let R = (f, a) => page.evaluate(f, a),
   fail = 0;

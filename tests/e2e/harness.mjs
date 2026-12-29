@@ -1,11 +1,12 @@
+import { APP, TEST, electron } from '../env.mjs';
 import { _electron } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
-export const M = '/home/claude/test/m/',
-  SH = '/home/claude/test/shots/';
+export const M = TEST + 'm/',
+  SH = TEST + 'shots/';
 fs.mkdirSync(SH, { recursive: true });
 export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
-  const ud = process.env.UD || '/home/claude/test/ud';
+  const ud = process.env.UD || TEST + 'ud';
   if (process.env.KEEP) fresh = false;
   if (fresh)
     for (const f of ['settings.json', 'autosave', 'Local Storage']) fs.rmSync(path.join(ud, f), { recursive: true, force: true });
@@ -23,9 +24,9 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
     },
     opts = {
       timeout: 40000,
-      executablePath: process.env.RW_ELECTRON || '/home/claude/dl/el-linux/electron',
+      executablePath: electron(),
       args: [
-        process.env.RW_APP || '/home/claude/motion-picture-pro',
+        ...(APP ? [APP] : []),
         '--no-sandbox',
         '--use-gl=angle',
         '--use-angle=swiftshader',

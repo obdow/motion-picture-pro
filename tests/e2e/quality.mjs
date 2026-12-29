@@ -1,8 +1,9 @@
 // Measures exports against a reference. node quality.mjs [label]
+import { TEST } from '../env.mjs';
 import { launch, jobsDone, exportAs } from './harness.mjs';
 import fs from 'node:fs';
 import { execFileSync as X, spawnSync } from 'node:child_process';
-const Q = '/home/claude/test/q/',
+const Q = TEST + 'q/',
   label = process.argv[2] || 'run',
   only = process.argv[3]?.split(',');
 const { app, page, errs } = await launch();

@@ -1,4 +1,6 @@
-// Downloads the Windows components that ship inside the app: FFmpeg, the speech engine and its models.
+// Downloads the Windows components that ship inside the app: FFmpeg, the speech and vision engines, and the AI models.
+//   node build/fetch-vendor.mjs            everything the installer needs
+//   node build/fetch-vendor.mjs models     only the models, from their original sources (used to make the assets release)
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -17,9 +19,17 @@ const get = async (url, out) => {
   return f;
 };
 const done = (...p) => fs.existsSync(path.join(V, ...p));
+const only = process.argv[2] === 'models';
+// The quickest source for the models is the project's own release. Whatever is missing after that comes from the original sources.
+if (!only && !done('models/select/weights.bin'))
+  try {
+    run(process.execPath, [path.join(root, 'build/get-assets.mjs'), 'models'], { stdio: 'inherit' });
+  } catch {
+    console.log('No ready-made models. Fetching them one by one.');
+  }
 const REL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/',
   SHERPA = '2.0.4';
-if (!done('win/ffmpeg/ffmpeg.exe')) {
+if (!only && !done('win/ffmpeg/ffmpeg.exe')) {
   const z = await get(
       'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip',
       'ffmpeg.zip',
@@ -35,7 +45,7 @@ if (!done('win/ffmpeg/ffmpeg.exe')) {
     if (f !== 'ffplay.exe') fs.copyFileSync(path.join(top, 'bin', f), path.join(out, f));
   fs.copyFileSync(path.join(top, 'LICENSE.txt'), path.join(out, 'LICENSE.txt'));
 }
-if (!done('win/speech/sherpa-onnx-win-x64'))
+if (!only && !done('win/speech/sherpa-onnx-win-x64'))
   for (const p of ['sherpa-onnx-node', 'sherpa-onnx-win-x64']) {
     const t = await get(`https://registry.npmjs.org/${p}/-/${p}-${SHERPA}.tgz`, p + '.tgz'),
       d = path.join(V, 'win/speech', p);
@@ -65,7 +75,7 @@ const ORT = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   /[^\d.]/g,
   '',
 );
-if (!done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll'))
+if (!only && !done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll'))
   for (const p of ['onnxruntime-node', 'onnxruntime-common']) {
     const t = await get(`https://registry.npmjs.org/${p}/-/${p}-${ORT}.tgz`, p + '.tgz'),
       d = path.join(V, 'win/vision', p);
@@ -83,7 +93,7 @@ if (!done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll'))
 // Only ONNX Runtime's WebGPU mode loads this 18 MB compiler, and the app uses DirectML.
 fs.rmSync(path.join(V, 'win/vision/onnxruntime-node/bin/napi-v6/win32/x64/dxcompiler.dll'), { force: true });
 // The Visual C++ runtime that ONNX Runtime needs. Windows does not always have it, so it ships next to the engine.
-if (!done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/msvcp140.dll')) {
+if (!only && !done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/msvcp140.dll')) {
   const f = await get(
     'https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl',
     'msvc.zip',
@@ -142,8 +152,8 @@ for (const [dir, f, how] of [
     'download https://github.com/Sanster/models/releases/download/add_big_lama/big-lama.pt, then: python build/models/lama.py big-lama.pt vendor/models/fill/lama.onnx',
   ],
 ])
-  if (!done('models', dir, f)) {
+  if (!only && !done('models', dir, f)) {
     console.error(`\nMissing vendor/models/${dir}/${f}. To make it: ${how}`);
     process.exitCode = 1;
   }
-console.log('Windows components are ready in vendor/');
+if (!process.exitCode) console.log(only ? 'Models are ready in vendor/models' : 'Windows components are ready in vendor/');

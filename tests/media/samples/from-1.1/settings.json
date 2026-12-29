@@ -1,0 +1,17 @@
+{
+ "bounds": {
+  "x": 0,
+  "y": 0,
+  "width": 1680,
+  "height": 1000,
+  "max": false
+ },
+ "recent": [
+  "{TEST}/out/old project.rwproj"
+ ],
+ "keys": {
+  "marker": [
+   "F9"
+  ]
+ }
+}

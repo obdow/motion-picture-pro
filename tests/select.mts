@@ -1,4 +1,5 @@
 // Runs the select engine on sample footage without the app. node --experimental-strip-types tests/select.mts
+import { TEST } from './env.mjs';
 import * as S from '../electron/select.ts';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -44,8 +45,8 @@ export const env: S.Env = {
   },
 };
 if (process.argv[1].endsWith('.out.select.mjs') && !process.env.LIB) {
-  const D = '/home/claude/facebookresearch/edgetam/examples/',
-    O = '/home/claude/ai/out/',
+  const D = TEST + 'edgetam/examples/',
+    O = TEST + 'out/select/',
     dir = 'vendor/models/select';
   (await import('node:fs')).mkdirSync(O, { recursive: true });
   for (const [n, x, y] of [

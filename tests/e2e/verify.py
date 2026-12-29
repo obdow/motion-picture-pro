@@ -1,5 +1,5 @@
-import subprocess, numpy as np, sys, json
-O='/home/claude/test/out/'; M='/home/claude/test/m/'
+import subprocess, numpy as np, sys, json, os
+T=os.environ.get('MPP_TEST',os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../.test'))+'/'; O=T+'out/'; M=T+'m/'
 def frames(f,w,h,ss=None):
     r=subprocess.run(['ffmpeg','-v','error','-i',f,'-f','rawvideo','-pix_fmt','rgb24','-vf',f'scale={w}:{h}:in_color_matrix=bt709','-'],capture_output=True).stdout
     return np.frombuffer(r,np.uint8).reshape(-1,h,w,3)

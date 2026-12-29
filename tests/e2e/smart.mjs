@@ -1,8 +1,9 @@
 // Shots, beats, reframe, matching, templates, exchange and collecting, checked against footage with known answers.
+import { ROOT, TEST } from '../env.mjs';
 import { launch, imp, jobsDone, at, exportAs } from './harness.mjs';
 import fs from 'node:fs';
 import { execFileSync as X } from 'node:child_process';
-const O = '/home/claude/test/out/';
+const O = TEST + 'out/';
 fs.mkdirSync(O, { recursive: true });
 const { app, page, errs, shot } = await launch();
 const R = (f, a) => page.evaluate(f, a);
@@ -110,7 +111,7 @@ for (const f of [0, 40, 75, 110, 145, 149, 150, 151, 200, 230]) {
   const o = X('python3', [
     '-c',
     `import cv2,sys
-im=cv2.imread('${p}');h,w=im.shape[:2];d=cv2.FaceDetectorYN.create('/home/claude/motion-picture-pro/vendor/models/faces/yunet.onnx','',(w,h),0.6);_,r=d.detect(im);print(-1 if r is None else (max(r,key=lambda q:q[2]*q[3])[0]+max(r,key=lambda q:q[2]*q[3])[2]/2)/w)`,
+im=cv2.imread('${p}');h,w=im.shape[:2];d=cv2.FaceDetectorYN.create('${ROOT}/vendor/models/faces/yunet.onnx','',(w,h),0.6);_,r=d.detect(im);print(-1 if r is None else (max(r,key=lambda q:q[2]*q[3])[0]+max(r,key=lambda q:q[2]*q[3])[2]/2)/w)`,
   ])
     .toString()
     .trim();

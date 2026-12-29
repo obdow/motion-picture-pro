@@ -1,3 +1,4 @@
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, at, exportAs } from './harness.mjs';
 const { app, page, errs, shot } = await launch();
 const R = (f, a) => page.evaluate(f, a);
@@ -6,7 +7,7 @@ const ok = (n, c, x = '') => {
   if (!c) fail++;
   console.log((c ? 'ok   ' : 'FAIL ') + n, typeof x === 'string' ? x : JSON.stringify(x));
 };
-await R(() => window.__rw.C.openFile('/home/claude/test/out/moved/Untitled/Untitled.mppro'));
+await R((f) => window.__rw.C.openFile(f), TEST + 'out/moved/Untitled/Untitled.mppro');
 await jobsDone(page);
 const st = await R(() => {
   const r = window.__rw,
@@ -69,7 +70,7 @@ await R(() => {
   p.media[r.id('person.mp4')].mattes = [];
   r.store.setState({ project: p });
 });
-const ex = await exportAs(page, 'master', '/home/claude/test/out/no.mp4');
+const ex = await exportAs(page, 'master', TEST + 'out/no.mp4');
 ok('refuses to export when a cut-out is missing', ex.state === 'refused', ex.toast || ex);
 await R(() => {
   const r = window.__rw;

@@ -1,0 +1,58 @@
+# Makes the files that are too big for git: converted AI models and test footage.
+# They go into a release named in build/assets.json, once. Raise the number there to make new ones.
+name: Assets
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: assets
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EDGETAM_COMMIT: 7711e012a30a2402c4eaab637bdb00a521302c91
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        run: |
+          tag=$(jq -r .release build/assets.json)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets | length' 2>/dev/null)" = 2 ]; then echo "make=no" >> "$GITHUB_OUTPUT"; echo "$tag is already there"; else echo "make=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.look.outputs.make == 'yes'
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - if: steps.look.outputs.make == 'yes'
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: steps.look.outputs.make == 'yes'
+        name: Install the tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+          pip install -q torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r build/models/requirements.txt
+      - if: steps.look.outputs.make == 'yes'
+        name: Models
+        run: |
+          node build/fetch-vendor.mjs models
+          git init -q edgetam && git -C edgetam fetch -q --depth 1 https://github.com/facebookresearch/EdgeTAM $EDGETAM_COMMIT && git -C edgetam checkout -q FETCH_HEAD
+          python build/models/edgetam.py edgetam vendor/models/select
+          curl -fsSL --retry 3 -o big-lama.pt https://github.com/Sanster/models/releases/download/add_big_lama/big-lama.pt
+          mkdir -p vendor/models/fill && python build/models/lama.py big-lama.pt vendor/models/fill/lama.onnx
+          python build/models/shrink.py vendor/models/matte/*.onnx vendor/models/speakers/embedding.onnx vendor/models/denoise/*.onnx
+          tar -cf models.tar -C vendor/models .
+          ls -lR vendor/models
+      - if: steps.look.outputs.make == 'yes'
+        name: Test footage
+        run: |
+          EDGETAM=$PWD/edgetam python tests/media/make.py
+          tar -cf test-media.tar -C .test --exclude=./downloads --exclude=./out .
+          ls -l *.tar
+      - if: steps.look.outputs.make == 'yes'
+        name: Publish them
+        run: |
+          tag=${{ steps.look.outputs.tag }}
+          gh release view $tag >/dev/null 2>&1 || gh release create $tag --target "$GITHUB_SHA" --prerelease --title "Build files ($tag)" --notes "AI models and test footage that the build downloads by itself. This is not the app: to install Motion Picture Pro, open the latest release. Licenses are in THIRD-PARTY.md."
+          gh release upload $tag models.tar test-media.tar --clobber

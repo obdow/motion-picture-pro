@@ -1,8 +1,9 @@
+import { TEST } from './env.mjs';
 import { env } from './select.mts';
 import * as S from '../electron/select.ts';
 import { erase } from '../electron/erase.ts';
-const D = '/home/claude/facebookresearch/edgetam/examples/',
-  O = '/home/claude/ai/out/';
+const D = TEST + 'edgetam/examples/',
+  O = TEST + 'out/select/';
 for (const [n, cl, len] of [
   [
     '05_default_juggle',

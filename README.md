@@ -35,17 +35,20 @@ npm install
 node build/fetch-vendor.mjs   # FFmpeg, speech and vision engines, models
 npm start                     # build and run
 npm test                      # unit tests and edit fuzzing
+npm run test:e2e              # work through the real app
 npm run docs                  # rebuild the guide
 npm run dist                  # Windows installer in release/
 ```
 
-Building the installer on Linux or macOS also works and needs `7z` and `unzip`. Pushing a `v*` tag to GitHub builds the installer and publishes a release.
+Building the installer on Linux or macOS also works and needs `7z` and `unzip`. On a fresh Linux machine, `bash build/setup-linux.sh` installs everything the tests need.
+
+GitHub tests every change on Linux and Windows. Raising the version in `package.json` builds the installer and prepares a draft release.
 
 How the code is organized, how to add an effect, and the project file format are in the guide under For developers (`docs/pages/developers.md`).
 
 ## Status
 
-Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export, but run on Linux. Hardware encoding, PC sound capture and game capture still need testing on real Windows PCs.
+Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export, mostly on Linux, with a shorter pass on Windows. Hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
 
 ## License
 

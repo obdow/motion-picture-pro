@@ -1,9 +1,10 @@
 // Speakers, angle switching, background removal, preview files, HDR and recording.
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, at, code, exportAs } from './harness.mjs';
 import fs from 'node:fs';
 import { execFileSync as X } from 'node:child_process';
 const only = process.argv[2] || 'speakers,matte,preview,hdr,record';
-const O = '/home/claude/test/out/';
+const O = TEST + 'out/';
 const { app, page, errs, shot } = await launch();
 const R = (f, a) => page.evaluate(f, a);
 let fail = 0;
@@ -257,7 +258,7 @@ if (only.includes('hdr')) {
   ok('HLG export', h.state === 'done', h.error || h.toast || '');
   if (h.state === 'done') {
     const s = probe(O + 'hlg.mp4').streams[0],
-      a = raw('/home/claude/test/m/hlg.mp4', 0.3),
+      a = raw(TEST + 'm/hlg.mp4', 0.3),
       b = raw(O + 'hlg.mp4', 0.3);
     let d = 0;
     for (let i = 0; i < 57600; i++) d += Math.abs(a[i] - b[i]);
@@ -279,7 +280,7 @@ if (only.includes('hdr')) {
         JSON.stringify(z.frames[0].side_data_list || s.side_data_list || '').includes('Mastering'),
       [s.color_transfer, JSON.stringify(z.frames[0].side_data_list || []).slice(0, 300)],
     );
-    const a = raw('/home/claude/test/m/hlg.mp4', 0.3),
+    const a = raw(TEST + 'm/hlg.mp4', 0.3),
       b = raw(O + 'hdr10.mp4', 0.3),
       H = (v) => {
         const y = Math.max(0, (v - 64) / 876);

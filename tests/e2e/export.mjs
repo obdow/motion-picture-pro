@@ -1,6 +1,7 @@
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, exportAs, at } from './harness.mjs';
 import fs from 'node:fs';
-const O = '/home/claude/test/out/';
+const O = TEST + 'out/';
 fs.mkdirSync(O, { recursive: true });
 const { app, page, errs, shot } = await launch();
 await imp(page, ['camA.mp4', 'camB.mp4', 'film24.mov', 'hlg.mp4', 'alpha.mov', 'music.mp3', 'still.png']);
@@ -25,7 +26,7 @@ await page.evaluate(() => {
 });
 const show = (n, r) =>
   console.log(
-    n.padEnd(10),
+    (r.state === 'done' ? 'ok   ' : 'FAIL ') + n.padEnd(10),
     r.state,
     r.error || '',
     r.size || '',

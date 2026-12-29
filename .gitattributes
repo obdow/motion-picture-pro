@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.webp binary
+*.png binary
+*.ico binary
+*.mp4 binary
+*.opus binary
+*.mp3 binary
+*.m4a binary
+package-lock.json linguist-generated

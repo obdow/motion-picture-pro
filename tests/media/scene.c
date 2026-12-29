@@ -1,4 +1,4 @@
-// Procedural demo footage: 0 coast at sunset, 1 mountains at dawn, 2 city at night, 3 forest road. gcc -O3 -ffast-math
+// Procedural demo footage: 0 coast at sunset, 1 mountains at dawn, 2 city at night, 3 forest road. gcc -O3 -ffast-math -o scene scene.c -lm; ./scene <picture> <frames> [width height]
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -7,10 +7,10 @@ static inline float cl(float x,float a,float b){return x<a?a:x>b?b:x;} static in
 static inline float h1(int n){uint32_t x=n*374761393u; x=(x^(x>>13))*1274126177u; return ((x^(x>>16))&0xffffff)/16777216.f;} static inline float h2(int x,int y){return h1(x*7919+y*104729);}
 static float n1(float x){int i=floorf(x);float f=x-i;f=f*f*(3-2*f);return mixf(h1(i),h1(i+1),f);} static float n2(float x,float y){int i=floorf(x),j=floorf(y);float f=x-i,g=y-j;f=f*f*(3-2*f);g=g*g*(3-2*g);return mixf(mixf(h2(i,j),h2(i+1,j),f),mixf(h2(i,j+1),h2(i+1,j+1),f),g);}
 static float fb1(float x){return n1(x)*.5+n1(x*2.1+9)*.26+n1(x*4.3+31)*.13+n1(x*9.1+77)*.07;} static float fb2(float x,float y){return n2(x,y)*.52+n2(x*2+7,y*2+3)*.27+n2(x*4.1+17,y*4.1+5)*.14+n2(x*8.3+1,y*8.3+9)*.07;}
-int main(int c,char**v){int s=atoi(v[1]),N=atoi(v[2]);const int W=1920,H=1080;uint8_t*b=malloc(W*H*3);
+int main(int c,char**v){int s=atoi(v[1]),N=atoi(v[2]);const int W=c>4?atoi(v[3]):1920,H=c>4?atoi(v[4]):1080;uint8_t*b=malloc(W*H*3);
 for(int f=0;f<N;f++){float t=f/30.f;
 #define PX(R,G,B) {float n=(h1(x*31+y*977+f*7)-.5f)*.012f;b[(y*W+x)*3]=cl((R)+n,0,1)*255;b[(y*W+x)*3+1]=cl((G)+n,0,1)*255;b[(y*W+x)*3+2]=cl((B)+n,0,1)*255;}
-static float ridge[6][1920]; for(int k=0;k<6;k++)for(int x=0;x<W;x++){float u=x/(float)H+t*(.012f+k*.022f)+k*13.7f; ridge[k][x]=s==1?(.40f+k*.095f-(fb1(u*(1.7f+k*.55f))-.45f)*(.44f-k*.052f)):s==3?(.44f+k*.07f-(fb1(u*2.2f)-.5f)*.16f-(k>1?fabsf(fmodf(u*(16-k*2.f),1.f)-.5f)*(-.10f-k*.02f)+h1((int)(u*(16-k*2.f)))*.07f:0)):0;}
+static float ridge[6][3840]; for(int k=0;k<6;k++)for(int x=0;x<W;x++){float u=x/(float)H+t*(.012f+k*.022f)+k*13.7f; ridge[k][x]=s==1?(.40f+k*.095f-(fb1(u*(1.7f+k*.55f))-.45f)*(.44f-k*.052f)):s==3?(.44f+k*.07f-(fb1(u*2.2f)-.5f)*.16f-(k>1?fabsf(fmodf(u*(16-k*2.f),1.f)-.5f)*(-.10f-k*.02f)+h1((int)(u*(16-k*2.f)))*.07f:0)):0;}
 for(int y=0;y<H;y++)for(int x=0;x<W;x++){float u=x/(float)H,q=y/(float)H,r,g,B;
 if(s==0){float hz=.56f,sx=1.18f,sy=.43f+t*.004f,d=hypotf(u-sx,q-sy);if(q<hz){float k=q/hz;r=mixf(.20f,.98f,powf(k,1.5f));g=mixf(.22f,.60f,powf(k,1.7f));B=mixf(.42f,.42f,k);float cl0=fb2(u*1.6f+t*.03f,q*7.5f);float m=ss(.50f,.72f,cl0)*.65f*ss(.02f,.2f,q);r=mixf(r,1.0f,m*.75f);g=mixf(g,.55f,m*.6f);B=mixf(B,.50f,m*.55f);float gl=expf(-d*4.2f);r+=gl*.42f;g+=gl*.30f;B+=gl*.10f;float sn=ss(.062f,.057f,d);r=mixf(r,1.f,sn);g=mixf(g,.93f,sn);B=mixf(B,.72f,sn);float cf=.505f-(fb1(u*2.6f+4)-.5f)*.16f*ss(.75f,.0f,u);if(u<.8f&&q>cf+u*.05f){r=.17f;g=.13f;B=.21f;}}
 else{float z=(q-hz)/(1-hz),p=1/(z*3+.07f);float w=n2(u*p*1.1f+t*.5f,p*6.f+t*1.1f)*.6f+n2(u*p*3.f-t*.4f,p*14.f+t*1.7f)*.4f;r=mixf(.72f,.09f,powf(z,.55f));g=mixf(.44f,.17f,powf(z,.6f));B=mixf(.42f,.30f,z);float gl=expf(-powf((u-sx)/(.05f+z*.24f),2.f))*ss(.44f,.72f,w);r+=gl*.9f;g+=gl*.62f;B+=gl*.28f;r+=(w-.5f)*.16f;g+=(w-.5f)*.15f;B+=(w-.5f)*.17f;}}

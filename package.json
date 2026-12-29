@@ -9,8 +9,16 @@
     "build": "tsc -p . && npm run docs --silent && vite build --logLevel warn && npm run build:main",
     "test": "vitest run tests/unit.test.ts",
     "start": "npm run build && electron .",
-    "dist": "npm run build && node build/fetch-vendor.mjs && electron-builder --win --x64 --publish never && node build/make-installer.mjs",
-    "docs": "node build/make-docs.mjs"
+    "dist": "npm run dist:app && npm run dist:installer",
+    "docs": "node build/make-docs.mjs",
+    "test:e2e": "node tests/run.mjs",
+    "test:media": "python3 tests/media/make.py",
+    "format": "prettier --write --log-level warn \"src/**/*.{ts,tsx}\" \"electron/**/*.ts\" \"build/*.mjs\" \"tests/**/*.{ts,mts,mjs}\"",
+    "format:check": "prettier --check --log-level warn \"src/**/*.{ts,tsx}\" \"electron/**/*.ts\" \"build/*.mjs\" \"tests/**/*.{ts,mts,mjs}\"",
+    "test:select": "esbuild tests/select.mts --bundle --platform=node --format=esm --external:onnxruntime-node --outfile=tests/.out.select.mjs --log-level=error && node tests/.out.select.mjs",
+    "test:erase": "esbuild tests/erase.mts --bundle --platform=node --format=esm --external:onnxruntime-node --outfile=tests/.out.erase.mjs --log-level=error && node tests/.out.erase.mjs",
+    "dist:app": "npm run build && node build/fetch-vendor.mjs && electron-builder --win --x64 --publish never",
+    "dist:installer": "node build/make-installer.mjs"
   },
   "keywords": [],
   "author": "Motion Picture Pro contributors",

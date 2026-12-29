@@ -1,21 +1,117 @@
+# Checks every change, builds the Windows app, tries it on real Windows, and prepares releases.
+# A new version number in package.json on main becomes a draft release with the installer. You publish it on GitHub.
 name: Build
 on:
-  push: { branches: [main], tags: ['v*'] }
+  push: { branches: [main] }
   pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  GH_TOKEN: ${{ github.token }}
 jobs:
-  windows:
-    runs-on: windows-latest
-    permissions: { contents: write }
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm run format:check
       - run: npm test
-      - run: npm run dist
-      - uses: actions/upload-artifact@v4
-        with: { name: Motion-Picture-Pro-Setup, path: release/Motion-Picture-Pro-Setup-*.exe }
-      - if: startsWith(github.ref, 'refs/tags/v')
-        env: { GH_TOKEN: '${{ github.token }}' }
-        shell: bash
-        run: gh release create "$GITHUB_REF_NAME" release/Motion-Picture-Pro-Setup-*.exe --generate-notes
+      - run: npm run build # also checks types, and that the guide matches the app
+
+  assets:
+    uses: ./.github/workflows/assets.yml
+    permissions: { contents: write }
+
+  app:
+    name: Work through the app (Linux)
+    needs: [check, assets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: bash build/setup-linux.sh
+      - run: npm run build
+      - run: npm run test:e2e
+        env: { MINUTES: 20 }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: linux-test-output, path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots", include-hidden-files: true, retention-days: 7, if-no-files-found: ignore }
+
+  windows:
+    name: Build and try it (Windows)
+    needs: [check, assets]
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node build/get-assets.mjs
+      - run: npm run dist:app
+      - name: Try the packaged app
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\vendor\win\ffmpeg;$env:PATH"
+          $env:RW_ELECTRON = "$pwd\release\win-unpacked\Motion Picture Pro.exe"
+          node tests/run.mjs smoke
+        env: { MINUTES: 20 }
+      # These were written on Linux, so for now they report problems without stopping the build.
+      - name: Longer suites
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\vendor\win\ffmpeg;$env:PATH"
+          $env:RW_ELECTRON = "$pwd\release\win-unpacked\Motion Picture Pro.exe"
+          node tests/run.mjs session masks:magic perf export
+        env: { MINUTES: 20 }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-test-output, path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots", include-hidden-files: true, retention-days: 7, if-no-files-found: ignore }
+      # Compressing the installer takes a while, so changes under review skip it.
+      - if: github.event_name != 'pull_request'
+        run: npm run dist:installer
+      - if: github.event_name != 'pull_request'
+        name: Install it, start it, uninstall it
+        shell: pwsh
+        run: |
+          $setup = Get-Item release\Motion-Picture-Pro-Setup-*.exe
+          $dir = "$env:LOCALAPPDATA\Programs\Motion Picture Pro"
+          Start-Process $setup.FullName -ArgumentList /S -Wait
+          if (-not (Test-Path "$dir\Motion Picture Pro.exe")) { throw 'The installer did not install the app' }
+          $env:RW_ELECTRON = "$dir\Motion Picture Pro.exe"
+          node tests/run.mjs smoke:start
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process "$dir\Uninstall.exe" -ArgumentList /S -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\Motion Picture Pro.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Motion Picture Pro.exe") { throw 'The uninstaller left the app behind' }
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with: { name: Motion-Picture-Pro-Setup, path: release/Motion-Picture-Pro-Setup-*.exe, compression-level: 0, retention-days: 14 }
+
+  release:
+    name: Draft release
+    needs: [app, windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Motion-Picture-Pro-Setup, path: out }
+      - run: |
+          v=v$(jq -r .version package.json)
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$v\") | if .draft then \"draft\" else \"out\" end" | head -1)
+          case "$state" in
+            out) echo "$v is already released. Raise the version in package.json to make the next one." ;;
+            draft) gh release upload "$v" out/*.exe --clobber ;;
+            *) gh release create "$v" out/*.exe --draft --target "$GITHUB_SHA" --title "Motion Picture Pro ${v#v}" --generate-notes ;;
+          esac

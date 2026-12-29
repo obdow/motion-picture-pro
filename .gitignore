@@ -5,3 +5,9 @@ release/
 vendor/
 *.log
 public/help/
+.test/
+.assets/
+tests/.out.*
+__pycache__/
+.DS_Store
+.claude/settings.local.json

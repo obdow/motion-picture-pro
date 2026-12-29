@@ -1,4 +1,5 @@
 // Starts the packaged app without any test tool attached. A start counts when the editor page answers over the debugging port.
+import { TEST } from '../env.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 const N = +process.argv[2] || 30,
@@ -6,7 +7,7 @@ const N = +process.argv[2] || 30,
 let hung = 0;
 const load = process.argv[3] === 'busy' ? [1, 2, 3].map(() => spawn('sh', ['-c', 'while :; do :; done'])) : [];
 for (let i = 0; i < N; i++) {
-  const ud = '/home/claude/test/ud-raw',
+  const ud = TEST + 'ud-raw',
     port = 9300 + i;
   if (i % 2) fs.rmSync(ud, { recursive: true, force: true });
   fs.mkdirSync(ud, { recursive: true });

@@ -1,0 +1,58 @@
+# Motion Picture Pro
+
+Free, open source (GPL-3.0-or-later) video editor for Windows 10 and 11. Electron, TypeScript, React. The person who owns this project is not necessarily a programmer: explain results in plain words, say what changed in the app, and say what was not tested.
+
+`docs/pages/developers.md` explains the architecture, how to add an effect, and the project format. Read it before larger changes. `docs/pages/` is also the manual, so it tells you what every feature is supposed to do.
+
+## Commands
+
+| | |
+| --- | --- |
+| `bash build/setup-linux.sh` | Prepares a fresh Linux machine. Cloud sessions run it on start; the log is `/tmp/setup.log` |
+| `npm test` | Unit tests, including 12,000 random edits. Seconds. Run after every change |
+| `npm run build` | Types, guide check, app into `dist/` and `dist-electron/`. Needed before any app test |
+| `npm run test:e2e -- masks export` | Drives the real app. Name the suites that touch your change |
+| `npm run test:e2e` | All everyday suites, about 45 minutes on 2 cores. Run it in the background |
+| `npm run format` | Prettier. GitHub refuses unformatted code |
+| `npm run docs` | Rebuilds the guide and reports labels, links or pictures that no longer match the app |
+
+Suites are in `tests/e2e/`. Output goes to `.test/logs`, screenshots to `.test/shots`. Look at the screenshots after changing the interface. `masks:magic` passes an argument to a suite. `beat`, `quality`, `look`, `screens`, `soak` and `rawstart` print measurements for a person to judge.
+
+## Rules that keep it working
+
+- **One app test at a time.** Two copies of the app on a small machine make each other time out. The suites already retry the start, because Playwright sometimes misses Electron's start signal.
+- **Edits go through `edit()` or `editSeq()`** with a name for undo. Timeline positions are whole frames, media positions are seconds, keyframes count from the start of the clip.
+- **Never return a new array or object from a store selector** (`useStore(s => s.jobs.filter(...))`). React loops and crashes. Select first, then filter.
+- **New messages between the window and the main process** must be added to the lists `CH` and `EV` in `electron/preload.ts`, or they are silently blocked.
+- **Preview and export share one compositor.** Anything visual must look the same in both, so check both.
+- **Interface text and the guide are checked against each other.** If you rename a button, update `docs/pages/*.md` until `npm run docs` is quiet. New features need a section in the guide.
+- **Interface wording:** plain verbs, sentence case, no jargon, no exclamation marks. An error says what happened and what to do next.
+- **Old projects must open.** New fields in `src/core/types.ts` need a default when they are missing. The `upgrade` suite opens a real project from version 1.1.
+- **AI runs on DirectML and falls back to the processor.** `electron/vision.ts` compares a test result from the graphics card before trusting it. Keep that check: some drivers return wrong numbers without an error.
+- **The owner's PC has an integrated AMD GPU.** Preview speed and graphics memory matter more than on a gaming PC.
+- Don't commit anything from `vendor/`, `.test/` or `release/`.
+
+## Big files
+
+AI models and test footage are not in git. They are in the GitHub release named in `build/assets.json`, made by `.github/workflows/assets.yml`, and downloaded by `node build/get-assets.mjs`. After changing `build/models/` or `tests/media/`, raise the number in `build/assets.json`; the next build makes the new files. `tests/media/make.py` makes the footage locally in about 10 minutes.
+
+Check the license of any new model or library before using it: it must allow use in a GPL app and commercial use of the results. Add it to `THIRD-PARTY.md`.
+
+## Windows
+
+The app is for Windows, but this machine is Linux. The Build workflow on GitHub starts the packaged app on real Windows (`tests/e2e/smoke.mjs`), then installs and uninstalls it. Those machines have no graphics card, so these remain untested unless the owner reports on them: AMD, NVIDIA and Intel encoding, DirectML speed, screen and game capture with PC sound, and the GPU and disk graphs. Say so when a change touches them. Never claim something works on Windows from a Linux test.
+
+Read results with `gh run list` and `gh run view <id> --log-failed`. If GitHub's GraphQL is refused, use `gh api repos/{owner}/{repo}/actions/runs`. Test output is attached to each run.
+
+## Releasing
+
+1. Raise `version` in `package.json` and `package-lock.json` (`npm version 1.5.0 --no-git-tag-version`).
+2. Add an entry at the top of `src/ui/news.ts`. The app shows it once after the update. Write it for people who edit videos.
+3. Update the guide and `README.md`, and add pictures if a feature is new (`tests/docs/shots.mjs`).
+4. Merge to `main`. GitHub builds the installer and prepares a **draft** release. The owner publishes it.
+
+Cloud sessions can push branches but not tags, which is why releases follow the version number.
+
+## Name
+
+The app was called Reelwright until 1.1. The code still says `rw` in places (`window.__rw`, `RW_TEST`, `.rwproj`). Old projects and settings must keep working, so leave those names alone.

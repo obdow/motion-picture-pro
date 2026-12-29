@@ -1,3 +1,4 @@
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, code, at } from './harness.mjs';
 import fs from 'node:fs';
 const { app, page, errs, shot } = await launch();
@@ -192,7 +193,7 @@ for (const w of ['color', 'audio', 'deliver']) {
   await shot('14-' + w);
 }
 // save, reload, compare
-const P = '/home/claude/test/out/proj.mppro';
+const P = TEST + 'out/proj.mppro';
 await R((p) => {
   window.__rw.store.setState({ path: p });
   return window.__rw.C.save();

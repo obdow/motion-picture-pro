@@ -1,8 +1,16 @@
 // Step "old" runs the packaged 1.1 (Reelwright) and leaves real data behind; step "new" checks that this version picks it all up.
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone } from './harness.mjs';
 import fs from 'node:fs';
-const step = process.argv[2],
-  P = '/home/claude/test/out/old project.rwproj';
+const step = process.argv[2] || 'new',
+  P = TEST + 'out/old project.rwproj';
+if (step === 'new') {
+  // tests/media/samples/from-1.1 is what the real 1.1 left behind.
+  const ud = TEST + 'ud-upgrade';
+  fs.rmSync(ud, { recursive: true, force: true });
+  fs.copyFileSync(TEST + 'from-1.1/old project.rwproj', P);
+  Object.assign(process.env, { UD: ud, RW_USERDATA_OLD: TEST + 'from-1.1', KEEP: '1' });
+}
 const { app, page, errs } = await launch();
 const R = (f, a) => page.evaluate(f, a);
 let fail = 0;
@@ -42,11 +50,11 @@ if (step === 'old') {
     return [m.name, m.mattes?.length, r.seq().tracks.flatMap((t) => t.clips).length, document.title];
   });
   ok('a 1.1 project opens with its cut-out intact', q[1] === 1 && q[2] >= 1, q);
-  await R(() => {
-    window.__rw.store.setState({ path: '/home/claude/test/out/new.mppro' });
+  await R((f) => {
+    window.__rw.store.setState({ path: f });
     return window.__rw.C.save();
-  });
-  const j = JSON.parse(fs.readFileSync('/home/claude/test/out/new.mppro', 'utf8'));
+  }, TEST + 'out/new.mppro');
+  const j = JSON.parse(fs.readFileSync(TEST + 'out/new.mppro', 'utf8'));
   ok('saves as the new kind of project', j.savedWith === 'Motion Picture Pro', [j.app, j.savedWith]);
   ok('app reports its new name', (await app.evaluate(({ app }) => app.getName())) === 'Motion Picture Pro');
   console.log(fail ? fail + ' FAILED' : 'ALL PASSED');

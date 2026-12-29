@@ -1,4 +1,5 @@
 // The built-in guide opens, works offline, and the claims it makes about transitions hold.
+import { TEST } from '../env.mjs';
 import { launch, imp, jobsDone, at, code } from './harness.mjs';
 const { app, page, errs } = await launch();
 const R = (f, a) => page.evaluate(f, a);
@@ -29,7 +30,7 @@ ok(
   ),
   await g.evaluate(() => [...document.querySelectorAll('#hits b')].slice(0, 4).map((b) => b.textContent)),
 );
-await g.screenshot({ path: '/home/claude/test/shots/guide.png' });
+await g.screenshot({ path: TEST + 'shots/guide.png' });
 await imp(page, ['camA.mp4', 'camB.mp4']);
 await jobsDone(page);
 await R(() => {

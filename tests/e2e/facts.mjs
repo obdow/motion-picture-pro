@@ -1,3 +1,4 @@
+import { TEST } from '../env.mjs';
 import { launch } from './harness.mjs';
 import fs from 'node:fs';
 const { app, page } = await launch();
@@ -10,7 +11,7 @@ const d = await page.evaluate(async () => {
     models: await window.rw.call('speech:models'),
   };
 });
-fs.writeFileSync('/tmp/facts.json', JSON.stringify(d));
+fs.writeFileSync(TEST + 'out/facts.json', JSON.stringify(d));
 console.log(JSON.stringify(d));
 await app.close2();
 process.exit(0);
