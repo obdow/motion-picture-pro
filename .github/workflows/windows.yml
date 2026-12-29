@@ -1,0 +1,39 @@
+# Only the Windows part, to find Windows problems faster. Runs for branches named try-windows...
+# The suites come from the last commit message, if it has a line like "suites: smoke session masks:magic".
+name: Try on Windows
+on:
+  push: { branches: ['try-windows*'] }
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node build/get-assets.mjs
+      - run: npm run dist:app
+      - name: Try the packaged app
+        shell: pwsh
+        timeout-minutes: 25
+        env: { MINUTES: 10 }
+        run: |
+          $env:PATH = "$pwd\vendor\win\ffmpeg;$env:PATH"
+          $env:RW_ELECTRON = "$pwd\release\win-unpacked\Motion Picture Pro.exe"
+          $line = (git log -1 --format=%B) -match '^suites: ' | Select-Object -First 1
+          $suites = if ($line) { ($line -replace '^suites: ', '').Trim() -split ' ' } else { @('smoke') }
+          node tests/run.mjs @suites
+      - if: always()
+        name: What is still running
+        shell: pwsh
+        run: |
+          Get-Process | Sort-Object CPU -Descending | Select-Object -First 12 Name, Id, CPU, @{n='MB';e={[int]($_.WorkingSet64/1MB)}} | Format-Table
+          Get-Process 'Motion Picture Pro', ffmpeg, ffprobe, typeperf -ErrorAction SilentlyContinue | Stop-Process -Force

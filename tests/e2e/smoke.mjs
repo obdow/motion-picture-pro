@@ -31,6 +31,7 @@ const ok = (n, c, x = '') => {
 /** Runs one step so that a crash in it is reported and the rest still runs. */
 const step = async (n, f) => {
   const t = Date.now();
+  console.log(`     ${n} ...`);
   try {
     await f();
   } catch (e) {

@@ -3,7 +3,7 @@
 // One suite at a time: two copies of the app on a small machine slow each other down until tests time out.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { ROOT, TEST } from './env.mjs';
 const all = [
     'session',
@@ -37,10 +37,18 @@ for (const s of want.length ? want : all) {
     cmd = [process.execPath, path.join(ROOT, 'tests/e2e', name + '.mjs'), ...args],
     [bin, ...rest] = linux ? ['xvfb-run', '-a', '-s', `-screen 0 ${process.env.SCREEN || '1700x1020'}x24`, ...cmd] : cmd;
   const code = await new Promise((done) => {
-    const p = spawn(bin, rest, { cwd: ROOT, stdio: ['ignore', out, out], detached: process.platform !== 'win32' });
+    const p = spawn(bin, rest, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    // On GitHub the output is shown as it happens, because a stuck machine may never get to upload its files.
+    for (const o of [p.stdout, p.stderr])
+      o.on('data', (d) => {
+        fs.writeSync(out, d);
+        if (process.env.CI) process.stdout.write(d);
+      });
     const stop = () => {
       try {
-        process.platform === 'win32' ? spawn('taskkill', ['/pid', String(p.pid), '/t', '/f']) : process.kill(-p.pid, 'SIGKILL');
+        process.platform === 'win32'
+          ? spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'])
+          : process.kill(-p.pid, 'SIGKILL');
       } catch {
         /* already gone */
       }
