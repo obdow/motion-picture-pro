@@ -26,7 +26,10 @@ pub fn buttons(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
     ui.add_space(3.0);
 }
 pub fn little(ui: &mut Ui, t: &str) -> bool {
-    ui.add(Button::new(RichText::new(t).size(12.0)).min_size(vec2(0.0, 19.0))).clicked()
+    little_if(ui, true, t)
+}
+pub fn little_if(ui: &mut Ui, on: bool, t: &str) -> bool {
+    ui.add_enabled(on, Button::new(RichText::new(t).size(12.0)).min_size(vec2(0.0, 19.0)).wrap_mode(egui::TextWrapMode::Extend)).clicked()
 }
 pub fn show(a: &mut App, ui: &mut Ui) {
     let s = a.seq().clone();

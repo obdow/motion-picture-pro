@@ -215,3 +215,30 @@ fn low_priority() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
+/// File dialogs. In tests, `MPP_PICK` names a file with the paths to answer with, one line for each dialog.
+pub trait Ask: Sized {
+    fn ask_file(self) -> Option<PathBuf>;
+    fn ask_files(self) -> Option<Vec<PathBuf>>;
+    fn ask_folder(self) -> Option<PathBuf>;
+    fn ask_save(self) -> Option<PathBuf>;
+}
+fn planned() -> Option<PathBuf> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let f = std::env::var_os("MPP_PICK")?;
+    let n = N.fetch_add(1, Relaxed);
+    Some(std::fs::read_to_string(f).ok()?.lines().nth(n)?.into())
+}
+impl Ask for rfd::FileDialog {
+    fn ask_file(self) -> Option<PathBuf> {
+        planned().or_else(|| self.pick_file())
+    }
+    fn ask_files(self) -> Option<Vec<PathBuf>> {
+        planned().map(|p| vec![p]).or_else(|| self.pick_files())
+    }
+    fn ask_folder(self) -> Option<PathBuf> {
+        planned().or_else(|| self.pick_folder())
+    }
+    fn ask_save(self) -> Option<PathBuf> {
+        planned().or_else(|| self.save_file())
+    }
+}

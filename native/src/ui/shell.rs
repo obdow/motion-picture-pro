@@ -30,6 +30,7 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let blocked = a.ui.dialog.is_some();
     if !blocked {
         super::masks::keys(a, ui.ctx());
+        super::captions::keys(a, ui.ctx());
         a.shortcuts();
     }
     let w = a.ui.workspace;
@@ -47,16 +48,24 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let (x1, x2) = (all.left() + left.min(all.width() * 0.35), all.right() - right.min(all.width() * 0.35));
     let mid = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, top.bottom()), pos2(x1, y1));
     pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
-    pane(ui, mid(all.left(), x1), PANEL, 0.0, "left", |ui| match w {
+    // The transcript and the export settings are long, so they get the full height.
+    let tall = matches!(w, Workspace::Captions | Workspace::Deliver);
+    let mut side = mid(all.left(), x1);
+    if tall {
+        side.max.y = all.bottom();
+    }
+    pane(ui, side, PANEL, 0.0, "left", |ui| match w {
         Workspace::Edit | Workspace::Audio => super::library::show(a, ui),
         Workspace::Color => super::color::looks(a, ui),
-        _ => empty(ui, "This panel is still being rebuilt"),
+        Workspace::Captions => super::captions::panel(a, ui),
+        Workspace::Deliver => super::deliver::settings(a, ui),
     });
     pane(ui, mid(x2, all.right()), PANEL, 0.0, "right", |ui| match w {
         Workspace::Edit => super::inspector::show(a, ui),
         Workspace::Color => super::color::scopes(a, ui),
         Workspace::Audio => super::sound::side(a, ui),
-        _ => empty(ui, "This panel is still being rebuilt"),
+        Workspace::Captions => super::captions::style(a, ui),
+        Workspace::Deliver => super::deliver::queue(a, ui),
     });
     let m = mid(x1 + 4.0, x2 - 4.0);
     let cams = w == Workspace::Edit && a.ui.multiview;
@@ -68,7 +77,7 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     } else {
         pane(ui, m, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
     }
-    let mut b = Rect::from_min_max(pos2(all.left(), y1 + 4.0), all.max);
+    let mut b = Rect::from_min_max(pos2(if tall { x1 + 4.0 } else { all.left() }, y1 + 4.0), all.max);
     if w == Workspace::Color {
         let c = b.with_max_y(b.top() + 272.0f32.min(b.height() - 120.0));
         pane(ui, c, PANEL, 0.0, "color", |ui| super::color::panel(a, ui));
@@ -90,9 +99,9 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     pane(ui, t, BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
     // Drawn last, so that they can be grabbed over the panels.
     let bar = |x: f32| Rect::from_min_max(pos2(x, top.bottom()), pos2(x + 4.0, y1));
-    let dl = split(ui, bar(x1), true, "s1");
+    let dl = split(ui, bar(x1).with_max_y(if tall { all.bottom() } else { y1 }), true, "s1");
     let dr = split(ui, bar(x2 - 4.0), true, "s2");
-    let db = split(ui, Rect::from_min_max(pos2(all.left(), y1), pos2(all.right(), y1 + 4.0)), false, "s3");
+    let db = split(ui, Rect::from_min_max(pos2(b.left(), y1), pos2(all.right(), y1 + 4.0)), false, "s3");
     if dl != 0.0 {
         a.prefs.panels[0] = (left + dl).clamp(200.0, 560.0);
     }
@@ -160,7 +169,7 @@ fn toast(a: &mut App, ctx: &Context) {
         Mood::Good => GREEN,
         Mood::Bad => RED,
     };
-    let r = egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Tooltip).anchor(Align2::CENTER_BOTTOM, [0.0, -60.0]).show(ctx, |ui| {
+    let r = egui::Area::new(egui::Id::unique("toast")).sense(Sense::click()).order(egui::Order::Tooltip).anchor(Align2::CENTER_BOTTOM, [0.0, -60.0]).show(ctx, |ui| {
         Frame::new().fill(Color32::from_rgb(0x30, 0x30, 0x30)).stroke(Stroke::new(1.0, edge)).corner_radius(4).inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
             ui.set_max_width(620.0);
             ui.add(Label::new(t.as_str()).selectable(false))
@@ -168,7 +177,7 @@ fn toast(a: &mut App, ctx: &Context) {
     });
     // Screen readers say it as well.
     r.response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, t));
-    if r.response.interact(Sense::click()).clicked() {
+    if r.response.clicked() {
         a.toast = None;
     }
 }
@@ -405,7 +414,10 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
     ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 4.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 1.0;
         ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        egui::MenuBar::new().ui(ui, |ui| menus(a, ui));
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.spacing_mut().button_padding.x = 7.0;
+            menus(a, ui)
+        });
         ui.add_space(12.0);
         let name = format!("{}{}", a.doc.p.name, if a.doc.dirty { " (unsaved)" } else { "" });
         ui.scope(|ui| {

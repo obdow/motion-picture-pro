@@ -1,4 +1,5 @@
 //! The panel on the left: media, effects, transitions, titles and templates.
+use crate::work::Ask as _;
 use super::pre::*;
 use super::shell::{item, plain};
 use crate::looks::LOOKS;
@@ -117,6 +118,9 @@ pub fn icon_of(m: &Media) -> &'static str {
     }
 }
 fn bin(a: &mut App, ui: &mut Ui) {
+    Frame::new().inner_margin(Margin { left: 8, right: 6, top: 0, bottom: 0 }).show(ui, |ui| bin_in(a, ui));
+}
+fn bin_in(a: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         if primary(ui, true, "Import").clicked() {
@@ -409,7 +413,7 @@ fn menu(a: &mut App, ui: &mut Ui, m: &Arc<Media>, ids: Vec<Id>) {
     if plain(ui, "Replace file…", file && !many) {
         let id = m.id.clone();
         a.work.aside(
-            || rfd::FileDialog::new().set_title("Replace file").pick_file(),
+            || rfd::FileDialog::new().set_title("Replace file").ask_file(),
             move |a, f| {
                 if let Some(f) = f {
                     a.relink(id, f.to_string_lossy().into_owned());

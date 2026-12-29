@@ -113,7 +113,9 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
 fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(bold("Adjust"));
+        if ui.available_width() > 290.0 {
+            ui.label(bold("Adjust"));
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if little(ui, "Reset") {
                 let ids = a.sel_of(TrackKind::Video);

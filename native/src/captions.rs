@@ -177,6 +177,21 @@ impl Sequence {
             t.text = text.into();
         }
     }
+    /// Makes one caption out of this one and the next.
+    pub fn join_captions(&mut self, id: &str) {
+        let fps = self.fps.val();
+        let t = self.captions_mut();
+        let Some(i) = t.clips.iter().position(|c| *c.id == *id).filter(|i| i + 1 < t.clips.len()) else { return };
+        let b = t.clips.remove(i + 1);
+        let a = Arc::make_mut(&mut t.clips[i]);
+        let d = (b.start - a.start) as f64 / fps;
+        let more = b.words.iter().flatten().map(|w| Word { t0: w.t0 + d, t1: w.t1 + d, ..w.clone() });
+        a.words.get_or_insert_default().extend(more);
+        if let (Some(x), Some(y)) = (&mut a.text, &b.text) {
+            x.text = format!("{} {}", x.text, y.text);
+        }
+        a.dur = b.end() - a.start;
+    }
     /// Drops the footage behind the chosen words.
     pub fn cut_words(&mut self, ws: &[Spoken], chosen: &std::collections::BTreeSet<usize>) {
         let fps = self.fps.val();

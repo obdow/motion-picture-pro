@@ -308,7 +308,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
             turn(a, &master);
         }
         let [_, now, mean] = a.program.meter().lufs;
-        let q = |v: f64| if v <= -69.0 { "--".into() } else { format!("{v:.1}") };
+        let q = |v: f64| if v <= -69.0 || v == 0.0 { "--".into() } else { format!("{v:.1}") };
         let t = RichText::new(format!("Now {}   Average {}", q(now), q(mean))).size(11.0).color(DIM);
         ui.add_sized([mw - 12.0, 18.0], Label::new(t).truncate()).on_hover_text("Loudness in LUFS. Most platforms play back at about -14.");
         let mut new = None;

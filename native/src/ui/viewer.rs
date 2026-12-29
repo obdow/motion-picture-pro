@@ -1,4 +1,5 @@
 //! The monitors, with the handles in the picture.
+use crate::work::Ask as _;
 use super::pre::*;
 use super::shell::small;
 use crate::compose::{M3, clip_matrix, content_size, inv3};
@@ -780,7 +781,7 @@ impl App {
         self.work.aside(
             move || {
                 let d = rfd::FileDialog::new().set_title("Save frame").set_file_name(name).add_filter("PNG image", &["png"]);
-                let Some(to) = d.save_file() else { return Ok(false) };
+                let Some(to) = d.ask_save() else { return Ok(false) };
                 crate::frames::still(progs, &p, &s, f, &to.to_string_lossy()).map(|_| true)
             },
             |a, r| match r {

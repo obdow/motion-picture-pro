@@ -1,4 +1,5 @@
 //! Everything the menus, buttons and shortcuts can do.
+use crate::work::Ask as _;
 use crate::app::{App, Dialog, Focus, Overlay, Tab, Tool, Workspace};
 use crate::ui::kit::Path as Setting;
 use crate::library::short;
@@ -828,7 +829,7 @@ impl App {
         self.work.aside(
             move || {
                 let d = rfd::FileDialog::new().set_title("Save project").set_file_name(name).add_filter("Motion Picture Pro project", &["mppro"]);
-                d.save_file().map(|p| p.to_string_lossy().into_owned())
+                d.ask_save().map(|p| p.to_string_lossy().into_owned())
             },
             |a, f| {
                 if let Some(f) = f {
@@ -872,7 +873,7 @@ impl App {
             a.work.aside(
                 || {
                     let d = rfd::FileDialog::new().set_title("Open project").add_filter("Motion Picture Pro project", &["mppro", "rwproj"]);
-                    d.pick_file().map(|p| p.to_string_lossy().into_owned())
+                    d.ask_file().map(|p| p.to_string_lossy().into_owned())
                 },
                 |a, f| {
                     if let Some(f) = f {

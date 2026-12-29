@@ -1,4 +1,5 @@
 //! Files in the project: importing, waveforms, proxies and small pictures.
+use crate::work::Ask as _;
 use crate::app::App;
 use crate::media::{self, AudioReader, RATE, RGBA, VideoReader, convert};
 use crate::model::*;
@@ -123,9 +124,9 @@ impl App {
             move || {
                 let d = rfd::FileDialog::new().set_title(if folder { "Import folder" } else { "Import media" });
                 let l = if folder {
-                    d.pick_folder().map(|f| vec![f])
+                    d.ask_folder().map(|f| vec![f])
                 } else {
-                    d.add_filter("Media", MEDIA).add_filter("All files", &["*"]).pick_files()
+                    d.add_filter("Media", MEDIA).add_filter("All files", &["*"]).ask_files()
                 };
                 l.unwrap_or_default().iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>()
             },

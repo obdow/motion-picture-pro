@@ -91,6 +91,7 @@ pub struct Ui {
     pub sel_trans: Option<Id>,
     pub sel_media: HashSet<Id>,
     pub sel_mask: Option<Id>,
+    pub cap: crate::ui::captions::State,
     pub mask_tool: MaskTool,
     pub mask_view: MaskView,
     /// Size in percent of the picture, and hardness from 0 to 1.
@@ -144,6 +145,7 @@ impl Default for Ui {
             sel_trans: None,
             sel_media: HashSet::new(),
             sel_mask: None,
+            cap: Default::default(),
             mask_tool: MaskTool::Edit,
             mask_view: MaskView::Off,
             brush: (6.0, 0.7),
@@ -223,6 +225,7 @@ pub struct App {
     /// All cameras of a multicam clip side by side.
     pub angles: Option<Player>,
     pub ai: Arc<crate::ai::Ai>,
+    pub exports: crate::ui::deliver::Exports,
     /// Where files have cuts, as far as somebody asked.
     pub scenes: HashMap<Id, Result<Arc<Vec<(f64, f64)>>, String>>,
     pub copied: Option<Copied>,
@@ -267,6 +270,7 @@ impl App {
             source: None,
             angles: None,
             ai: Default::default(),
+            exports: Default::default(),
             scenes: HashMap::new(),
             copied: None,
             progs: progs.clone(),
@@ -555,6 +559,13 @@ impl App {
         );
     }
     pub fn quit(&mut self) {
+        if self.exports.busy() {
+            let t = "An export is still running. If you close the app now, that file will not be finished.";
+            return self.confirm("Stop the export?", t, "Stop and close", |a| {
+                a.exports.stop();
+                a.quit();
+            });
+        }
         self.guard(|a| {
             a.closing = true;
             a.ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -571,7 +582,7 @@ impl App {
             (v.close_requested(), v.maximized.unwrap_or(false), v.inner_rect)
         });
         if close && !self.closing {
-            if self.doc.dirty && self.probe.is_none() {
+            if (self.doc.dirty || self.exports.busy()) && self.probe.is_none() {
                 self.ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.quit();
             } else {
@@ -614,6 +625,7 @@ impl eframe::App for App {
         self.hold.store(self.playing(), Relaxed);
         self.ai.hold(self.playing());
         self.ai.tidy();
+        self.watch_exports();
         self.thumbs.update(ctx);
         self.show_monitors();
         self.show_angles();

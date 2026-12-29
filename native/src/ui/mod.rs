@@ -1,5 +1,7 @@
 //! Everything in the window.
+pub mod captions;
 pub mod color;
+pub mod deliver;
 pub mod dialogs;
 pub mod icons;
 pub mod inspector;

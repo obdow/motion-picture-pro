@@ -1,4 +1,5 @@
 //! Every window that opens on top of the app.
+use crate::work::Ask as _;
 use super::library::facts;
 use super::pre::*;
 use crate::cmd::COMMANDS;
@@ -811,7 +812,7 @@ fn relink(a: &mut App, ctx: &Context, busy: bool) -> Option<Dialog> {
     if let Some(m) = one {
         let t = format!("Find {}", m.name);
         a.work.aside(
-            move || rfd::FileDialog::new().set_title(t).pick_file(),
+            move || rfd::FileDialog::new().set_title(t).ask_file(),
             move |a, f| {
                 if let Some(f) = f {
                     a.relink(m.id.clone(), f.to_string_lossy().into_owned());
@@ -822,7 +823,7 @@ fn relink(a: &mut App, ctx: &Context, busy: bool) -> Option<Dialog> {
     if o.ok {
         a.work.aside(
             move || {
-                let dir = rfd::FileDialog::new().set_title("Choose a folder to search").pick_folder()?;
+                let dir = rfd::FileDialog::new().set_title("Choose a folder to search").ask_folder()?;
                 Some((search(&dir, &miss), miss.len()))
             },
             |a, r| {
@@ -1029,7 +1030,7 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
         ui.horizontal(|ui| {
             if ui.button("Move cache…").clicked() {
                 a.work.aside(
-                    || rfd::FileDialog::new().set_title("Choose where to keep cached media").pick_folder(),
+                    || rfd::FileDialog::new().set_title("Choose where to keep cached media").ask_folder(),
                     move |a, d| {
                         let Some(d) = d else { return };
                         a.prefs.cache_dir = Some(d.join("Motion Picture Pro Cache").to_string_lossy().into_owned());
@@ -1078,7 +1079,7 @@ impl App {
     pub fn load_lut(&mut self, then: impl FnOnce(&mut App, Id) + Send + 'static) {
         self.work.aside(
             || -> Res<Option<Lut>> {
-                let Some(f) = rfd::FileDialog::new().set_title("Load LUT").add_filter("Color lookup table", &["cube"]).pick_file() else { return Ok(None) };
+                let Some(f) = rfd::FileDialog::new().set_title("Load LUT").add_filter("Color lookup table", &["cube"]).ask_file() else { return Ok(None) };
                 let t = std::fs::read(&f).map_err(|e| e.to_string())?;
                 let n = f.file_stem().map_or("LUT".into(), |n| n.to_string_lossy().into_owned());
                 Lut::parse(&String::from_utf8_lossy(&t), &n).map(Some)

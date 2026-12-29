@@ -24,6 +24,7 @@ mod masks;
 mod media;
 mod mixer;
 mod model;
+mod models;
 mod ops;
 mod paint;
 mod plan;
