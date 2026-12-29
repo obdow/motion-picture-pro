@@ -253,6 +253,8 @@ pub struct App {
     closing: bool,
     title: String,
     pub probe: Option<Probe>,
+    /// The missing sound device was mentioned already.
+    told_silent: bool,
     pub started: Instant,
     pub ready: bool,
 }
@@ -296,6 +298,7 @@ impl App {
             closing: false,
             title: String::new(),
             probe,
+            told_silent: false,
             started,
             ready: false,
             doc,
@@ -458,7 +461,7 @@ impl App {
             opts,
             feed: feed.clone(),
             previews: if bare { Default::default() } else { self.previews.files.clone() },
-            sample: self.ui.workspace == Workspace::Color || self.ui.picking.is_some(),
+            sample: self.ui.workspace == Workspace::Color || self.ui.picking.is_some() || self.probe.is_some(),
         });
         if let Some(s) = &mut self.source {
             if let Some(m) = p.media.get(&s.media.id) {
@@ -652,6 +655,12 @@ impl eframe::App for App {
         self.show_monitors();
         self.show_angles();
         self.run_probe();
+        if self.program.playing && !self.told_silent {
+            if let Some(e) = self.program.stats().no_sound {
+                self.told_silent = true;
+                self.error(format!("{e}. Playing without sound."));
+            }
+        }
         for e in [self.program.take_error(), self.source.as_ref().and_then(|s| s.player.take_error())].into_iter().flatten() {
             self.error(e);
         }
@@ -766,11 +775,23 @@ impl App {
                 self.undo();
                 let ok = m > n && self.seq().clips().count() == n;
                 p.lines.push(format!("{}: split and undo", if ok { "OK" } else { "FAILED" }));
-                p.step = 9;
+                self.seek(100);
+                next(&mut p);
             }
             2 if secs > 20.0 => {
                 p.lines.push("FAILED: no picture after a jump".into());
                 p.step = 9;
+            }
+            // The test footage carries its frame numbers, so what is on screen can be read.
+            3 if secs > 0.5 => {
+                let got = self.program.sample().and_then(|s| crate::bench::number(&s.rgba, s.w as usize, s.h as usize));
+                if got == Some(100) || secs > 15.0 {
+                    p.lines.push(format!(
+                        "{}: the picture on screen is number {got:?} of 100",
+                        if got == Some(100) { "OK" } else { "FAILED" }
+                    ));
+                    p.step = 9;
+                }
             }
             9 => {
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {

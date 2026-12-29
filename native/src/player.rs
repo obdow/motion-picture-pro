@@ -666,6 +666,8 @@ struct Task {
     left: Option<i64>,
 }
 const PIECE: usize = 1024;
+/// A device that plays nothing for this long is given up.
+const SILENT: Duration = Duration::from_millis(2500);
 fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &eframe::egui::Context) {
     let broken = Arc::new(AtomicBool::new(false));
     // Opening the device can take a second, so do it before it is needed.
@@ -677,6 +679,8 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
     let mut loud = Loudness::default();
     let mut job: Option<Task> = None;
     let mut turn = 0;
+    // Where the clock was last seen, and since when.
+    let mut seen = (-1i64, Instant::now());
     let mut wide = vec![];
     let mut fill = |t: &mut Task, mixer: &mut Mixer, loud: &mut Loudness| {
         let seq = s.want.lock().unwrap().view.seq.clone();
@@ -778,6 +782,7 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
                 }
             }
             s.stats.lock().unwrap().no_sound = why;
+            seen = (-1, Instant::now());
             // Enough to start with. The rest follows while it plays.
             let (tx, rx) = rtrb::RingBuffer::new(PIECE * 2 * 3);
             let mut t = Task { out: tx, pos: from as f64, rate, left: only };
@@ -808,6 +813,21 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
         }
         if let Some(t) = &mut job {
             fill(t, &mut mixer, &mut loud);
+            let now = s.clock.now();
+            if now != seen.0 || t.left.is_some() {
+                seen = (now, Instant::now());
+            } else if seen.1.elapsed() > SILENT && s.sound.load(Acquire) == turn {
+                // The device took the sound but does not play it. The picture goes on without.
+                job = None;
+                s.stats.lock().unwrap().no_sound = Some("The sound device does not respond".into());
+                s.clock.from.store(now, Release);
+                s.clock.free_run();
+                if let Some(d) = dev.take() {
+                    // Closing it may hang as well.
+                    std::thread::spawn(move || drop(d));
+                }
+                ui.request_repaint();
+            }
         }
     }
 }

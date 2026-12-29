@@ -9,7 +9,7 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - The sound sets the pace of playback. When a section is too heavy, pictures are skipped, and picture and sound stay together.
 - The preview gets smaller by itself while playback struggles, and returns to your chosen quality when you pause.
 - The window only redraws when something changes, which leaves more of your PC for the video.
-- The installer is a third smaller.
+- The installer is about a quarter smaller.
 - If something in an AI tool goes wrong, the editor keeps running and tries again on the processor.
 - The part that runs the AI tools can report usage to its maker, Microsoft. That's switched off.
 

@@ -172,7 +172,7 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
 }
 
 /// Reads the frame number that the test footage carries as a bar code along its top edge.
-fn number(rgba: &[u8], w: usize, h: usize) -> Option<i64> {
+pub fn number(rgba: &[u8], w: usize, h: usize) -> Option<i64> {
     let b = w / 32;
     let mut n = 0;
     for k in 0..16 {
