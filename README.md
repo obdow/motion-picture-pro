@@ -48,7 +48,7 @@ How the code is organized, how to add an effect, and the project file format are
 
 ## Status
 
-Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export, mostly on Linux, with a shorter pass on Windows. Hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
+Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export on Linux, and the main features plus the installer on Windows. Hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
 
 ## License
 
