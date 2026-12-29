@@ -730,11 +730,13 @@ pub struct Probe {
     pub since: Option<Instant>,
     pub step: u32,
     pub lines: Vec<String>,
+    pub busy: f64,
+    pub drawn: u64,
 }
 impl App {
     fn run_probe(&mut self) {
         let Some(mut p) = self.probe.take() else { return };
-        self.ctx.request_repaint_after_secs(0.05);
+        self.ctx.request_repaint_after_secs(if p.step == 4 { 6.0 } else { 0.05 });
         let t = *p.since.get_or_insert_with(Instant::now);
         let secs = t.elapsed().as_secs_f64();
         let next = |p: &mut Probe| (p.step, p.since) = (p.step + 1, None);
@@ -793,8 +795,15 @@ impl App {
                         "{}: the picture on screen is number {got:?} of 100",
                         if got == Some(100) { "OK" } else { "FAILED" }
                     ));
-                    p.step = 9;
+                    (p.busy, p.drawn) = (crate::perf::own_time(), self.ctx.cumulative_frame_nr());
+                    next(&mut p);
                 }
+            }
+            // Nothing happens now, so the app should not have much to do.
+            4 if secs > 6.0 => {
+                let (busy, drawn) = (crate::perf::own_time() - p.busy, self.ctx.cumulative_frame_nr() - p.drawn);
+                p.lines.push(format!("Doing nothing: {:.0} % of one core, drawn {drawn} times in {secs:.0} s", busy / secs * 100.0));
+                p.step = 9;
             }
             9 => {
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {

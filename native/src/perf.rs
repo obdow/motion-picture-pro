@@ -478,6 +478,11 @@ fn find(
     (full, out)
 }
 
+/// Seconds that the processor has worked for this app.
+pub fn own_time() -> f64 {
+    system::family().iter().find(|p| p.id == std::process::id()).map_or(0.0, |p| p.time)
+}
+
 // ---- reading the computer ------------------------------------------------------------------
 fn computer(i: &wgpu::AdapterInfo) -> Computer {
     let driver = format!("{} {}", i.driver, i.driver_info).trim().to_string();
