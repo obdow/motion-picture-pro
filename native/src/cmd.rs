@@ -953,7 +953,7 @@ impl App {
         self.ui.workspace = w;
     }
 }
-fn add_seq(p: &mut Project, s: Sequence) {
+pub fn add_seq(p: &mut Project, s: Sequence) {
     p.seq_order.push(s.id.clone());
     p.active = s.id.clone();
     p.sequences.insert(s.id.clone(), Arc::new(s));

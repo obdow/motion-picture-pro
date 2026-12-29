@@ -4,7 +4,9 @@ use super::pre::*;
 use crate::cmd::COMMANDS;
 use crate::library::short;
 use crate::ops::Limits;
+use crate::masks::mask_name;
 use crate::prefs;
+use crate::smart::{Follow, Pace, plural, shot_cuts};
 use crate::work::Res;
 use std::path::{Path as File, PathBuf};
 
@@ -98,7 +100,7 @@ pub fn show(a: &mut App, ctx: &Context) {
         a.ui.red.clear();
         return;
     };
-    if !matches!(d, Dialog::Silence { .. }) {
+    if !matches!(d, Dialog::Silence { .. } | Dialog::Shots { .. }) {
         a.ui.red.clear();
     }
     let back = draw(a, ctx, d);
@@ -355,6 +357,158 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
                 a.stabilize(id, smooth as i64, zoom);
             } else if !o.close {
                 return Some(Dialog::Stabilize { id, smooth, zoom });
+            }
+        }
+        Dialog::Shots { id, mut sens, mut min } => {
+            let Some(c) = a.seq().clip(&id).cloned() else { return None };
+            let Some(m) = a.doc.p.media_of(&c).cloned() else { return None };
+            a.watch(&m);
+            let found = a.scenes.get(&m.id).cloned();
+            let l = found.iter().flatten().next().map_or(vec![], |l| shot_cuts(&c, l, 34.0 * 0.12f64.powf(sens / 100.0), min, a.fps()));
+            let w = ((2.0 / a.ui.zoom) as i64).max(1);
+            a.ui.red = l.iter().map(|f| (*f, f + w)).collect();
+            let ok = format!("Split into {} shots", l.len() + 1);
+            let f = Foot { ok: (!l.is_empty()).then_some(&ok), cancel: Some("Cancel"), extra: (!l.is_empty()).then_some("Add markers instead"), ..Default::default() };
+            let o = boxed(ctx, "Find shots", 380.0, true, f, |ui| {
+                sens = sld(ui, "Sensitivity", sens, span(0.0, 100.0).def(60.0)).unwrap_or(sens);
+                min = sld(ui, "Shortest shot", min, span(0.1, 5.0).step(0.1).def(0.4).unit(" s")).unwrap_or(min);
+                match &found {
+                    None => para(ui, "Watching the clip for cuts…"),
+                    Some(Err(e)) => para(ui, RichText::new(e).color(BAD)),
+                    Some(Ok(_)) if l.is_empty() => para(ui, "No cuts found. Raise the sensitivity to look for softer changes."),
+                    Some(Ok(_)) => para(ui, format!("{}, shown in red on the timeline", plural(l.len(), "cut"))),
+                }
+            });
+            if o.ok || o.extra {
+                a.apply_shots(&id, &l, o.ok);
+            } else if !o.close {
+                return Some(Dialog::Shots { id, sens, min });
+            }
+            a.ui.red.clear();
+        }
+        Dialog::Reframe { id, mut shape, mut follow, mut pace } => {
+            const L: [(&str, &str, u32, u32); 4] =
+                [("9x16", "Vertical 9:16", 1080, 1920), ("1x1", "Square 1:1", 1080, 1080), ("4x5", "Portrait 4:5", 1080, 1350), ("16x9", "Landscape 16:9", 1920, 1080)];
+            let one = id.is_some();
+            let o = boxed(ctx, if one { "Follow the subject" } else { "Auto reframe" }, 430.0, false, foot(if one { "Follow" } else { "Create reframed copy" }), |ui| {
+                if !one {
+                    let l: Vec<(usize, String)> = L.iter().enumerate().map(|(i, l)| (i, l.1.to_string())).collect();
+                    shape = row(ui, "Shape", |ui| choose(ui, "shape", &shape, &l, 220.0)).unwrap_or(shape);
+                }
+                let l = [(Follow::Auto, "Faces, or movement if there are none"), (Follow::Faces, "Faces only"), (Follow::Action, "Movement only")];
+                follow = row(ui, "Follow", |ui| choose(ui, "follow", &follow, &options(&l), 270.0)).unwrap_or(follow);
+                let l = [(Pace::Calm, "Calm"), (Pace::Normal, "Normal"), (Pace::Quick, "Quick")];
+                pace = row(ui, "Camera", |ui| seg(ui, pace, &l)).unwrap_or(pace);
+                note(ui, format!("{} The result is ordinary keyframes, so you can adjust any of it afterwards.", if one { "This clip is scaled to fill the frame and its position is animated." } else { "Your original sequence is not changed." }));
+            });
+            if o.ok {
+                a.auto_reframe((L[shape].2, L[shape].3, L[shape].0), follow, pace, id);
+            } else if !o.close {
+                return Some(Dialog::Reframe { id, shape, follow, pace });
+            }
+        }
+        Dialog::Faces { id, mut how } => {
+            let o = boxed(ctx, "Find faces", 430.0, false, foot("Find faces"), |ui| {
+                let l = [(Some("blur"), "Blur them"), (Some("pixel"), "Pixelate them"), (None, "Only make masks")];
+                how = row(ui, "Then", |ui| seg(ui, how, &l)).unwrap_or(how);
+                note(ui, "Finds each face, follows it, and makes a mask you can adjust. Faces that are turned away, very small or covered can be missed. If someone must not be recognized, check every moment yourself before you share the video.");
+            });
+            if o.ok {
+                a.hide_faces(id, how);
+            } else if !o.close {
+                return Some(Dialog::Faces { id, how });
+            }
+        }
+        Dialog::Matte { id, mut best } => {
+            let Some(c) = a.seq().clip(&id).cloned() else { return None };
+            let sec = c.source_span(a.fps());
+            let o = boxed(ctx, "Remove background", 430.0, false, foot("Remove background"), |ui| {
+                best = row(ui, "Quality", |ui| seg(ui, best, &[(false, "Faster"), (true, "Finer edges")])).unwrap_or(best);
+                note(ui, format!("Finds the person in {sec:.1} seconds of video and cuts them out, without a green screen. It works best on people from the waist up. This runs in the background and can take several times longer than the clip.{}", if sec > 60.0 { " Trimming the clip first saves a lot of time." } else { "" }));
+            });
+            if o.ok {
+                a.make_matte(id, best);
+            } else if !o.close {
+                return Some(Dialog::Matte { id, best });
+            }
+        }
+        Dialog::Erase { id, mut masks, mut best, mut grow } => {
+            let Some(c) = a.seq().clip(&id).cloned() else { return None };
+            let sec = c.source_span(a.fps());
+            let l: Vec<&Mask> = c.masks.iter().filter(|m| !matches!(m.kind, MaskKind::Color | MaskKind::Luma)).collect();
+            let f = Foot { off: masks.is_empty(), ..foot("Erase") };
+            let o = boxed(ctx, "Erase object", 430.0, false, f, |ui| {
+                if l.len() > 1 {
+                    for (i, m) in l.iter().enumerate() {
+                        let on = masks.contains(&m.id);
+                        if let Some(v) = row(ui, if i == 0 { "Erase" } else { "" }, |ui| toggle(ui, on, &mask_name(&c, m))) {
+                            if v { masks.push(m.id.clone()) } else { masks.retain(|x| *x != m.id) }
+                        }
+                    }
+                }
+                best = row(ui, "Quality", |ui| seg(ui, best, &[(false, "Fast"), (true, "Best")])).unwrap_or(best);
+                grow = sld(ui, "Extra edge", grow, span(2.0, 60.0).def(14.0)).unwrap_or(grow);
+                note(ui, format!("Fills {sec:.1} seconds with the real background from other moments in the clip. What the camera never saw is painted in."));
+                note(ui, "Works best when the camera is steady and the object moves. Select its shadow and anything it carries too, each with its own mask, or they stay behind. Your original file is never changed.");
+            });
+            if o.ok {
+                a.erase_object(id, masks, best, grow);
+            } else if !o.close {
+                return Some(Dialog::Erase { id, masks, best, grow });
+            }
+        }
+        Dialog::Switch { mut listen, mut min, mut map } => {
+            let Some(x) = a.multicam() else {
+                let o = boxed(ctx, "Switch angles by speaker", 400.0, false, shut(), |ui| para(ui, "Move the playhead over a multicam clip first."));
+                return (!o.close).then_some(Dialog::Switch { listen, min, map });
+            };
+            let m = x.sound(listen).and_then(|c| a.doc.p.media_of(c)).cloned();
+            let sp = m.as_ref().and_then(|m| m.speakers.clone()).filter(|s| !s.names.is_empty());
+            let busy = a.work.list.iter().any(|t| t.kind == "asr");
+            let mut find = false;
+            let f = Foot { ok: sp.as_ref().map(|_| "Cut the angles"), cancel: Some("Cancel"), ..Default::default() };
+            let o = boxed(ctx, "Switch angles by speaker", 420.0, false, f, |ui| {
+                let l: Vec<(usize, String)> = x.names.iter().cloned().enumerate().collect();
+                listen = row(ui, "Listen to", |ui| choose(ui, "listen", &listen, &l, 240.0)).unwrap_or(listen);
+                let Some(sp) = &sp else {
+                    find = primary(ui, !busy && m.is_some(), if busy { "Listening…" } else { "Find speakers" }).clicked();
+                    return;
+                };
+                for i in map.len()..sp.names.len() {
+                    map.push(if i < x.names.len() { i } else { 0 });
+                }
+                let l: Vec<(usize, String)> = x.names.iter().enumerate().map(|(i, n)| (i, format!("Show {n}"))).collect();
+                for (i, n) in sp.names.iter().enumerate() {
+                    map[i] = row(ui, n, |ui| choose(ui, ("speaker", i), &map[i], &l, 240.0)).unwrap_or(map[i]);
+                }
+                min = sld(ui, "Shortest shot", min, span(0.5, 8.0).step(0.1).def(1.5).unit(" s")).unwrap_or(min);
+                note(ui, "Replaces the angle choices in this clip. You can still change any cut by hand.");
+            });
+            if find {
+                a.find_speakers(&m.unwrap().id, 0);
+            }
+            if o.ok {
+                a.switch_by_speaker(&map, listen, min);
+            } else if !o.close {
+                return Some(Dialog::Switch { listen, min, map });
+            }
+        }
+        Dialog::Beat { mut every } => {
+            let there = !super::timeline::beats(&a.doc.p, a.seq()).is_empty();
+            let n = a.ui.sel.iter().filter(|i| a.seq().track_of(i).is_some_and(|t| t.kind == TrackKind::Video)).count();
+            let ok = format!("Arrange {n} clips");
+            let f = Foot { ok: there.then_some(&ok), cancel: Some("Cancel"), ..Default::default() };
+            let o = boxed(ctx, "Cut to the beat", 420.0, false, f, |ui| {
+                if !there {
+                    return para(ui, "Find the beat first: right-click the music clip on the timeline and choose Find the beat.");
+                }
+                every = row(ui, "Cut every", |ui| seg(ui, every, &[(1, "Beat"), (2, "2 beats"), (4, "4 beats"), (8, "8 beats")])).unwrap_or(every);
+                note(ui, "Trims the selected clips and places them end to end so each cut lands on the music.");
+            });
+            if o.ok {
+                a.cut_to_beat(every);
+            } else if !o.close {
+                return Some(Dialog::Beat { every });
             }
         }
         Dialog::Attrs(mut w) => {

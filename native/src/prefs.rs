@@ -43,6 +43,7 @@ pub struct Prefs {
     pub volume: f32,
     /// What the performance readout shows.
     pub readout: Vec<String>,
+    pub scopes: [u8; 2],
     /// The last export settings.
     pub export: Option<serde_json::Value>,
     pub export_dir: Option<String>,
@@ -67,6 +68,7 @@ impl Default for Prefs {
             preview: 0.5,
             volume: 1.0,
             readout: vec![],
+            scopes: [1, 2],
             export: None,
             export_dir: None,
             presets: vec![],

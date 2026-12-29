@@ -4,11 +4,13 @@ use crate::compose::{Opts, Programs};
 use crate::doc::Doc;
 use crate::feed::FeedOpts;
 use crate::library::{Status, Thumbs};
+use crate::masks::{MaskTool, MaskView};
 use crate::model::*;
 use crate::ops::Ids;
 use crate::player::{Player, View};
 use crate::prefs::{self, Prefs, Saved};
 use crate::previews::Previews;
+use crate::smart::{Follow, Pace};
 use crate::ui::kit::Graph;
 use crate::work::Work;
 use eframe::egui::{self, ViewportCommand};
@@ -25,7 +27,7 @@ plain! {
     Focus { Timeline, Source, Bin }
     /// The handles in the picture.
     Overlay { Transform, Crop, Mask, None }
-    Tab { Video, Text, Effects, Masks, Audio }
+    Tab { Video, Text, Effects, Masks, Audio, Speed }
     Tool { Select, Forward, Razor, Ripple, Roll, Slip, Slide, Hand }
     Workspace { Edit, Color, Audio, Captions, Deliver }
     Shelf { Media, Effects, Transitions, Titles, Templates }
@@ -65,6 +67,13 @@ pub enum Dialog {
     Silence { id: Id, limit: f64, min: f64, pad: f64, auto: bool, found: Result<Vec<(i64, i64)>, String>, stale: bool },
     Stabilize { id: Id, smooth: f64, zoom: bool },
     Attrs(Attrs),
+    Shots { id: Id, sens: f64, min: f64 },
+    Reframe { id: Option<Id>, shape: usize, follow: Follow, pace: Pace },
+    Faces { id: Id, how: Option<&'static str> },
+    Matte { id: Id, best: bool },
+    Erase { id: Id, masks: Vec<Id>, best: bool, grow: f64 },
+    Switch { listen: usize, min: f64, map: Vec<usize> },
+    Beat { every: usize },
     Marker(Marker),
     GoTo(String),
     Relink { busy: bool },
@@ -82,6 +91,18 @@ pub struct Ui {
     pub sel_trans: Option<Id>,
     pub sel_media: HashSet<Id>,
     pub sel_mask: Option<Id>,
+    pub mask_tool: MaskTool,
+    pub mask_view: MaskView,
+    /// Size in percent of the picture, and hardness from 0 to 1.
+    pub brush: (f64, f64),
+    /// Counts the clicks of magic select.
+    pub asking: u64,
+    /// The clip whose colors others should get.
+    pub match_ref: Option<Id>,
+    pub grade: Option<Arc<Grade>>,
+    pub sel_color: Option<Id>,
+    /// The track or master strip that is open in the mixer.
+    pub strip: Option<Id>,
     /// Waits for a click into the picture and gives its color away.
     pub picking: Option<Arc<dyn Fn(&mut App, [f64; 2], [u8; 3]) + Send + Sync>>,
     pub focus: Focus,
@@ -123,6 +144,14 @@ impl Default for Ui {
             sel_trans: None,
             sel_media: HashSet::new(),
             sel_mask: None,
+            mask_tool: MaskTool::Edit,
+            mask_view: MaskView::Off,
+            brush: (6.0, 0.7),
+            asking: 0,
+            match_ref: None,
+            grade: None,
+            sel_color: None,
+            strip: None,
             picking: None,
             focus: Focus::Timeline,
             workspace: Workspace::Edit,
@@ -165,6 +194,9 @@ impl Ui {
             shelf: o.shelf,
             list: o.list,
             lane: o.lane,
+            brush: o.brush,
+            asking: o.asking,
+            grade: o.grade,
             monitor: o.monitor,
             monitor2: o.monitor2,
             ..Ui::default()
@@ -188,6 +220,11 @@ pub struct App {
     pub previews: Previews,
     pub program: Player,
     pub source: Option<Source>,
+    /// All cameras of a multicam clip side by side.
+    pub angles: Option<Player>,
+    pub ai: Arc<crate::ai::Ai>,
+    /// Where files have cuts, as far as somebody asked.
+    pub scenes: HashMap<Id, Result<Arc<Vec<(f64, f64)>>, String>>,
     pub copied: Option<Copied>,
     pub ctx: egui::Context,
     pub progs: Arc<Programs>,
@@ -228,6 +265,9 @@ impl App {
             previews: Previews::default(),
             program,
             source: None,
+            angles: None,
+            ai: Default::default(),
+            scenes: HashMap::new(),
             copied: None,
             progs: progs.clone(),
             busy: 0,
@@ -390,6 +430,12 @@ impl App {
         if self.ui.compare {
             opts.no_fx = self.first(Some(TrackKind::Video)).or_else(|| self.video_here()).map(|c| c.id.clone());
         }
+        if let (Workspace::Edit, Overlay::Mask, MaskView::Tint | MaskView::Bw) = (self.ui.workspace, self.ui.overlay, self.ui.mask_view) {
+            opts.mask_view = self.first(Some(TrackKind::Video)).map(|c| {
+                let one = c.masks.iter().find(|m| Some(&m.id) == self.ui.sel_mask.as_ref()).map(|m| m.id.clone());
+                (c.id.clone(), one, self.ui.mask_view == MaskView::Bw)
+            });
+        }
         let bare = self.ui.compare || self.doc.dragging();
         self.program.set_view(View {
             size: Self::size_of(p.seq(), self.prefs.preview as f64, self.ui.monitor),
@@ -424,6 +470,47 @@ impl App {
                 sample: false,
             });
         }
+    }
+    /// The grid with all cameras of the multicam clip under the playhead.
+    fn show_angles(&mut self) {
+        let cam = self.multicam().filter(|_| self.ui.multiview && self.ui.workspace == Workspace::Edit);
+        let Some(x) = cam else {
+            self.angles = self.angles.take().filter(|_| self.ui.multiview);
+            return;
+        };
+        let p = self.doc.p.clone();
+        let (s, c, n) = (self.seq().clone(), &x.clip, x.names.len().max(1));
+        let g = (n as f64).sqrt().ceil() as usize;
+        let rows = n.div_ceil(g);
+        let old = self.angles.as_ref().and_then(|a| a.view_seq()).filter(|o| {
+            let t = &o.tracks[0].clips[0];
+            o.tracks.len() == n && (t.start, t.dur, t.src_in) == (c.start, c.dur, c.src_in) && t.media_id == c.media_id && t.speed == c.speed && o.fps == s.fps
+        });
+        let seq = old.unwrap_or_else(|| {
+            let (w, h) = (s.width as f64, s.height as f64);
+            let mut q = Sequence::new("Angles", s.width * g as u32, s.height * rows as u32, s.fps, n, 0);
+            let (mw, mh) = (x.seq.width as f64, x.seq.height as f64);
+            for (i, t) in q.tracks.iter_mut().enumerate() {
+                let mut k = Clip {
+                    media_id: c.media_id.clone(),
+                    src_in: c.src_in,
+                    speed: c.speed.clone(),
+                    angle: Some(i),
+                    fit: Fit::Native,
+                    ..Clip::new(ClipKind::Media, c.start, c.dur)
+                };
+                k.tf.scale = (100.0 * (w / mw).min(h / mh) * 0.98).into();
+                k.tf.x = (((i % g) as f64 + 0.5) * w - w * g as f64 / 2.0).into();
+                k.tf.y = (((i / g) as f64 + 0.5) * h - h * rows as f64 / 2.0).into();
+                Arc::make_mut(t).clips.push(Arc::new(k));
+            }
+            Arc::new(q)
+        });
+        let feed = FeedOpts { hw: !self.prefs.no_hw, proxies: self.proxies.clone() };
+        let size = Self::size_of(&seq, 1.0, self.ui.monitor2);
+        let a = self.angles.get_or_insert_with(|| Player::beside(self.progs.clone(), self.ctx.clone(), p.clone(), &self.program));
+        a.set_view(View { size, seq, project: p, opts: Opts::default(), feed, previews: Default::default(), sample: false });
+        a.follow(&self.program);
     }
     /// Playback stops at the end, or starts over.
     fn watch_end(&mut self) {
@@ -525,8 +612,11 @@ impl eframe::App for App {
         self.watch_previews();
         self.idle_previews();
         self.hold.store(self.playing(), Relaxed);
+        self.ai.hold(self.playing());
+        self.ai.tidy();
         self.thumbs.update(ctx);
         self.show_monitors();
+        self.show_angles();
         self.run_probe();
         for e in [self.program.take_error(), self.source.as_ref().and_then(|s| s.player.take_error())].into_iter().flatten() {
             self.error(e);

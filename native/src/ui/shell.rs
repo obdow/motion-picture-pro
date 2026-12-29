@@ -2,6 +2,7 @@
 use super::pre::*;
 use crate::cmd::command;
 use crate::previews::What;
+use crate::smart::{Follow, Pace};
 use crate::work::Task;
 use eframe::egui_wgpu::RenderState;
 
@@ -28,6 +29,7 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     ui.painter().rect_filled(all, 0.0, LINE);
     let blocked = a.ui.dialog.is_some();
     if !blocked {
+        super::masks::keys(a, ui.ctx());
         a.shortcuts();
     }
     let w = a.ui.workspace;
@@ -47,22 +49,45 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
     pane(ui, mid(all.left(), x1), PANEL, 0.0, "left", |ui| match w {
         Workspace::Edit | Workspace::Audio => super::library::show(a, ui),
+        Workspace::Color => super::color::looks(a, ui),
         _ => empty(ui, "This panel is still being rebuilt"),
     });
-    pane(ui, mid(x2, all.right()), PANEL, 0.0, "right", |ui| empty(ui, "This panel is still being rebuilt"));
+    pane(ui, mid(x2, all.right()), PANEL, 0.0, "right", |ui| match w {
+        Workspace::Edit => super::inspector::show(a, ui),
+        Workspace::Color => super::color::scopes(a, ui),
+        Workspace::Audio => super::sound::side(a, ui),
+        _ => empty(ui, "This panel is still being rebuilt"),
+    });
     let m = mid(x1 + 4.0, x2 - 4.0);
-    let two = w == Workspace::Edit && a.source.is_some();
+    let cams = w == Workspace::Edit && a.ui.multiview;
+    let two = w == Workspace::Edit && (a.source.is_some() || cams);
     if two {
         let (l, r2) = (m.with_max_x(m.center().x - 1.0), m.with_min_x(m.center().x + 1.0));
-        pane(ui, l, BG, 0.0, "source", |ui| super::viewer::source(a, ui, r));
+        pane(ui, l, BG, 0.0, "source", |ui| if cams { super::viewer::angles(a, ui, r) } else { super::viewer::source(a, ui, r) });
         pane(ui, r2, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
     } else {
         pane(ui, m, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
     }
-    let b = Rect::from_min_max(pos2(all.left(), y1 + 4.0), all.max);
+    let mut b = Rect::from_min_max(pos2(all.left(), y1 + 4.0), all.max);
+    if w == Workspace::Color {
+        let c = b.with_max_y(b.top() + 272.0f32.min(b.height() - 120.0));
+        pane(ui, c, PANEL, 0.0, "color", |ui| super::color::panel(a, ui));
+        b.min.y = c.bottom() + 2.0;
+    }
+    if w == Workspace::Audio {
+        let c = b.with_min_y(b.bottom() - 210.0f32.min(b.height() - 120.0));
+        pane(ui, c, PANEL, 0.0, "mixer", |ui| super::sound::mixer(a, ui));
+        b.max.y = c.top() - 2.0;
+    }
     let tools = b.with_max_y(b.top() + 30.0);
     pane(ui, tools, PANEL, 0.0, "tools", |ui| tool_bar(a, ui));
-    pane(ui, b.with_min_y(tools.bottom()), BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
+    let mut t = b.with_min_y(tools.bottom());
+    if w != Workspace::Audio {
+        let m = t.with_min_x(t.right() - 64.0);
+        pane(ui, m, PANEL, 0.0, "meter", |ui| super::sound::meter(a, ui, None, m.height() - 8.0));
+        t.max.x = m.left() - 1.0;
+    }
+    pane(ui, t, BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
     // Drawn last, so that they can be grabbed over the panels.
     let bar = |x: f32| Rect::from_min_max(pos2(x, top.bottom()), pos2(x + 4.0, y1));
     let dl = split(ui, bar(x1), true, "s1");
@@ -254,8 +279,29 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.open_silence(sound.unwrap().id.clone());
         }
         let clip = a.first(Some(TrackKind::Video)).filter(|c| a.doc.p.media_of(c).is_some_and(|m| m.kind == MediaKind::Video && !m.path.is_empty()));
+        let clip_id = clip.map(|c| c.id.clone());
+        let clip = a.first(Some(TrackKind::Video)).filter(|_| clip_id.is_some());
         if plain(ui, "Stabilize…", clip.is_some()) {
             a.ui.dialog = Some(Dialog::Stabilize { id: clip.unwrap().id.clone(), smooth: 18.0, zoom: true });
+        }
+        let id = clip_id;
+        if plain(ui, "Find shots…", id.is_some()) {
+            a.ui.dialog = Some(Dialog::Shots { id: id.clone().unwrap(), sens: 60.0, min: 0.4 });
+        }
+        if plain(ui, "Magic select", id.is_some()) {
+            a.workspace(Workspace::Edit);
+            a.ui.tab = Tab::Masks;
+            a.add_mask(id.as_ref().unwrap(), Mask::new(MaskKind::Magic));
+        }
+        if plain(ui, "Find faces…", id.is_some()) {
+            a.ui.dialog = Some(Dialog::Faces { id: id.clone().unwrap(), how: Some("blur") });
+        }
+        if plain(ui, "Remove background…", id.is_some()) {
+            a.ui.dialog = Some(Dialog::Matte { id: id.unwrap(), best: false });
+        }
+        let many = a.ui.sel.iter().filter(|i| a.seq().track_of(i).is_some_and(|t| t.kind == TrackKind::Video)).count();
+        if plain(ui, "Cut to the beat…", many > 1) {
+            a.ui.dialog = Some(Dialog::Beat { every: 4 });
         }
         ui.separator();
         cmd(a, ui, "match", "", true, false);
@@ -271,11 +317,17 @@ fn menus(a: &mut App, ui: &mut Ui) {
         if plain(ui, "Duplicate sequence", true) {
             a.duplicate_seq(None);
         }
+        if plain(ui, "Auto reframe…", true) {
+            a.ui.dialog = Some(Dialog::Reframe { id: None, shape: 0, follow: Follow::Auto, pace: Pace::Normal });
+        }
         if plain(ui, "Make vertical copy (9:16)", true) {
             a.duplicate_seq(Some((1080, 1920, "9x16")));
         }
         if plain(ui, "Make square copy (1:1)", true) {
             a.duplicate_seq(Some((1080, 1080, "1x1")));
+        }
+        if plain(ui, "Switch angles by speaker…", a.multicam().is_some()) {
+            a.ui.dialog = Some(Dialog::Switch { listen: 0, min: 1.5, map: vec![] });
         }
         ui.separator();
         cmd(a, ui, "renderPv", "", true, false);
@@ -304,6 +356,10 @@ fn menus(a: &mut App, ui: &mut Ui) {
             cmd(a, ui, id, &format!("{n} workspace"), true, a.ui.workspace == w);
         }
         ui.separator();
+        if item(ui, "Multicam angles", "", true, a.ui.multiview) {
+            a.ui.multiview ^= true;
+            a.ui.workspace = Workspace::Edit;
+        }
         if item(ui, "Render previews when idle", "", true, a.prefs.auto_previews) {
             a.prefs.auto_previews ^= true;
             a.prefs.save();
@@ -460,6 +516,10 @@ fn tool_bar(a: &mut App, ui: &mut Ui) {
         }
         if ib(ui, "link", "Select linked picture and sound together", a.ui.link_sel) {
             a.ui.link_sel ^= true;
+        }
+        if ib(ui, "cams", "Multicam angles", a.ui.multiview) {
+            a.ui.multiview ^= true;
+            a.ui.workspace = Workspace::Edit;
         }
         gap(ui);
         if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {

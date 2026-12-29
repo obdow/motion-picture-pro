@@ -151,13 +151,13 @@ enum Fail {
 fn other(e: String) -> Fail {
     Fail::Other(e)
 }
-struct CodecCtx(*mut AVCodecContext);
+pub struct CodecCtx(pub *mut AVCodecContext);
 impl Drop for CodecCtx {
     fn drop(&mut self) {
         unsafe { avcodec_free_context(&mut self.0) }
     }
 }
-struct File(*mut AVFormatContext);
+pub struct File(pub *mut AVFormatContext);
 impl Drop for File {
     fn drop(&mut self) {
         unsafe {
@@ -168,9 +168,9 @@ impl Drop for File {
         }
     }
 }
-struct Dict(*mut AVDictionary);
+pub struct Dict(pub *mut AVDictionary);
 impl Dict {
-    fn set(&mut self, k: &str, v: &str) {
+    pub fn set(&mut self, k: &str, v: &str) {
         unsafe { av_dict_set(&mut self.0, cstr(k).as_ptr(), cstr(v).as_ptr(), 0) };
     }
 }

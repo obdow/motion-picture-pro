@@ -103,7 +103,7 @@ pub fn ffmpeg() -> PathBuf {
     here.filter(|p| p.exists()).unwrap_or_else(|| name.into())
 }
 /// No black window, and playback goes first.
-fn quiet(_c: &mut Command) {
+pub fn quiet(_c: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

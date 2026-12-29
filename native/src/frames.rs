@@ -61,3 +61,25 @@ pub fn still(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, to: &str) 
     }
     png(to, s.width, s.height, &gpu.read(&t))
 }
+/// Red, green, blue and one spare byte per pixel, in the colors that the color tools work with.
+pub fn pixels(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, w: u32, h: u32) -> Res<Vec<u8>> {
+    Ok(several(progs, p, s, &[f], w, h)?.remove(0))
+}
+pub fn several(progs: Arc<Programs>, p: &Project, s: &Sequence, l: &[i64], w: u32, h: u32) -> Res<Vec<Vec<u8>>> {
+    let gpu = progs.gpu.clone();
+    let mut c = Compositor::new(progs);
+    let mut feed = Feeder::new(8);
+    let t = gpu.target(w, h, SCREEN);
+    let mut out = vec![];
+    for f in l {
+        let get = feed.get(&p.needs(s, *f, None), &FeedOpts::default());
+        if let Some(e) = feed.errors.values().next() {
+            return Err(e.clone());
+        }
+        let pic = c.frame(p, s, *f, w, h, &get, &Opts::default(), None);
+        c.finish(&pic, &t, "#000000", false, false);
+        c.submit();
+        out.push(gpu.read(&t));
+    }
+    Ok(out)
+}

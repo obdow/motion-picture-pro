@@ -362,6 +362,19 @@ fn menu(a: &mut App, ui: &mut Ui, m: &Arc<Media>, ids: Vec<Id>) {
         a.new_seq(Sequence::new(name, m.width as u32, m.height as u32, fps, 2, 2));
         a.add_clips(vec![m.id.clone()], 0, None, None, Place::Top);
     }
+    let l: Vec<Id> = ids.iter().filter(|i| p.media.get(*i).is_some_and(|m| !m.path.is_empty() && m.kind != MediaKind::Image)).cloned().collect();
+    let films = l.iter().filter(|i| p.media[*i].kind == MediaKind::Video).count();
+    if plain(ui, &format!("Create multicam clip from {} angles", ids.len()), films > 1) {
+        a.make_multicam(&l, "Multicam");
+    }
+    if m.has_audio && file {
+        if plain(ui, "Find the beat", true) {
+            a.find_beats(&m.id);
+        }
+        if plain(ui, "Find speakers", true) {
+            l.iter().for_each(|i| a.find_speakers(i, 0));
+        }
+    }
     ui.separator();
     if plain(ui, "Rename…", !many) {
         let id = m.id.clone();

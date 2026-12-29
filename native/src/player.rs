@@ -81,7 +81,7 @@ struct Want {
 struct Shared {
     want: Mutex<Want>,
     wake: Condvar,
-    clock: Clock,
+    clock: Arc<Clock>,
     stats: Mutex<Stats>,
     /// Sound turns: raised with every start and stop.
     sound: AtomicU64,
@@ -152,6 +152,8 @@ pub struct Player {
     sound: Sender<Sound>,
     pub mix: Arc<Ctx>,
     meter: Meter,
+    /// The start of the leading player that this one goes along with.
+    lead: Option<u64>,
 }
 enum Sound {
     /// Turn, first sample, speed, and for scrubbing how many samples to play.
@@ -161,6 +163,25 @@ enum Sound {
 
 impl Player {
     pub fn new(progs: Arc<Programs>, ctx: eframe::egui::Context, project: Arc<Project>) -> Self {
+        Self::make(progs, ctx, project, None)
+    }
+    /// A silent player that shows other pictures for the same moments as `lead`. Call `follow` before every refresh.
+    pub fn beside(progs: Arc<Programs>, ctx: eframe::egui::Context, project: Arc<Project>, lead: &Player) -> Self {
+        Self::make(progs, ctx, project, Some(lead))
+    }
+    pub fn follow(&mut self, lead: &Player) {
+        let n = lead.s.sound.load(Acquire);
+        let (playing, rate, f) = (lead.playing, lead.rate, lead.frame());
+        let now = self.s.want.lock().unwrap().frame;
+        if playing != self.playing || (playing && self.lead != Some(n)) || (!playing && now != f) {
+            (self.lead, self.playing, self.rate, self.last_shown) = (Some(n), playing, rate, f);
+            self.change(true, |w| (w.playing, w.rate, w.frame) = (playing, rate, f));
+        }
+    }
+    pub fn view_seq(&self) -> Option<Arc<Sequence>> {
+        Some(self.s.want.lock().unwrap().view.seq.clone()).filter(|s| s.name == "Angles")
+    }
+    fn make(progs: Arc<Programs>, ctx: eframe::egui::Context, project: Arc<Project>, lead: Option<&Player>) -> Self {
         let gpu = progs.gpu.clone();
         let seq = project.seq().clone();
         let fps = seq.fps;
@@ -177,14 +198,14 @@ impl Player {
         let s = Arc::new(Shared {
             want: Mutex::new(Want { turn: 1, view, frame: 0, rate: 1.0, playing: false, quit: false }),
             wake: Condvar::new(),
-            clock: Clock {
+            clock: lead.map(|l| l.s.clock.clone()).unwrap_or_else(|| Arc::new(Clock {
                 from: 0.into(),
                 rate: 1000.into(),
                 zero: 0.into(),
                 limit: 0.into(),
                 running: false.into(),
                 born: Instant::now(),
-            },
+            })),
             stats: Default::default(),
             sound: 0.into(),
             volume: 1f32.to_bits().into(),
@@ -203,7 +224,9 @@ impl Player {
         let (a, back, c) = (s.clone(), free.clone(), ctx.clone());
         thread("draw", move || draw_loop(&a, progs, &dr, &fr, &back, &rt, &c));
         let (a, m) = (s.clone(), mix.clone());
-        thread("sound", move || sound_loop(&a, &m, &sr, &ctx));
+        if lead.is_none() {
+            thread("sound", move || sound_loop(&a, &m, &sr, &ctx));
+        }
         Self {
             s,
             ready,
@@ -218,6 +241,7 @@ impl Player {
             sound,
             mix,
             meter: Meter::default(),
+            lead: None,
         }
     }
     fn change(&mut self, flush: bool, f: impl FnOnce(&mut Want)) {
@@ -255,7 +279,7 @@ impl Player {
             *self.mix.project.write().unwrap() = v.project.clone();
         }
         let other = old.seq.id != v.seq.id;
-        if self.playing && (other || old.seq.fps != v.seq.fps) {
+        if self.playing && self.lead.is_none() && (other || old.seq.fps != v.seq.fps) {
             self.stop();
         }
         (self.fps, self.end) = (v.seq.fps, v.seq.duration());

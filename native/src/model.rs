@@ -1189,6 +1189,9 @@ impl Sequence {
     pub fn find(&self, id: &str) -> Option<(usize, usize)> {
         self.tracks.iter().enumerate().find_map(|(t, x)| x.clips.iter().position(|c| &*c.id == id).map(|c| (t, c)))
     }
+    pub fn track_of(&self, clip: &str) -> Option<&Arc<Track>> {
+        self.find(clip).map(|(t, _)| &self.tracks[t])
+    }
     pub fn clip(&self, id: &str) -> Option<&Arc<Clip>> {
         self.find(id).map(|(t, c)| &self.tracks[t].clips[c])
     }

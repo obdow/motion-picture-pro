@@ -1,5 +1,6 @@
 //! The timeline: tracks, clips, and everything the mouse does with them.
 use super::pre::*;
+use crate::smart::{Follow, Pace};
 use super::shell::{cmd, item, plain, tag};
 use crate::library::Peaks;
 use crate::looks::LOOKS;
@@ -978,6 +979,29 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
         match sound {
             Some(x) => a.open_silence(x.id.clone()),
             None => a.say("This clip has no linked sound"),
+        }
+    }
+    if video {
+        let film = m.as_ref().is_some_and(|m| m.kind == MediaKind::Video && !m.path.is_empty());
+        if plain(ui, "Find shots…", film) {
+            a.ui.dialog = Some(Dialog::Shots { id: c.id.clone(), sens: 60.0, min: 0.4 });
+        }
+        if plain(ui, "Follow the subject…", film) {
+            a.ui.dialog = Some(Dialog::Reframe { id: Some(c.id.clone()), shape: 0, follow: Follow::Auto, pace: Pace::Normal });
+        }
+        if plain(ui, "Remove background…", film) {
+            a.ui.dialog = Some(Dialog::Matte { id: c.id.clone(), best: false });
+        }
+    }
+    if let Some(m) = m.as_ref().filter(|m| m.has_audio && !m.path.is_empty()) {
+        if plain(ui, if m.beats.is_some() { "Find the beat again" } else { "Find the beat" }, true) {
+            a.find_beats(&m.id);
+        }
+        if m.beats.is_some() && plain(ui, "Shift beats by half a beat", true) {
+            a.shift_beats(&m.id);
+        }
+        if plain(ui, "Find speakers", true) {
+            a.find_speakers(&m.id, 0);
         }
     }
     ui.separator();

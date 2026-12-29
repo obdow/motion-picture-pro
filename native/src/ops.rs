@@ -226,7 +226,7 @@ impl Track {
             }
         }
     }
-    fn split(&mut self, f: i64, fps: f64, only: Option<&Ids>) -> Option<Id> {
+    pub fn split(&mut self, f: i64, fps: f64, only: Option<&Ids>) -> Option<Id> {
         let i = self.at(f)?;
         if only.is_some_and(|o| !o.contains(&self.clips[i].id)) || self.clips[i].start == f {
             return None;

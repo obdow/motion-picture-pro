@@ -30,7 +30,7 @@ pub struct Place2 {
     pub c: Arc<Clip>,
     pub m: M3,
     pub f: f64,
-    b: [f64; 4],
+    pub b: [f64; 4],
 }
 impl Place2 {
     fn of(a: &App, c: &Arc<Clip>) -> Self {
@@ -160,6 +160,12 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     }
     // Everything below shows the state after the change.
     let place = clip.and_then(|c| a.seq().clip(&c.id).cloned()).map(|c| Place2::of(a, &c));
+    if let Some(l) = place.as_ref().filter(|_| a.ui.overlay == Overlay::Mask && hold.is_none())
+        && super::masks::tools(a, ui, r, k, &resp, l)
+    {
+        ui.data_mut(|d| d.remove::<Hold>(id));
+        return;
+    }
     let mut grips: Vec<(Grip, Pos2, f32, bool)> = vec![];
     let gold = Stroke::new(1.5, MARK);
     if let Some(l) = place.as_ref().filter(|_| !a.program.playing) {
@@ -581,6 +587,53 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
     }
     controls(a, ui, low, false);
 }
+/// All cameras of the multicam clip under the playhead, playing together.
+pub fn angles(a: &mut App, ui: &mut Ui, r: &RenderState) {
+    let [top, mid, low] = parts(ui);
+    let cam = a.multicam();
+    let (mut close, mut by) = (false, false);
+    title(ui, top, false, "Angles", |ui| {
+        close = ib(ui, "x", "Close angles", false);
+        by = small(ui, cam.is_some(), "Switch by speaker…", "Cut to whoever is talking".into());
+    });
+    let s = a.seq().clone();
+    let n = cam.as_ref().map_or(4, |c| c.names.len().max(1));
+    let g = (n as f64).sqrt().ceil() as usize;
+    let rows = n.div_ceil(g);
+    let b = fit(mid, (s.width as usize * g) as f32 / (s.height as usize * rows) as f32);
+    let ppp = ui.ctx().pixels_per_point();
+    a.ui.monitor2 = [b.width() * ppp, b.height() * ppp];
+    ui.painter().rect_filled(b, 0.0, Color32::BLACK);
+    if let Some(x) = &cam {
+        if let Some(t) = a.angles.as_mut().and_then(|p| p.picture(r)) {
+            ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        let size = vec2(b.width() / g as f32, b.height() / rows as f32);
+        for (i, name) in x.names.iter().enumerate() {
+            let q = Rect::from_min_size(b.min + size * vec2((i % g) as f32, (i / g) as f32), size).shrink(1.0);
+            let on = x.clip.angle.unwrap_or(0) == i;
+            let e = ui.interact(q, ui.scope_id().with(("angle", i)), Sense::click());
+            e.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, format!("Angle {}: {name}", i + 1)));
+            if on || e.hovered() {
+                ui.painter().rect_stroke(q, 0.0, Stroke::new(2.0, if on { RED } else { DIM }), StrokeKind::Inside);
+            }
+            super::shell::tag(ui.painter(), pos2(q.left() + 6.0, q.bottom() - 26.0), &format!("{}  {name}", i + 1));
+            if e.clicked() {
+                a.switch_angle(i);
+            }
+        }
+    } else {
+        hint(ui, b, "Move the playhead over a multicam clip");
+    }
+    ui.painter().rect_filled(low, 0.0, PANEL);
+    hint(ui, low, &format!("Press 1 to {n} while playing to cut between angles"));
+    if by {
+        a.ui.dialog = Some(Dialog::Switch { listen: 0, min: 1.5, map: vec![] });
+    }
+    if close {
+        a.ui.multiview = false;
+    }
+}
 fn pane_clip(ui: &mut Ui, r: Rect, f: impl FnOnce(&mut Ui)) {
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("stage"), |ui| {
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
@@ -695,7 +748,7 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
         if ib(ui, "camera", "Save this frame as an image", false) {
             a.snapshot();
         }
-        if ib(ui, "select", "Safe margins", a.ui.safe) {
+        if ib(ui, "safe", "Safe margins", a.ui.safe) {
             a.ui.safe ^= true;
         }
         if ib(ui, "compare", a.hint("Show the selected clip without its effects and grade", "before"), a.ui.compare) {

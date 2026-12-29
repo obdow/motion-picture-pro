@@ -1,9 +1,13 @@
 //! Everything in the window.
+pub mod color;
 pub mod dialogs;
 pub mod icons;
+pub mod inspector;
 pub mod kit;
 pub mod library;
+pub mod masks;
 pub mod shell;
+pub mod sound;
 pub mod timeline;
 pub mod viewer;
 

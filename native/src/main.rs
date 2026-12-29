@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(dead_code)]
+mod ai;
 mod app;
 mod bench;
 mod captions;
@@ -8,15 +9,18 @@ mod compose;
 mod derive;
 mod doc;
 mod dsp;
+mod erase;
 mod export;
 mod feed;
 mod fonts;
 mod frames;
 mod glsl;
 mod gpu;
+mod hear;
 mod library;
 mod looks;
 mod lut;
+mod masks;
 mod media;
 mod mixer;
 mod model;
@@ -27,8 +31,12 @@ mod player;
 mod prefs;
 mod previews;
 mod settings;
+mod sherpa;
+mod smart;
+mod speech;
 mod time;
 mod ui;
+mod vision;
 mod work;
 
 /// A mistake in the app is written down and shown, so that it can be reported.
@@ -60,6 +68,9 @@ fn main() {
     // The AV1 encoder writes about itself otherwise.
     unsafe { std::env::set_var("SVT_LOG", "1") };
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--helper") {
+        return ai::helper();
+    }
     let tmp = std::env::temp_dir();
     let r = match args.first().map(String::as_str) {
         Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
