@@ -1,13 +1,13 @@
 //! Every window that opens on top of the app.
-use crate::work::Ask as _;
 use super::library::facts;
 use super::pre::*;
 use crate::cmd::COMMANDS;
 use crate::library::short;
-use crate::ops::Limits;
 use crate::masks::mask_name;
+use crate::ops::Limits;
 use crate::prefs;
 use crate::smart::{Follow, Pace, plural, shot_cuts};
+use crate::work::Ask as _;
 use crate::work::Res;
 use std::path::{Path as File, PathBuf};
 
@@ -62,7 +62,7 @@ pub fn boxed(ctx: &Context, title: &str, w: f32, quiet: bool, f: Foot, body: imp
     let typing = ctx.egui_wants_keyboard_input();
     let enter = ctx.input(|i| i.key_pressed(Press::Enter)) && (typing || ctx.memory(|m| m.focused()).is_none());
     let mut out = Out::default();
-    let mut inside = |ui: &mut Ui| {
+    let inside = |ui: &mut Ui| {
         ui.set_width(w);
         fonts_for(ui.ctx(), title);
         ui.add(Label::new(bold(title).size(16.0)).wrap());
@@ -88,7 +88,10 @@ pub fn boxed(ctx: &Context, title: &str, w: f32, quiet: bool, f: Foot, body: imp
     };
     let frame = Frame::new().fill(PANEL).stroke(Stroke::new(1.0, Color32::from_gray(0x4a))).corner_radius(6).inner_margin(18);
     if quiet {
-        egui::Area::new(id.with("float")).order(egui::Order::Foreground).anchor(Align2::RIGHT_TOP, vec2(-24.0, 60.0)).show(ctx, |ui| frame.show(ui, |ui| inside(ui)));
+        egui::Area::new(id.with("float"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::RIGHT_TOP, vec2(-24.0, 60.0))
+            .show(ctx, |ui| frame.show(ui, |ui| inside(ui)));
         out.close |= ctx.input(|i| i.key_pressed(Press::Escape));
     } else {
         let m = egui::Modal::new(id.with("modal")).frame(frame).backdrop_color(Color32::from_black_alpha(130)).show(ctx, |ui| inside(ui));
@@ -176,7 +179,10 @@ const CAMERAS: [(InputTransform, &str); 11] = [
 ];
 /// Shown once after an update. Written for people who edit videos.
 const NEWS: &[(&str, &str)] = &[
-    ("Rebuilt from the ground up", "Version 2 is a new program. It starts faster and uses less memory, and your projects open as before."),
+    (
+        "Rebuilt from the ground up",
+        "Version 2 is a new program, written from scratch. Your projects open as before. Version 1.4 stays on your PC until you remove it.",
+    ),
     ("Smoother playback", "The sound sets the pace, so picture and sound stay together even when a section is heavy."),
 ];
 
@@ -186,13 +192,20 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::Welcome => return welcome(a, ctx),
         Dialog::News { seen } => {
             let f = Foot { ok: Some("Start editing"), extra: Some("Everything that changed"), ..Default::default() };
-            let o = boxed(ctx, &format!("What's new in version {}", VERSION.rsplit_once('.').map_or(VERSION, |v| v.0)), 440.0, false, f, |ui| {
-                for (t, d) in NEWS {
-                    ui.label(bold(*t));
-                    note(ui, *d);
-                    ui.add_space(4.0);
-                }
-            });
+            let o = boxed(
+                ctx,
+                &format!("What's new in version {}", VERSION.rsplit_once('.').map_or(VERSION, |v| v.0)),
+                440.0,
+                false,
+                f,
+                |ui| {
+                    for (t, d) in NEWS {
+                        ui.label(bold(*t));
+                        note(ui, *d);
+                        ui.add_space(4.0);
+                    }
+                },
+            );
             if o.extra {
                 a.open_guide("whats-new");
             }
@@ -206,7 +219,10 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::Recover(s) => {
             let f = Foot { ok: Some("Recover"), extra: Some("Start fresh"), ..Default::default() };
             let o = boxed(ctx, "Recover your last session?", 420.0, false, f, |ui| {
-                para(ui, format!("Motion Picture Pro closed unexpectedly. An autosave of {} from {} is available.", s.name, prefs::date(s.at)))
+                para(
+                    ui,
+                    format!("Motion Picture Pro closed unexpectedly. An autosave of {} from {} is available.", s.name, prefs::date(s.at)),
+                )
             });
             if o.ok {
                 a.open_file(s.file.clone(), Some(s));
@@ -268,7 +284,18 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let f = Foot { ok: Some("Match clip"), extra: Some("Keep sequence settings"), ..Default::default() };
             let o = boxed(ctx, "Match the sequence to this clip?", 460.0, false, f, |ui| {
                 let (m, fps) = (&media, short_num(media.fps.snap().val()));
-                para(ui, format!("{} is {} × {} at {fps} fps. The sequence is {} × {} at {} fps.", m.name, m.width, m.height, s.width, s.height, short_num(s.fps.val())))
+                para(
+                    ui,
+                    format!(
+                        "{} is {} × {} at {fps} fps. The sequence is {} × {} at {} fps.",
+                        m.name,
+                        m.width,
+                        m.height,
+                        s.width,
+                        s.height,
+                        short_num(s.fps.val())
+                    ),
+                )
             });
             if !o.ok && !o.extra {
                 return Some(Dialog::Match { media, then });
@@ -344,7 +371,13 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
                 match &found {
                     Err(e) => para(ui, RichText::new(e).color(BAD)),
                     Ok(l) if l.is_empty() => para(ui, "No pauses match these settings"),
-                    Ok(l) => para(ui, format!("{} pauses shown in red on the timeline, {total:.1} seconds in all. All unlocked tracks are cut together.", l.len())),
+                    Ok(l) => para(
+                        ui,
+                        format!(
+                            "{} pauses shown in red on the timeline, {total:.1} seconds in all. All unlocked tracks are cut together.",
+                            l.len()
+                        ),
+                    ),
                 }
             });
             if o.ok {
@@ -378,7 +411,12 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let w = ((2.0 / a.ui.zoom) as i64).max(1);
             a.ui.red = l.iter().map(|f| (*f, f + w)).collect();
             let ok = format!("Split into {} shots", l.len() + 1);
-            let f = Foot { ok: (!l.is_empty()).then_some(&ok), cancel: Some("Cancel"), extra: (!l.is_empty()).then_some("Add markers instead"), ..Default::default() };
+            let f = Foot {
+                ok: (!l.is_empty()).then_some(&ok),
+                cancel: Some("Cancel"),
+                extra: (!l.is_empty()).then_some("Add markers instead"),
+                ..Default::default()
+            };
             let o = boxed(ctx, "Find shots", 380.0, true, f, |ui| {
                 sens = sld(ui, "Sensitivity", sens, span(0.0, 100.0).def(60.0)).unwrap_or(sens);
                 min = sld(ui, "Shortest shot", min, span(0.1, 5.0).step(0.1).def(0.4).unit(" s")).unwrap_or(min);
@@ -397,20 +435,45 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             a.ui.red.clear();
         }
         Dialog::Reframe { id, mut shape, mut follow, mut pace } => {
-            const L: [(&str, &str, u32, u32); 4] =
-                [("9x16", "Vertical 9:16", 1080, 1920), ("1x1", "Square 1:1", 1080, 1080), ("4x5", "Portrait 4:5", 1080, 1350), ("16x9", "Landscape 16:9", 1920, 1080)];
+            const L: [(&str, &str, u32, u32); 4] = [
+                ("9x16", "Vertical 9:16", 1080, 1920),
+                ("1x1", "Square 1:1", 1080, 1080),
+                ("4x5", "Portrait 4:5", 1080, 1350),
+                ("16x9", "Landscape 16:9", 1920, 1080),
+            ];
             let one = id.is_some();
-            let o = boxed(ctx, if one { "Follow the subject" } else { "Auto reframe" }, 430.0, false, foot(if one { "Follow" } else { "Create reframed copy" }), |ui| {
-                if !one {
-                    let l: Vec<(usize, String)> = L.iter().enumerate().map(|(i, l)| (i, l.1.to_string())).collect();
-                    shape = row(ui, "Shape", |ui| choose(ui, "shape", &shape, &l, 220.0)).unwrap_or(shape);
-                }
-                let l = [(Follow::Auto, "Faces, or movement if there are none"), (Follow::Faces, "Faces only"), (Follow::Action, "Movement only")];
-                follow = row(ui, "Follow", |ui| choose(ui, "follow", &follow, &options(&l), 270.0)).unwrap_or(follow);
-                let l = [(Pace::Calm, "Calm"), (Pace::Normal, "Normal"), (Pace::Quick, "Quick")];
-                pace = row(ui, "Camera", |ui| seg(ui, pace, &l)).unwrap_or(pace);
-                note(ui, format!("{} The result is ordinary keyframes, so you can adjust any of it afterwards.", if one { "This clip is scaled to fill the frame and its position is animated." } else { "Your original sequence is not changed." }));
-            });
+            let o = boxed(
+                ctx,
+                if one { "Follow the subject" } else { "Auto reframe" },
+                430.0,
+                false,
+                foot(if one { "Follow" } else { "Create reframed copy" }),
+                |ui| {
+                    if !one {
+                        let l: Vec<(usize, String)> = L.iter().enumerate().map(|(i, l)| (i, l.1.to_string())).collect();
+                        shape = row(ui, "Shape", |ui| choose(ui, "shape", &shape, &l, 220.0)).unwrap_or(shape);
+                    }
+                    let l = [
+                        (Follow::Auto, "Faces, or movement if there are none"),
+                        (Follow::Faces, "Faces only"),
+                        (Follow::Action, "Movement only"),
+                    ];
+                    follow = row(ui, "Follow", |ui| choose(ui, "follow", &follow, &options(&l), 270.0)).unwrap_or(follow);
+                    let l = [(Pace::Calm, "Calm"), (Pace::Normal, "Normal"), (Pace::Quick, "Quick")];
+                    pace = row(ui, "Camera", |ui| seg(ui, pace, &l)).unwrap_or(pace);
+                    note(
+                        ui,
+                        format!(
+                            "{} The result is ordinary keyframes, so you can adjust any of it afterwards.",
+                            if one {
+                                "This clip is scaled to fill the frame and its position is animated."
+                            } else {
+                                "Your original sequence is not changed."
+                            }
+                        ),
+                    );
+                },
+            );
             if o.ok {
                 a.auto_reframe((L[shape].2, L[shape].3, L[shape].0), follow, pace, id);
             } else if !o.close {
@@ -421,7 +484,10 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let o = boxed(ctx, "Find faces", 430.0, false, foot("Find faces"), |ui| {
                 let l = [(Some("blur"), "Blur them"), (Some("pixel"), "Pixelate them"), (None, "Only make masks")];
                 how = row(ui, "Then", |ui| seg(ui, how, &l)).unwrap_or(how);
-                note(ui, "Finds each face, follows it, and makes a mask you can adjust. Faces that are turned away, very small or covered can be missed. If someone must not be recognized, check every moment yourself before you share the video.");
+                note(
+                    ui,
+                    "Finds each face, follows it, and makes a mask you can adjust. Faces that are turned away, very small or covered can be missed. If someone must not be recognized, check every moment yourself before you share the video.",
+                );
             });
             if o.ok {
                 a.hide_faces(id, how);
@@ -434,7 +500,13 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let sec = c.source_span(a.fps());
             let o = boxed(ctx, "Remove background", 430.0, false, foot("Remove background"), |ui| {
                 best = row(ui, "Quality", |ui| seg(ui, best, &[(false, "Faster"), (true, "Finer edges")])).unwrap_or(best);
-                note(ui, format!("Finds the person in {sec:.1} seconds of video and cuts them out, without a green screen. It works best on people from the waist up. This runs in the background and can take several times longer than the clip.{}", if sec > 60.0 { " Trimming the clip first saves a lot of time." } else { "" }));
+                note(
+                    ui,
+                    format!(
+                        "Finds the person in {sec:.1} seconds of video and cuts them out, without a green screen. It works best on people from the waist up. This runs in the background and can take several times longer than the clip.{}",
+                        if sec > 60.0 { " Trimming the clip first saves a lot of time." } else { "" }
+                    ),
+                );
             });
             if o.ok {
                 a.make_matte(id, best);
@@ -458,8 +530,16 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
                 }
                 best = row(ui, "Quality", |ui| seg(ui, best, &[(false, "Fast"), (true, "Best")])).unwrap_or(best);
                 grow = sld(ui, "Extra edge", grow, span(2.0, 60.0).def(14.0)).unwrap_or(grow);
-                note(ui, format!("Fills {sec:.1} seconds with the real background from other moments in the clip. What the camera never saw is painted in."));
-                note(ui, "Works best when the camera is steady and the object moves. Select its shadow and anything it carries too, each with its own mask, or they stay behind. Your original file is never changed.");
+                note(
+                    ui,
+                    format!(
+                        "Fills {sec:.1} seconds with the real background from other moments in the clip. What the camera never saw is painted in."
+                    ),
+                );
+                note(
+                    ui,
+                    "Works best when the camera is steady and the object moves. Select its shadow and anything it carries too, each with its own mask, or they stay behind. Your original file is never changed.",
+                );
             });
             if o.ok {
                 a.erase_object(id, masks, best, grow);
@@ -469,7 +549,9 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         }
         Dialog::Switch { mut listen, mut min, mut map } => {
             let Some(x) = a.multicam() else {
-                let o = boxed(ctx, "Switch angles by speaker", 400.0, false, shut(), |ui| para(ui, "Move the playhead over a multicam clip first."));
+                let o = boxed(ctx, "Switch angles by speaker", 400.0, false, shut(), |ui| {
+                    para(ui, "Move the playhead over a multicam clip first.")
+                });
                 return (!o.close).then_some(Dialog::Switch { listen, min, map });
             };
             let m = x.sound(listen).and_then(|c| a.doc.p.media_of(c)).cloned();
@@ -505,14 +587,15 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         }
         Dialog::Beat { mut every } => {
             let there = !super::timeline::beats(&a.doc.p, a.seq()).is_empty();
-            let n = a.ui.sel.iter().filter(|i| a.seq().track_of(i).is_some_and(|t| t.kind == TrackKind::Video)).count();
+            let n = a.sel_of(TrackKind::Video).len();
             let ok = format!("Arrange {n} clips");
             let f = Foot { ok: there.then_some(&ok), cancel: Some("Cancel"), ..Default::default() };
             let o = boxed(ctx, "Cut to the beat", 420.0, false, f, |ui| {
                 if !there {
                     return para(ui, "Find the beat first: right-click the music clip on the timeline and choose Find the beat.");
                 }
-                every = row(ui, "Cut every", |ui| seg(ui, every, &[(1, "Beat"), (2, "2 beats"), (4, "4 beats"), (8, "8 beats")])).unwrap_or(every);
+                every = row(ui, "Cut every", |ui| seg(ui, every, &[(1, "Beat"), (2, "2 beats"), (4, "4 beats"), (8, "8 beats")]))
+                    .unwrap_or(every);
                 note(ui, "Trims the selected clips and places them end to end so each cut lands on the music.");
             });
             if o.ok {
@@ -601,7 +684,10 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let has = a.seq().captions().is_some();
             let o = boxed(ctx, "Save as template", 460.0, false, f, |ui| {
                 row(ui, "Name", |ui| first(field(ui, &mut name, "")));
-                let mut l = vec![(Part::Clips, "The selected clips, with their timing"), (Part::Effects, "Only the effects, color and audio settings")];
+                let mut l = vec![
+                    (Part::Clips, "The selected clips, with their timing"),
+                    (Part::Effects, "Only the effects, color and audio settings"),
+                ];
                 if has {
                     l.push((Part::Captions, "The caption style"));
                 }
@@ -610,7 +696,10 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
                         kind = k;
                     }
                 });
-                note(ui, "Templates are available in every project on this computer. Clips made from footage still need the original files.");
+                note(
+                    ui,
+                    "Templates are available in every project on this computer. Clips made from footage still need the original files.",
+                );
             });
             if o.ok {
                 a.save_template(name.trim(), kind);
@@ -621,11 +710,16 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::Collect { mut used } => {
             let o = boxed(ctx, "Collect project files", 460.0, false, foot("Choose folder…"), |ui| {
                 row(ui, "Include", |ui| {
-                    if let Some(v) = choose(ui, "collect", &used, &options(&[(true, "Media used in sequences"), (false, "Everything imported")]), 240.0) {
+                    if let Some(v) =
+                        choose(ui, "collect", &used, &options(&[(true, "Media used in sequences"), (false, "Everything imported")]), 240.0)
+                    {
                         used = v;
                     }
                 });
-                note(ui, "Copies this project and its footage into one folder, for backup or to move to another computer. Your originals stay where they are.");
+                note(
+                    ui,
+                    "Copies this project and its footage into one folder, for backup or to move to another computer. Your originals stay where they are.",
+                );
             });
             if o.ok {
                 a.collect(used);
@@ -717,13 +811,36 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
                         for (n, t, w, h, fps) in two {
                             let (r, resp) = ui.allocate_exact_size(vec2(184.0, 104.0), Sense::click());
                             let hot = resp.hovered() || resp.has_focus();
-                            ui.painter().rect(r, 5.0, if hot { RAISE2 } else { RAISE }, Stroke::new(1.0, if hot { MARK } else { LINE }), StrokeKind::Inside);
+                            ui.painter().rect(
+                                r,
+                                5.0,
+                                if hot { RAISE2 } else { RAISE },
+                                Stroke::new(1.0, if hot { MARK } else { LINE }),
+                                StrokeKind::Inside,
+                            );
                             let k = (52.0 / *w as f32).min(40.0 / *h as f32);
                             let c = pos2(r.center().x, r.top() + 34.0);
-                            ui.painter().rect_stroke(Rect::from_center_size(c, vec2(*w as f32 * k, *h as f32 * k)), 2.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
-                            ui.painter().text(pos2(r.center().x, r.top() + 69.0), Align2::CENTER_CENTER, n, FontId::proportional(13.5), Color32::WHITE);
-                            ui.painter().text(pos2(r.center().x, r.top() + 87.0), Align2::CENTER_CENTER, t, FontId::proportional(11.5), DIM);
-                            resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{n}, {t}")));
+                            ui.painter().rect_stroke(
+                                Rect::from_center_size(c, vec2(*w as f32 * k, *h as f32 * k)),
+                                2.0,
+                                Stroke::new(1.5, MARK),
+                                StrokeKind::Inside,
+                            );
+                            ui.painter().text(
+                                pos2(r.center().x, r.top() + 69.0),
+                                Align2::CENTER_CENTER,
+                                n,
+                                FontId::proportional(13.5),
+                                Color32::WHITE,
+                            );
+                            ui.painter().text(
+                                pos2(r.center().x, r.top() + 87.0),
+                                Align2::CENTER_CENTER,
+                                t,
+                                FontId::proportional(11.5),
+                                DIM,
+                            );
+                            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{n}, {t}")));
                             if resp.clicked() {
                                 let p = Arc::make_mut(&mut a.doc.p);
                                 let s = p.seq_mut();
@@ -773,35 +890,46 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
 }
 fn sequence(a: &mut App, ctx: &Context, mut f: SeqForm) -> Option<Dialog> {
     let old = f.id.is_some();
-    let o = boxed(ctx, if old { "Sequence settings" } else { "New sequence" }, 440.0, false, foot(if old { "Save" } else { "Create sequence" }), |ui| {
-        row(ui, "Name", |ui| first(field(ui, &mut f.name, "")));
-        let now = SIZES.iter().position(|s| (s.1, s.2) == (f.w, f.h)).unwrap_or(99);
-        let l: Vec<(usize, String)> = [(99, "Custom".to_string())].into_iter().chain(SIZES.iter().enumerate().map(|(i, s)| (i, s.0.to_string()))).collect();
-        if let Some(i) = row(ui, "Preset", |ui| choose(ui, "size", &now, &l, 180.0))
-            && let Some(s) = SIZES.get(i)
-        {
-            (f.w, f.h) = (s.1, s.2);
-        }
-        row(ui, "Size", |ui| {
-            f.w = number(ui, f.w, span(16.0, 8192.0), 70.0, "Width").unwrap_or(f.w);
-            ui.label("×");
-            f.h = number(ui, f.h, span(16.0, 8192.0), 70.0, "Height").unwrap_or(f.h);
-        });
-        let mut l: Vec<(Fps, String)> = RATES.iter().map(|r| (Fps { num: r.0, den: r.1 }, format!("{} fps", r.2))).collect();
-        if !l.iter().any(|x| x.0 == f.fps) {
-            l.push((f.fps, format!("{} fps", short_num(f.fps.val()))));
-        }
-        f.fps = row(ui, "Frame rate", |ui| choose(ui, "rate", &f.fps, &l, 180.0)).unwrap_or(f.fps);
-        if old {
-            if let Some(c) = row(ui, "Background", |ui| color(ui, &f.bg)) {
-                f.bg = c;
+    let o = boxed(
+        ctx,
+        if old { "Sequence settings" } else { "New sequence" },
+        440.0,
+        false,
+        foot(if old { "Save" } else { "Create sequence" }),
+        |ui| {
+            row(ui, "Name", |ui| first(field(ui, &mut f.name, "")));
+            let now = SIZES.iter().position(|s| (s.1, s.2) == (f.w, f.h)).unwrap_or(99);
+            let l: Vec<(usize, String)> =
+                [(99, "Custom".to_string())].into_iter().chain(SIZES.iter().enumerate().map(|(i, s)| (i, s.0.to_string()))).collect();
+            if let Some(i) = row(ui, "Preset", |ui| choose(ui, "size", &now, &l, 180.0))
+                && let Some(s) = SIZES.get(i)
+            {
+                (f.w, f.h) = (s.1, s.2);
             }
-            f.hdr = row(ui, "Color", |ui| seg(ui, f.hdr, &[(false, "Standard"), (true, "HDR")])).unwrap_or(f.hdr);
-            if f.hdr {
-                note(ui, "Keeps bright highlights from HDR and log footage for HDR export. The preview shows a standard-range version. Grades and LUTs made for standard color will look different.");
+            row(ui, "Size", |ui| {
+                f.w = number(ui, f.w, span(16.0, 8192.0), 70.0, "Width").unwrap_or(f.w);
+                ui.label("×");
+                f.h = number(ui, f.h, span(16.0, 8192.0), 70.0, "Height").unwrap_or(f.h);
+            });
+            let mut l: Vec<(Fps, String)> = RATES.iter().map(|r| (Fps { num: r.0, den: r.1 }, format!("{} fps", r.2))).collect();
+            if !l.iter().any(|x| x.0 == f.fps) {
+                l.push((f.fps, format!("{} fps", short_num(f.fps.val()))));
             }
-        }
-    });
+            f.fps = row(ui, "Frame rate", |ui| choose(ui, "rate", &f.fps, &l, 180.0)).unwrap_or(f.fps);
+            if old {
+                if let Some(c) = row(ui, "Background", |ui| color(ui, &f.bg)) {
+                    f.bg = c;
+                }
+                f.hdr = row(ui, "Color", |ui| seg(ui, f.hdr, &[(false, "Standard"), (true, "HDR")])).unwrap_or(f.hdr);
+                if f.hdr {
+                    note(
+                        ui,
+                        "Keeps bright highlights from HDR and log footage for HDR export. The preview shows a standard-range version. Grades and LUTs made for standard color will look different.",
+                    );
+                }
+            }
+        },
+    );
     if !o.ok {
         return (!o.close).then_some(Dialog::Sequence(f));
     }
@@ -838,7 +966,12 @@ fn relink(a: &mut App, ctx: &Context, busy: bool) -> Option<Dialog> {
     }
     let mut one = None;
     let title = format!("{} file{} missing", miss.len(), if miss.len() == 1 { " is" } else { "s are" });
-    let f = Foot { ok: Some(if busy { "Searching…" } else { "Search a folder…" }), off: busy, cancel: Some("Continue without them"), ..Default::default() };
+    let f = Foot {
+        ok: Some(if busy { "Searching…" } else { "Search a folder…" }),
+        off: busy,
+        cancel: Some("Continue without them"),
+        ..Default::default()
+    };
     let o = boxed(ctx, &title, 560.0, false, f, |ui| {
         para(ui, "They may have been moved or renamed. Choose a folder and every match in it is relinked.");
         ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -918,7 +1051,14 @@ fn search(dir: &File, l: &[Arc<Media>]) -> Vec<(Id, String)> {
     }
     out
 }
-fn interpret(a: &mut App, ctx: &Context, ids: Vec<Id>, mut transform: InputTransform, mut lut: Option<Id>, mut fps: Option<Fps>) -> Option<Dialog> {
+fn interpret(
+    a: &mut App,
+    ctx: &Context,
+    ids: Vec<Id>,
+    mut transform: InputTransform,
+    mut lut: Option<Id>,
+    mut fps: Option<Fps>,
+) -> Option<Dialog> {
     let m = a.doc.p.media.get(ids.first()?)?.clone();
     let mut load = false;
     let o = boxed(ctx, "Interpret footage", 460.0, false, foot("Apply"), |ui| {
@@ -937,7 +1077,10 @@ fn interpret(a: &mut App, ctx: &Context, ids: Vec<Id>, mut transform: InputTrans
             l.extend(slower.map(|r| (Some(Fps { num: r.0, den: r.1 }), format!("{} fps (slow motion)", r.2))));
             fps = row(ui, "Play back at", |ui| choose(ui, "conform", &fps, &l, 220.0)).unwrap_or(fps);
         }
-        note(ui, "Camera color converts log or HDR footage to a normal picture before your grade. Automatic handles iPhone and other tagged HDR clips.");
+        note(
+            ui,
+            "Camera color converts log or HDR footage to a normal picture before your grade. Automatic handles iPhone and other tagged HDR clips.",
+        );
     });
     if load {
         a.load_lut(|a, id| {
@@ -979,7 +1122,11 @@ fn keys(a: &mut App, ctx: &Context, mut find: String, mut wait: Option<&'static 
             for c in COMMANDS {
                 let old = a.keys_of(c.id);
                 let mut new = old.clone();
-                if c.id == id { new = vec![k.clone()] } else { new.retain(|x| *x != k) }
+                if c.id == id {
+                    new = vec![k.clone()]
+                } else {
+                    new.retain(|x| *x != k)
+                }
                 if new == c.keys {
                     a.prefs.keys.remove(c.id);
                 } else if new != old {
@@ -1010,10 +1157,16 @@ fn keys(a: &mut App, ctx: &Context, mut find: String, mut wait: Option<&'static 
                         ui.add_space(8.0);
                         let on = wait == Some(c.id);
                         let l = a.keys_of(c.id);
-                        let t = if on { "Press keys…".into() } else if l.is_empty() { "None".into() } else { l.join("  or  ") };
+                        let t = if on {
+                            "Press keys…".into()
+                        } else if l.is_empty() {
+                            "None".into()
+                        } else {
+                            l.join("  or  ")
+                        };
                         let b = Button::new(RichText::new(t).color(if on { DARK } else { INK })).fill(if on { MARK } else { RAISE });
                         let r = ui.add(b.min_size(vec2(150.0, 20.0)));
-                        r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{}: {}", c.label, l.join(" or "))));
+                        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{}: {}", c.label, l.join(" or "))));
                         if r.on_hover_text("Click, then press the new keys").clicked() {
                             wait = Some(c.id);
                         }
@@ -1039,7 +1192,9 @@ fn cached(dir: &File) -> Vec<(PathBuf, u64)> {
         n.len() > 32 && n.as_bytes()[..32].iter().all(|b| b.is_ascii_hexdigit()) || n.starts_with("thumb_")
     };
     let l = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    l.filter(|e| own(&e.file_name().to_string_lossy())).filter_map(|e| Some((e.path(), e.metadata().ok().filter(|m| m.is_file())?.len()))).collect()
+    l.filter(|e| own(&e.file_name().to_string_lossy()))
+        .filter_map(|e| Some((e.path(), e.metadata().ok().filter(|m| m.is_file())?.len())))
+        .collect()
 }
 fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog> {
     let count = |a: &App| {
@@ -1060,70 +1215,79 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
     let o = boxed(ctx, "Preferences", 520.0, false, shut(), |ui| {
         let tall = (ctx.content_rect().height() - 170.0).max(200.0);
         ScrollArea::vertical().max_height(tall).show(ui, |ui| {
-        let mut set = |a: &mut App, ui: &mut Ui, l: &str, t: &str, f: fn(&mut crate::prefs::Prefs) -> &mut bool| {
-            let v = *f(&mut a.prefs);
-            if let Some(v) = toggle(ui, v, l) {
-                *f(&mut a.prefs) = v;
-                a.prefs.save();
-                a.update_proxies();
-            }
-            note(ui, t);
-        };
-        ui.label(bold("Playback"));
-        set(a, ui, "Play smooth stand-ins for heavy clips", "Makes a smaller copy of clips that are hard to play. Exports always use the original.", |p| &mut p.use_proxies);
-        set(a, ui, "Decode with the processor only", "Try this if the picture flickers or stays black.", |p| &mut p.no_hw);
-        ui.add_space(6.0);
-        ui.label(bold("Media cache"));
-        let dir = a.prefs.cache();
-        let n = cache.filter(|n| *n != u64::MAX).map_or(String::new(), |n| format!("{} in ", bytes(n as f64)));
-        note(ui, format!("{n}{}", dir.display()));
-        ui.horizontal(|ui| {
-            if ui.button("Move cache…").clicked() {
-                a.work.aside(
-                    || rfd::FileDialog::new().set_title("Choose where to keep cached media").ask_folder(),
-                    move |a, d| {
-                        let Some(d) = d else { return };
-                        a.prefs.cache_dir = Some(d.join("Motion Picture Pro Cache").to_string_lossy().into_owned());
-                        a.prefs.save();
-                        a.load_previews();
-                        if let Some(Dialog::Prefs { cache }) = &mut a.ui.dialog {
-                            *cache = None;
-                        }
-                        a.done("Cache folder changed. Clips are prepared again the next time a project opens.");
-                    },
-                );
-            }
-            if ui.button("Clear cache").clicked() {
-                a.pause();
-                a.work.aside(
-                    move || cached(&dir).iter().for_each(|f| _ = std::fs::remove_file(&f.0)),
-                    move |a, ()| {
-                        a.load_previews();
-                        if let Some(Dialog::Prefs { cache }) = &mut a.ui.dialog {
-                            *cache = None;
-                        }
-                        a.done("Cache cleared. Reopen the project to rebuild sound and proxies.");
-                    },
-                );
-            }
-        });
-        ui.add_space(6.0);
-        ui.label(bold("Fast export"));
-        let id = egui::Id::unique("working encoders");
-        let l = ctx.data(|d| d.get_temp::<Option<Vec<String>>>(id)).unwrap_or_else(|| {
-            ctx.data_mut(|d| d.insert_temp(id, None::<Vec<String>>));
-            let find = || crate::export::working_encoders().iter().map(|e| e.replace('_', " ").to_uppercase()).collect::<Vec<_>>();
-            a.work.aside(find, move |a, l| a.ctx.data_mut(|d| _ = d.insert_temp(id, Some(l))));
-            None
-        });
-        note(ui, match l {
-            None => "Checking the graphics chip…".into(),
-            Some(l) if l.is_empty() => "No hardware encoder found; exports use the processor".into(),
-            Some(l) => l.join(", "),
-        });
-        ui.add_space(6.0);
-        ui.label(bold("Performance"));
-        super::perf::rules(a, ui);
+            let set = |a: &mut App, ui: &mut Ui, l: &str, t: &str, f: fn(&mut crate::prefs::Prefs) -> &mut bool| {
+                let v = *f(&mut a.prefs);
+                if let Some(v) = toggle(ui, v, l) {
+                    *f(&mut a.prefs) = v;
+                    a.prefs.save();
+                    a.update_proxies();
+                }
+                note(ui, t);
+            };
+            ui.label(bold("Playback"));
+            set(
+                a,
+                ui,
+                "Play smooth stand-ins for heavy clips",
+                "Makes a smaller copy of clips that are hard to play. Exports always use the original.",
+                |p| &mut p.use_proxies,
+            );
+            set(a, ui, "Decode with the processor only", "Try this if the picture flickers or stays black.", |p| &mut p.no_hw);
+            ui.add_space(6.0);
+            ui.label(bold("Media cache"));
+            let dir = a.prefs.cache();
+            let n = cache.filter(|n| *n != u64::MAX).map_or(String::new(), |n| format!("{} in ", bytes(n as f64)));
+            note(ui, format!("{n}{}", dir.display()));
+            ui.horizontal(|ui| {
+                if ui.button("Move cache…").clicked() {
+                    a.work.aside(
+                        || rfd::FileDialog::new().set_title("Choose where to keep cached media").ask_folder(),
+                        move |a, d| {
+                            let Some(d) = d else { return };
+                            a.prefs.cache_dir = Some(d.join("Motion Picture Pro Cache").to_string_lossy().into_owned());
+                            a.prefs.save();
+                            a.load_previews();
+                            if let Some(Dialog::Prefs { cache }) = &mut a.ui.dialog {
+                                *cache = None;
+                            }
+                            a.done("Cache folder changed. Clips are prepared again the next time a project opens.");
+                        },
+                    );
+                }
+                if ui.button("Clear cache").clicked() {
+                    a.pause();
+                    a.work.aside(
+                        move || cached(&dir).iter().for_each(|f| _ = std::fs::remove_file(&f.0)),
+                        move |a, ()| {
+                            a.load_previews();
+                            if let Some(Dialog::Prefs { cache }) = &mut a.ui.dialog {
+                                *cache = None;
+                            }
+                            a.done("Cache cleared. Reopen the project to rebuild sound and proxies.");
+                        },
+                    );
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(bold("Fast export"));
+            let id = egui::Id::unique("working encoders");
+            let l = ctx.data(|d| d.get_temp::<Option<Vec<String>>>(id)).unwrap_or_else(|| {
+                ctx.data_mut(|d| d.insert_temp(id, None::<Vec<String>>));
+                let find = || crate::export::working_encoders().iter().map(|e| e.replace('_', " ").to_uppercase()).collect::<Vec<_>>();
+                a.work.aside(find, move |a, l| a.ctx.data_mut(|d| _ = d.insert_temp(id, Some(l))));
+                None
+            });
+            note(
+                ui,
+                match l {
+                    None => "Checking the graphics chip…".into(),
+                    Some(l) if l.is_empty() => "No hardware encoder found; exports use the processor".into(),
+                    Some(l) => l.join(", "),
+                },
+            );
+            ui.add_space(6.0);
+            ui.label(bold("Performance"));
+            super::perf::rules(a, ui);
         });
     });
     (!o.close).then_some(Dialog::Prefs { cache })
@@ -1133,7 +1297,9 @@ impl App {
     pub fn load_lut(&mut self, then: impl FnOnce(&mut App, Id) + Send + 'static) {
         self.work.aside(
             || -> Res<Option<Lut>> {
-                let Some(f) = rfd::FileDialog::new().set_title("Load LUT").add_filter("Color lookup table", &["cube"]).ask_file() else { return Ok(None) };
+                let Some(f) = rfd::FileDialog::new().set_title("Load LUT").add_filter("Color lookup table", &["cube"]).ask_file() else {
+                    return Ok(None);
+                };
                 let t = std::fs::read(&f).map_err(|e| e.to_string())?;
                 let n = f.file_stem().map_or("LUT".into(), |n| n.to_string_lossy().into_owned());
                 Lut::parse(&String::from_utf8_lossy(&t), &n).map(Some)

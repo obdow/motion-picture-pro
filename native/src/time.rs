@@ -18,15 +18,6 @@ impl Fps {
         let v = self.val();
         COMMON_FPS.iter().map(|c| c.1).min_by(|a, b| (a.val() - v).abs().total_cmp(&(b.val() - v).abs())).unwrap()
     }
-    pub fn label(self) -> String {
-        COMMON_FPS.iter().find(|c| c.1 == self).map_or_else(
-            || {
-                let s = format!("{:.3}", self.val());
-                s.trim_end_matches('0').trim_end_matches('.').to_string()
-            },
-            |c| c.0.to_string(),
-        )
-    }
 }
 const fn fps(num: u32, den: u32) -> Fps {
     Fps { num, den }

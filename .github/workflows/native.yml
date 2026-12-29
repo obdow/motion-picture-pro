@@ -1,9 +1,10 @@
-# The new version in Rust (folder native). Builds the Windows program on Linux, which costs half the minutes, and tries it on real Windows.
-# The program is under "Artifacts" at the bottom of the run's page.
-name: Version 2 trial
+# Version 2, in Rust (folder native). Builds the Windows program and its installer on Linux, which costs half the minutes,
+# then installs, tries and uninstalls it on real Windows (tests/native-windows.ps1).
+# The installer is under "Artifacts" at the bottom of the run's page.
+name: Version 2
 on:
-  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml'] }
-  pull_request: { paths: ['native/**', '.github/workflows/native.yml'] }
+  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml', 'tests/native-windows.ps1'] }
+  pull_request: { paths: ['native/**', '.github/workflows/native.yml', 'tests/native-windows.ps1'] }
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,10 +16,13 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64 libclang-dev libasound2-dev
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts # for the guide
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64 libclang-dev libasound2-dev nsis
       - run: cd native && rustup toolchain install # the one in rust-toolchain.toml
       - uses: actions/cache@v4
         with:
@@ -30,29 +34,17 @@ jobs:
       - run: cd native && . ./env.sh linux && cargo test --locked
       - run: bash native/package.sh
       - uses: actions/upload-artifact@v4
-        with: { name: Motion-Picture-Pro-2-trial, path: native/dist, retention-days: 30 }
+        with: { name: Motion-Picture-Pro-2-Setup, path: native/dist/*.exe, retention-days: 14, compression-level: 0 }
   windows:
     name: Try it (Windows)
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 25
-    defaults: { run: { shell: bash } }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: Motion-Picture-Pro-2-trial, path: app }
+        with: { name: Motion-Picture-Pro-2-Setup, path: setup }
       - run: node build/get-assets.mjs media
-      # These machines have no graphics card and no sound device. So this shows that it works, not how fast it is.
-      - name: Edit, export and check every frame
-        run: |
-          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --selftest .test/m/camA.mp4 | tee out.txt
-          grep -q "^ok " out.txt && ! grep -q "^FAIL" out.txt
-      - name: Play in the real window
-        if: always()
-        run: |
-          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --probe probe.txt .test/m/camA.mp4 .test/m/camB.mp4 || true
-          cat probe.txt && grep -q "^OK" probe.txt
-      - name: Measure
-        if: always()
-        run: |
-          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --measure .test/m/camA.mp4 | cat
+        shell: bash
+      - run: tests/native-windows.ps1
+        shell: pwsh

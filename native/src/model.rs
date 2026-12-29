@@ -1195,6 +1195,12 @@ impl Sequence {
     pub fn clip(&self, id: &str) -> Option<&Arc<Clip>> {
         self.find(id).map(|(t, c)| &self.tracks[t].clips[c])
     }
+    /// Changes several clips. Those on locked tracks stay as they are.
+    pub fn each_mut(&mut self, ids: &std::collections::HashSet<Id>, mut f: impl FnMut(&mut Clip)) {
+        for t in self.tracks.iter_mut().filter(|t| !t.locked && t.clips.iter().any(|c| ids.contains(&c.id))) {
+            Arc::make_mut(t).clips.iter_mut().filter(|c| ids.contains(&c.id)).for_each(|c| f(Arc::make_mut(c)));
+        }
+    }
     /// A clip that may be changed. `None` when its track is locked.
     pub fn clip_mut(&mut self, id: &str) -> Option<&mut Clip> {
         let (t, c) = self.find(id)?;

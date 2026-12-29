@@ -3,7 +3,7 @@ use crate::app::App;
 use crate::export::{self, Order};
 use crate::looks;
 use crate::model::*;
-use crate::settings::{Encoder, Effort, Settings};
+use crate::settings::{Effort, Encoder, Settings};
 use crate::work::{CANCELED, Lane, Task};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -95,7 +95,13 @@ fn weight(a: &App, p: &Project, c: &Clip, depth: u32) -> f64 {
             }
         } else if m.kind == MediaKind::Video && !a.proxies.contains_key(&m.id) {
             let raw = ["prores", "dnxhd", "ffv1", "rawvideo", "v210", "mjpeg", "cfhd", "qtrle"].contains(&m.codec.as_str());
-            w += if raw { 3.0 } else if m.width * m.height > 5e6 { 1.5 } else { 0.0 };
+            w += if raw {
+                3.0
+            } else if m.width * m.height > 5e6 {
+                1.5
+            } else {
+                0.0
+            };
             w += if m.fps.val() > 50.0 { 0.5 } else { 0.0 };
         }
     }
@@ -189,7 +195,8 @@ impl App {
     }
     fn list_preview_files(&mut self) {
         let have = |c: &&Chunk| self.previews.have.contains(&c.key);
-        let l = self.previews.list.iter().filter(have).map(|c| (c.a, c.b, self.preview_file(&c.key).to_string_lossy().into_owned())).collect();
+        let l =
+            self.previews.list.iter().filter(have).map(|c| (c.a, c.b, self.preview_file(&c.key).to_string_lossy().into_owned())).collect();
         self.previews.files = Arc::new(l);
     }
     pub fn render_previews(&mut self, what: What) {
@@ -226,7 +233,8 @@ impl App {
         self.previews.busy = true;
         let plural = if l.len() > 1 { "s" } else { "" };
         let t = Task::new("preview", &format!("Rendering previews ({} section{plural})", l.len()), None);
-        let l: Vec<(Chunk, String)> = l.into_iter().map(|c| (c.clone(), self.preview_file(&c.key).to_string_lossy().into_owned())).collect();
+        let l: Vec<(Chunk, String)> =
+            l.into_iter().map(|c| (c.clone(), self.preview_file(&c.key).to_string_lossy().into_owned())).collect();
         let (progs, project, seq, hw) = (self.progs.clone(), self.doc.p.clone(), s.id.clone(), !self.prefs.no_hw);
         let (post, hold) = (self.work.post(), self.hold.clone());
         let set = Settings {

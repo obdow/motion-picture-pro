@@ -198,14 +198,16 @@ impl Player {
         let s = Arc::new(Shared {
             want: Mutex::new(Want { turn: 1, view, frame: 0, rate: 1.0, playing: false, quit: false }),
             wake: Condvar::new(),
-            clock: lead.map(|l| l.s.clock.clone()).unwrap_or_else(|| Arc::new(Clock {
-                from: 0.into(),
-                rate: 1000.into(),
-                zero: 0.into(),
-                limit: 0.into(),
-                running: false.into(),
-                born: Instant::now(),
-            })),
+            clock: lead.map(|l| l.s.clock.clone()).unwrap_or_else(|| {
+                Arc::new(Clock {
+                    from: 0.into(),
+                    rate: 1000.into(),
+                    zero: 0.into(),
+                    limit: 0.into(),
+                    running: false.into(),
+                    born: Instant::now(),
+                })
+            }),
             stats: Default::default(),
             sound: 0.into(),
             volume: 1f32.to_bits().into(),
@@ -334,10 +336,6 @@ impl Player {
         self.s.meters.lock().unwrap().clear();
         self.meter = Meter { lufs: self.meter.lufs, ..Default::default() };
         self.change(true, |w| (w.playing, w.frame) = (false, here));
-    }
-    /// The sound is on its way, and with it the clock.
-    pub fn running(&self) -> bool {
-        self.playing && self.s.clock.running.load(Acquire)
     }
     /// The frame at the playhead.
     pub fn frame(&self) -> i64 {

@@ -4,7 +4,7 @@ use crate::ai::*;
 use crate::compose::{M3, inv3, mul};
 use crate::media::Res;
 use crate::model::Fps;
-use crate::vision::{Raw, plane};
+use crate::vision::plane;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 
@@ -56,12 +56,8 @@ fn half(a: &Level) -> Level {
     Level { w, h, g, v }
 }
 fn blur3(a: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let t: Vec<f32> = (0..w * h)
-        .map(|p| (a[p - (p % w > 0) as usize] + 2.0 * a[p] + a[p + (p % w < w - 1) as usize]) / 4.0)
-        .collect();
-    (0..w * h)
-        .map(|p| (t[if p >= w { p - w } else { p }] + 2.0 * t[p] + t[if p + w < w * h { p + w } else { p }]) / 4.0)
-        .collect()
+    let t: Vec<f32> = (0..w * h).map(|p| (a[p - (p % w > 0) as usize] + 2.0 * a[p] + a[p + (p % w < w - 1) as usize]) / 4.0).collect();
+    (0..w * h).map(|p| (t[if p >= w { p - w } else { p }] + 2.0 * t[p] + t[if p + w < w * h { p + w } else { p }]) / 4.0).collect()
 }
 fn pyramid(g: Vec<f32>, v: Vec<f32>, w: usize, h: usize) -> Vec<Level> {
     let mut l = vec![Level { w, h, g: blur3(&g, w, h), v }];
@@ -532,7 +528,7 @@ pub fn erase(j: &Json) -> Res<Json> {
     // Not more moments than fit into memory.
     let step = (if best { 4 } else { 6 }).max((n * px * 3).div_ceil(1_100_000_000)).max(n.div_ceil(90));
     let mut job = Job { w, h, sw, sh, grow, near: HashMap::new() };
-    let mut masks = || -> Res<Vec<Holes>> {
+    let masks = || -> Res<Vec<Holes>> {
         let l = j["masks"].as_array().ok_or("Choose a mask first")?;
         l.iter()
             .map(|m| {

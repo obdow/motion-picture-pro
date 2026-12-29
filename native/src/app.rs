@@ -418,8 +418,7 @@ impl App {
         }));
     }
     pub fn open_silence(&mut self, id: Id) {
-        self.ui.dialog =
-            Some(Dialog::Silence { id, limit: -40.0, min: 0.5, pad: 0.12, auto: true, found: Ok(vec![]), stale: true });
+        self.ui.dialog = Some(Dialog::Silence { id, limit: -40.0, min: 0.5, pad: 0.12, auto: true, found: Ok(vec![]), stale: true });
     }
     /// The guide is a set of pages next to the app. They open in the browser.
     pub fn open_guide(&mut self, page: &str) {
@@ -466,7 +465,10 @@ impl App {
                 s.media = m.clone();
             }
             // The sound follows the sequence that is open in the project it gets.
-            let same = s.player.project().is_some_and(|q| q.sequences.get(&s.seq.id).is_some_and(|x| Arc::ptr_eq(x, &s.seq)) && q.media == p.media);
+            let same = s
+                .player
+                .project()
+                .is_some_and(|q| q.sequences.get(&s.seq.id).is_some_and(|x| Arc::ptr_eq(x, &s.seq)) && q.media == p.media);
             let project = if same {
                 s.player.project().unwrap()
             } else {
@@ -499,7 +501,11 @@ impl App {
         let rows = n.div_ceil(g);
         let old = self.angles.as_ref().and_then(|a| a.view_seq()).filter(|o| {
             let t = &o.tracks[0].clips[0];
-            o.tracks.len() == n && (t.start, t.dur, t.src_in) == (c.start, c.dur, c.src_in) && t.media_id == c.media_id && t.speed == c.speed && o.fps == s.fps
+            o.tracks.len() == n
+                && (t.start, t.dur, t.src_in) == (c.start, c.dur, c.src_in)
+                && t.media_id == c.media_id
+                && t.speed == c.speed
+                && o.fps == s.fps
         });
         let seq = old.unwrap_or_else(|| {
             let (w, h) = (s.width as f64, s.height as f64);
@@ -649,7 +655,8 @@ impl eframe::App for App {
         for e in [self.program.take_error(), self.source.as_ref().and_then(|s| s.player.take_error())].into_iter().flatten() {
             self.error(e);
         }
-        let wait = [Some(&self.program), self.source.as_ref().map(|s| &s.player)].into_iter().flatten().filter(|p| p.playing).map(|p| p.next_in());
+        let wait =
+            [Some(&self.program), self.source.as_ref().map(|s| &s.player)].into_iter().flatten().filter(|p| p.playing).map(|p| p.next_in());
         if let Some(t) = wait.reduce(f64::min) {
             ctx.request_repaint_after_secs(t as f32);
         } else if self.doc.dirty {
@@ -739,7 +746,10 @@ impl App {
                 let want = (6.0 * self.fps()).min(self.seq().duration() as f64);
                 let late = self.program.shown_frame().map_or(999, |x| (f - x).abs());
                 p.lines.push(format!("Played to frame {f} of about {want:.0}, picture {late} frames behind the sound"));
-                p.lines.push(format!("Pictures shown {}, skipped {}. Decoding {:.1} ms, copying {:.1} ms, drawing {:.1} ms", s.shown, s.skipped, s.decode, s.copy, s.draw));
+                p.lines.push(format!(
+                    "Pictures shown {}, skipped {}. Decoding {:.1} ms, copying {:.1} ms, drawing {:.1} ms",
+                    s.shown, s.skipped, s.decode, s.copy, s.draw
+                ));
                 if (f as f64) < want * 0.75 || s.shown < 5 || late > 15 {
                     p.lines.push("FAILED: playback".into());
                 }
@@ -788,7 +798,10 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
     }));
     setup.device_descriptor = Arc::new(crate::gpu::device_descriptor);
     let p = Prefs::load();
-    let mut v = egui::ViewportBuilder::default().with_title("Motion Picture Pro").with_min_inner_size([980.0, 600.0]).with_inner_size([1440.0, 860.0]);
+    let mut v = egui::ViewportBuilder::default()
+        .with_title("Motion Picture Pro")
+        .with_min_inner_size([980.0, 600.0])
+        .with_inner_size([1440.0, 860.0]);
     if let Some([x, y, w, h]) = p.window.filter(|w| w[2] > 400.0 && w[3] > 300.0 && w[0] > -100.0 && w[1] > -100.0) {
         v = v.with_inner_size([w, h]).with_position([x, y]);
     }
@@ -800,5 +813,6 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         wgpu_options: WgpuConfiguration { wgpu_setup: setup.into(), ..Default::default() },
         ..Default::default()
     };
-    eframe::run_native("Motion Picture Pro 2", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe))))).map_err(|e| e.to_string())
+    eframe::run_native("Motion Picture Pro 2", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
+        .map_err(|e| e.to_string())
 }

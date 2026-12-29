@@ -23,7 +23,9 @@ pub fn draw(a: &mut App, ctx: &Context) -> Option<Dialog> {
         }
         s => {
             let (title, text) = match s {
-                Stage::Count(t) => ("Starting in", format!("{:.0}", (a.prefs.record.count as f32 - t.elapsed().as_secs_f32()).ceil().max(1.0))),
+                Stage::Count(t) => {
+                    ("Starting in", format!("{:.0}", (a.prefs.record.count as f32 - t.elapsed().as_secs_f32()).ceil().max(1.0)))
+                }
                 Stage::Starting => ("Starting", "One moment…".into()),
                 _ => ("Finishing up", "Saving files…".into()),
             };
@@ -141,14 +143,24 @@ fn sources(a: &mut App, ui: &mut Ui) {
                     if let Some(Some(t)) = a.recorder.textures.get(*i) {
                         let size = t.resolution_vec2();
                         let k = (pic.width() / size.x).min(pic.height() / size.y);
-                        ui.painter().image(t.id(), Rect::from_center_size(pic.center(), size * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+                        ui.painter().image(
+                            t.id(),
+                            Rect::from_center_size(pic.center(), size * k),
+                            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
                     }
-                    let g = WidgetText::from(RichText::new(&s.name).size(11.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), w - 10.0, Font::Body);
+                    let g = WidgetText::from(RichText::new(&s.name).size(11.5)).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        w - 10.0,
+                        Font::Body,
+                    );
                     ui.painter().galley(pos2(r.left() + 5.0, r.bottom() - 11.0 - g.size().y / 2.0), g, INK);
                     if on || resp.has_focus() {
                         ui.painter().rect_stroke(r, 4.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
                     }
-                    resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, &s.name));
+                    resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &s.name));
                     if resp.clicked() {
                         a.recorder.picked = Some(s.handle);
                     }

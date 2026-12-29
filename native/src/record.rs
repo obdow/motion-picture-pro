@@ -44,6 +44,7 @@ pub struct Source {
     /// Left, top, width and height on the desktop.
     pub at: [i32; 4],
     /// The number that Desktop Duplication gives a screen.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub index: usize,
     pub picture: Option<egui::ColorImage>,
 }
@@ -100,7 +101,10 @@ fn screen_ways(s: &Source, fps: u32) -> Vec<From> {
     } else {
         let [x, y, w, h] = s.at;
         l.push((vec![], format!("ddagrab=output_idx={}:framerate={fps},{down}", s.index)));
-        l.push((words(&format!("-f gdigrab -framerate {fps} -offset_x {x} -offset_y {y} -video_size {w}x{h} -i desktop")), "[0:v]null".into()));
+        l.push((
+            words(&format!("-f gdigrab -framerate {fps} -offset_x {x} -offset_y {y} -video_size {w}x{h} -i desktop")),
+            "[0:v]null".into(),
+        ));
     }
     l
 }
@@ -108,7 +112,10 @@ fn screen_ways(s: &Source, fps: u32) -> Vec<From> {
 fn screen_ways(s: &Source, fps: u32) -> Vec<From> {
     let [x, y, w, h] = s.at;
     let d = std::env::var("DISPLAY").unwrap_or_default();
-    vec![(vec!["-f".into(), "no such thing".into(), "-i".into(), "x".into()], "[0:v]null".into()), (words(&format!("-f x11grab -framerate {fps} -video_size {w}x{h} -i {d}+{x},{y}")), "[0:v]null".into())]
+    vec![
+        (vec!["-f".into(), "no such thing".into(), "-i".into(), "x".into()], "[0:v]null".into()),
+        (words(&format!("-f x11grab -framerate {fps} -video_size {w}x{h} -i {d}+{x},{y}")), "[0:v]null".into()),
+    ]
 }
 #[cfg(windows)]
 fn cam_ways(id: &str) -> Vec<From> {
@@ -119,7 +126,15 @@ fn cam_ways(id: &str) -> Vec<From> {
         (l, "[0:v]null".to_string())
     };
     // Webcams reach full resolution only with compressed pictures.
-    ["-vcodec mjpeg -video_size 1920x1080 -framerate 30", "-video_size 1920x1080 -framerate 30", "-vcodec mjpeg -video_size 1280x720 -framerate 30", "-video_size 1280x720 -framerate 30", ""].map(of).into()
+    [
+        "-vcodec mjpeg -video_size 1920x1080 -framerate 30",
+        "-video_size 1920x1080 -framerate 30",
+        "-vcodec mjpeg -video_size 1280x720 -framerate 30",
+        "-video_size 1280x720 -framerate 30",
+        "",
+    ]
+    .map(of)
+    .into()
 }
 #[cfg(not(windows))]
 fn cam_ways(_: &str) -> Vec<From> {
@@ -181,7 +196,10 @@ impl Camera {
         let mut p = Command::new(crate::work::ffmpeg());
         p.args(["-hide_banner", "-y", "-v", "error", "-progress", "pipe:1", "-stats_period", "0.1"]).args(input);
         p.args(["-filter_complex", &filter, "-map", "[v]"]).args(coder(c, rate));
-        p.args(words(&format!("-bf 0 -g {} -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -flush_packets 1 -f nut", fps * 2)));
+        p.args(words(&format!(
+            "-bf 0 -g {} -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -flush_packets 1 -f nut",
+            fps * 2
+        )));
         p.arg(&raw).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         no_window(&mut p);
         let mut child = p.spawn().map_err(|e| format!("FFmpeg could not start: {e}"))?;
@@ -388,7 +406,13 @@ impl Mic {
             None if cfg!(windows) => dev.default_output_config(),
             _ => dev.default_input_config(),
         };
-        let bad = |e: String| if name.is_some() { format!("The microphone could not be started. It may be in use by another app. ({e})") } else { format!("The PC sound could not be recorded: {e}") };
+        let bad = |e: String| {
+            if name.is_some() {
+                format!("The microphone could not be started. It may be in use by another app. ({e})")
+            } else {
+                format!("The PC sound could not be recorded: {e}")
+            }
+        };
         let conf = conf.map_err(|e| bad(e.to_string()))?;
         let (ch, rate) = (conf.channels().max(1) as usize, conf.sample_rate());
         let conf = cpal::StreamConfig { channels: ch as _, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
@@ -402,12 +426,17 @@ impl Mic {
             let (tx, rx) = crossbeam_channel::unbounded::<(Option<Instant>, Vec<f32>)>();
             let gone = e2.clone();
             let st = dev
-                .build_input_stream(conf, move |v: &[f32], i: &cpal::InputCallbackInfo| {
-                    // The driver knows best when the first of these samples was recorded.
-                    let (t, len) = (i.timestamp(), Duration::from_secs_f64((v.len() / ch) as f64 / rate as f64));
-                    let ago = t.callback.checked_duration_since(t.capture).filter(|d| *d < Duration::from_secs(3)).unwrap_or(len);
-                    _ = tx.send((Instant::now().checked_sub(ago), v.to_vec()));
-                }, move |_| gone.store(true, Relaxed), None)
+                .build_input_stream(
+                    conf,
+                    move |v: &[f32], i: &cpal::InputCallbackInfo| {
+                        // The driver knows best when the first of these samples was recorded.
+                        let (t, len) = (i.timestamp(), Duration::from_secs_f64((v.len() / ch) as f64 / rate as f64));
+                        let ago = t.callback.checked_duration_since(t.capture).filter(|d| *d < Duration::from_secs(3)).unwrap_or(len);
+                        _ = tx.send((Instant::now().checked_sub(ago), v.to_vec()));
+                    },
+                    move |_| gone.store(true, Relaxed),
+                    None,
+                )
                 .and_then(|s| s.play().map(|_| s));
             let _st = match st {
                 Ok(s) => s,
@@ -493,7 +522,9 @@ impl Rec {
             let mut sounds = vec![];
             if let Some(x) = &screen {
                 let rate = (x.at[2] as f64 * x.at[3] as f64 * c.fps as f64 * 0.11).clamp(6e6, 60e6) as u64;
-                pics.push(s.spawn(move || Camera::start(Kind::Screen, screen_ways(x, c.fps), c.fps, rate, &base(Kind::Screen), zero, quit)));
+                pics.push(
+                    s.spawn(move || Camera::start(Kind::Screen, screen_ways(x, c.fps), c.fps, rate, &base(Kind::Screen), zero, quit)),
+                );
                 if c.sound {
                     let f = with_ending(&base(Kind::Screen), ".recording.wav");
                     sounds.push((true, s.spawn(move || Mic::start(Kind::Screen, None, f, zero))));
@@ -589,6 +620,48 @@ impl Rec {
         out.extend(self.mics.iter().map(|m| Take { kind: m.kind, file: m.out.to_string_lossy().into_owned(), late: m.late, fps: None }));
         (out, bad)
     }
+}
+
+/// Records two seconds of the first screen in every way that Windows offers, and once as the dialog does it.
+pub fn test(dir: &Path) -> Res<()> {
+    let l = system::sources();
+    for s in &l {
+        println!("{} {:?}, thumbnail {}", if s.window { "Window" } else { "Screen" }, s.at, s.picture.is_some());
+    }
+    println!("{} webcams, {} microphones", webcams().len(), microphones().len());
+    let screen = l.iter().find(|s| !s.window).ok_or("FAIL No screen was found")?;
+    let look = |name: &str, r: Res<(Vec<Take>, Vec<String>)>| {
+        let r = r.and_then(|(l, bad)| {
+            let m = crate::media::probe(&l.first().ok_or("Nothing was recorded")?.file)?;
+            l.iter().for_each(|t| _ = std::fs::remove_file(&t.file));
+            let text =
+                format!("{}x{}, {} fps, {:.2} s, late {:.2} s {}", m.width, m.height, m.fps.val(), m.duration, l[0].late, bad.join("; "));
+            if m.duration > 1.0 && bad.is_empty() { Ok(text) } else { Err(text) }
+        });
+        println!("{} {name}: {}", if r.is_ok() { "ok  " } else { "no  " }, r.as_ref().unwrap_or_else(|e| e));
+        r.is_ok()
+    };
+    let quit = AtomicBool::new(false);
+    let run = |c: Camera, zero: Zero| {
+        std::thread::sleep(Duration::from_secs(2));
+        Rec { zero, cams: vec![c], mics: vec![], pc: None, began: Instant::now(), key: None }.finish()
+    };
+    let mut any = false;
+    for (i, w) in screen_ways(screen, 30).into_iter().enumerate() {
+        let name = w.1.split(['=', ',']).next().unwrap_or("").to_string() + w.0.get(1).map_or("", |s| s);
+        let zero = Zero { wall: now_us(), at: Instant::now() };
+        let c = Camera::start(Kind::Screen, vec![w], 30, 8_000_000, &dir.join(format!("way {i}")), zero, &quit);
+        any |= look(&name, c.map(|c| run(c, zero)));
+    }
+    let c = Choice { sound: false, mic: String::new(), ..Default::default() };
+    let r = Rec::start(&c, Some(screen.clone()), dir, &quit).map(|r| {
+        std::thread::sleep(Duration::from_secs(2));
+        r.finish()
+    });
+    if !look("As the app does it", r) || !any {
+        println!("FAIL Recording does not work here");
+    }
+    Ok(())
 }
 
 // ---- in the app -----------------------------------------------------------------------------
@@ -766,7 +839,8 @@ impl App {
             return;
         }
         let empty = self.seq().clips().next().is_none();
-        let (out, at) = self.doc.edit(if voice.is_some() { "Add voice-over" } else { "Add recording" }, false, |p| place(p, &l, voice, empty));
+        let (out, at) =
+            self.doc.edit(if voice.is_some() { "Add voice-over" } else { "Add recording" }, false, |p| place(p, &l, voice, empty));
         self.set_sel(out);
         self.seek(at);
         if empty {
@@ -809,7 +883,8 @@ impl App {
     }
     /// Once per screen refresh.
     pub fn watch_recorder(&mut self) {
-        if self.recorder.preview.is_some() && !(matches!(self.ui.dialog, Some(Dialog::Record)) && matches!(self.recorder.stage, Stage::Set)) {
+        if self.recorder.preview.is_some() && !(matches!(self.ui.dialog, Some(Dialog::Record)) && matches!(self.recorder.stage, Stage::Set))
+        {
             self.recorder.preview = None;
         }
         match &self.recorder.stage {
@@ -925,7 +1000,13 @@ impl Preview {
         let (input, _) = cam_ways(cam).pop()?;
         let mut p = Command::new(crate::work::ffmpeg());
         p.args(["-hide_banner", "-nostdin", "-v", "error"]).args(input);
-        p.args(["-vf", &format!("fps=12,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:-1:-1,format=rgba"), "-f", "rawvideo", "-"]);
+        p.args([
+            "-vf",
+            &format!("fps=12,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:-1:-1,format=rgba"),
+            "-f",
+            "rawvideo",
+            "-",
+        ]);
         p.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         quiet(&mut p);
         let mut child = p.spawn().ok()?;
@@ -1083,7 +1164,14 @@ mod system {
             }
             let r = i.monitorInfo.rcMonitor;
             let main = i.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0;
-            l.push(Source { name: String::new(), window: false, handle: m as isize, at: [r.left, r.top, r.right - r.left, r.bottom - r.top], index: if main { 0 } else { l.len().max(1) }, picture: None });
+            l.push(Source {
+                name: String::new(),
+                window: false,
+                handle: m as isize,
+                at: [r.left, r.top, r.right - r.left, r.bottom - r.top],
+                index: if main { 0 } else { l.len().max(1) },
+                picture: None,
+            });
         }
         1
     }
@@ -1104,7 +1192,14 @@ mod system {
             GetWindowRect(w, &mut r);
             let name = String::from_utf16_lossy(&b[..n.max(0) as usize]);
             if !name.is_empty() && name != "Program Manager" && r.right - r.left > 60 && r.bottom - r.top > 60 {
-                l.push(Source { name, window: true, handle: w as isize, at: [r.left, r.top, r.right - r.left, r.bottom - r.top], index: 0, picture: None });
+                l.push(Source {
+                    name,
+                    window: true,
+                    handle: w as isize,
+                    at: [r.left, r.top, r.right - r.left, r.bottom - r.top],
+                    index: 0,
+                    picture: None,
+                });
             }
         }
         1
@@ -1146,7 +1241,11 @@ mod system {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
     pub fn local_time() -> (u16, u16, u16, u16, u16, u16) {
-        let o = std::process::Command::new("date").arg("+%Y %m %d %H %M %S").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        let o = std::process::Command::new("date")
+            .arg("+%Y %m %d %H %M %S")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
         let v: Vec<u16> = o.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let g = |i: usize| v.get(i).copied().unwrap_or(0);
         (g(0), g(1), g(2), g(3), g(4), g(5))
@@ -1179,7 +1278,10 @@ mod tests {
     #[test]
     fn webcams_from_ffmpeg() {
         let t = "[dshow @ 0001] \"HD \"Pro\" Webcam C920\" (video)\n[dshow @ 0001]   Alternative name \"@device_pnp_\\\\?\\usb#vid_046d#{65e8}\\global\"\n[dshow @ 0001] \"Microphone (HD)\" (audio)\n[dshow @ 0001]   Alternative name \"@device_cm_{33D9}\\wave\"\n[dshow @ 0001] \"OBS Virtual Camera\" (none)\n";
-        assert_eq!(parse_webcams(t), [("@device_pnp_\\\\?\\usb#vid_046d#{65e8}\\global".to_string(), "HD \"Pro\" Webcam C920".to_string())]);
+        assert_eq!(
+            parse_webcams(t),
+            [("@device_pnp_\\\\?\\usb#vid_046d#{65e8}\\global".to_string(), "HD \"Pro\" Webcam C920".to_string())]
+        );
     }
     #[test]
     fn sound_file_can_be_read_at_any_time() {
@@ -1203,7 +1305,15 @@ mod tests {
     #[test]
     fn sources_go_on_their_own_tracks() {
         let mut p = Project::new("T");
-        let m = |id: &str, w: f64, h: f64, k| Arc::new(Media { width: w, height: h, fps: Fps { num: 60, den: 1 }, has_audio: k != MediaKind::Video || id == "s", ..(*crate::ops::tests::media(id, 10.0, k)).clone() });
+        let m = |id: &str, w: f64, h: f64, k| {
+            Arc::new(Media {
+                width: w,
+                height: h,
+                fps: Fps { num: 60, den: 1 },
+                has_audio: k != MediaKind::Video || id == "s",
+                ..(*crate::ops::tests::media(id, 10.0, k)).clone()
+            })
+        };
         for x in [m("s", 1920.0, 1201.0, MediaKind::Video), m("c", 1280.0, 720.0, MediaKind::Video), m("m", 0.0, 0.0, MediaKind::Audio)] {
             p.media.insert(x.id.clone(), x);
         }
@@ -1212,7 +1322,8 @@ mod tests {
         let s = p.seq();
         assert_eq!((ids.len(), at, s.width, s.height, s.fps.num), (4, 0, 1920, 1200, 60));
         assert!(s.clips().all(|c| c.src_in == 2.0 && c.dur == 480 && c.start == 0));
-        let on: Vec<_> = s.tracks.iter().filter(|t| !t.clips.is_empty()).map(|t| (&t.name[..], &**t.clips[0].media_id.as_ref().unwrap())).collect();
+        let on: Vec<_> =
+            s.tracks.iter().filter(|t| !t.clips.is_empty()).map(|t| (&t.name[..], &**t.clips[0].media_id.as_ref().unwrap())).collect();
         assert_eq!(on, [("V1", "s"), ("V2", "c"), ("A1", "s"), ("A2", "m")]);
         let links: std::collections::HashSet<_> = s.clips().map(|c| c.link_id.clone()).collect();
         assert_eq!(links.len(), 1);

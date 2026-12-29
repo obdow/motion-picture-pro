@@ -18,8 +18,21 @@ impl Clip {
     pub fn tf_params(&self) -> [&Param; 15] {
         let t = &self.tf;
         [
-            &t.x, &t.y, &t.scale, &t.scale_x, &t.scale_y, &t.rotation, &t.tilt_x, &t.tilt_y, &t.anchor_x, &t.anchor_y, &t.opacity, &t.crop_l,
-            &t.crop_t, &t.crop_r, &t.crop_b,
+            &t.x,
+            &t.y,
+            &t.scale,
+            &t.scale_x,
+            &t.scale_y,
+            &t.rotation,
+            &t.tilt_x,
+            &t.tilt_y,
+            &t.anchor_x,
+            &t.anchor_y,
+            &t.opacity,
+            &t.crop_l,
+            &t.crop_t,
+            &t.crop_r,
+            &t.crop_b,
         ]
     }
     pub fn params_mut(&mut self) -> Vec<&mut Param> {

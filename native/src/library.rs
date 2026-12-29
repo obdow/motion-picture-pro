@@ -1,9 +1,9 @@
 //! Files in the project: importing, waveforms, proxies and small pictures.
-use crate::work::Ask as _;
 use crate::app::App;
 use crate::media::{self, AudioReader, RATE, RGBA, VideoReader, convert};
 use crate::model::*;
 use crate::prefs::cache_key;
+use crate::work::Ask as _;
 use crate::work::{Lane, Res, Task};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
@@ -63,7 +63,8 @@ fn wants_proxy(m: &Media) -> bool {
 
 impl App {
     pub fn import(&mut self, files: Vec<String>, then: impl FnOnce(&mut App, Vec<Id>) + Send + 'static) {
-        let have: HashMap<String, Id> = self.doc.p.media.values().filter(|m| !m.path.is_empty()).map(|m| (m.path.clone(), m.id.clone())).collect();
+        let have: HashMap<String, Id> =
+            self.doc.p.media.values().filter(|m| !m.path.is_empty()).map(|m| (m.path.clone(), m.id.clone())).collect();
         let bin = self.ui.bin.clone();
         self.busy += 1;
         self.work.aside(
@@ -80,7 +81,9 @@ impl App {
                                 let Some(f) = l.get(i) else { break };
                                 let r = match have.get(f) {
                                     Some(id) => Ok(Err(id.clone())),
-                                    None => media::probe(f).map(|m| Ok(Media { bin: bin.clone(), ..m })).map_err(|e| (short(f).to_string(), e)),
+                                    None => {
+                                        media::probe(f).map(|m| Ok(Media { bin: bin.clone(), ..m })).map_err(|e| (short(f).to_string(), e))
+                                    }
                                 };
                                 out.lock().unwrap().push((i, r));
                             }
@@ -105,7 +108,8 @@ impl App {
                     }
                 }
                 if !added.is_empty() {
-                    let label = if added.len() == 1 { format!("Import {}", added[0].name) } else { format!("Import {} files", added.len()) };
+                    let label =
+                        if added.len() == 1 { format!("Import {}", added[0].name) } else { format!("Import {} files", added.len()) };
                     a.doc.edit(&label, false, |p| added.iter().for_each(|m| _ = p.media.insert(m.id.clone(), m.clone())));
                     a.ui.sel_media = if added.len() == 1 { [added[0].id.clone()].into() } else { HashSet::new() };
                     added.iter().for_each(|m| a.prepare(m));
@@ -147,7 +151,12 @@ impl App {
             let (f, s) = (m.clone(), m.audio_stream as usize);
             let to = self.prefs.cache().join(format!("{}_a{s}.pk2", cache_key(&m.path, "")));
             let id = m.id.clone();
-            self.work.task(t, Lane::Fast, move |t| Peaks::of(&f, s, &to, t), move |a, p| a.status.entry(id).or_default().peaks = Some(Arc::new(p)));
+            self.work.task(
+                t,
+                Lane::Fast,
+                move |t| Peaks::of(&f, s, &to, t),
+                move |a, p| a.status.entry(id).or_default().peaks = Some(Arc::new(p)),
+            );
         }
         if m.kind == MediaKind::Video && wants_proxy(m) && !m.has_alpha && self.prefs.use_proxies && m.duration > 1.0 {
             self.make_proxy(m, true);
@@ -194,7 +203,9 @@ impl App {
         self.work.aside(
             move || {
                 let there = |p: &String| Path::new(p).exists();
-                l.into_iter().map(|m| (there(&m.path), m.mattes.iter().flatten().filter(|x| !there(&x.path)).count(), m)).collect::<Vec<_>>()
+                l.into_iter()
+                    .map(|m| (there(&m.path), m.mattes.iter().flatten().filter(|x| !there(&x.path)).count(), m))
+                    .collect::<Vec<_>>()
             },
             |a, l| {
                 let (mut missing, mut lost) = (false, 0);
@@ -296,7 +307,20 @@ fn proxy(m: &Media, to: &Path, t: &Task) -> Res<()> {
         a.extend(["-i", &m.path, "-map", "0:v:0", "-an", "-vf"]);
         a.push("scale=-2:'min(720,ih)':flags=bilinear:out_color_matrix=bt709:out_range=tv,format=yuv420p");
         a.extend(codec);
-        a.extend(["-g", "12", "-bf", "0", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]);
+        a.extend([
+            "-g",
+            "12",
+            "-bf",
+            "0",
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-color_range",
+            "tv",
+        ]);
         a.extend(["-video_track_timescale", "90000", "-movflags", "+faststart", "-f", "mp4", &part]);
         t.ffmpeg(&a, m.duration, (0.0, 1.0), |_| ())
     };

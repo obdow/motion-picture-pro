@@ -1,10 +1,10 @@
 //! The Deliver workspace: what the file should be, and the list of exports.
-use crate::work::Ask as _;
 use super::dialogs::bytes;
 use super::inspector::{little, tab_bar};
 use super::pre::*;
 use crate::export::{CANCELED, Job, Order, Report, start, working_encoders};
 use crate::settings::*;
+use crate::work::Ask as _;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
@@ -35,7 +35,9 @@ impl Exports {
     }
     /// Frames per second of the export that runs now.
     pub fn speed(&self) -> Option<f64> {
-        self.list.iter().find_map(|x| if let Now::Running(j, t) = &x.now { Some(j.done.load(Relaxed) as f64 / t.elapsed().as_secs_f64().max(0.1)) } else { None })
+        self.list.iter().find_map(|x| {
+            if let Now::Running(j, t) = &x.now { Some(j.done.load(Relaxed) as f64 / t.elapsed().as_secs_f64().max(0.1)) } else { None }
+        })
     }
     pub fn stop(&mut self) {
         for x in &mut self.list {
@@ -77,7 +79,11 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
     let q = a.seq().clone();
     let list = presets();
     if a.exports.s.is_none() {
-        let last = a.prefs.export.clone().and_then(|v| Some((v["preset"].as_str()?.to_string(), serde_json::from_value(v["settings"].clone()).ok()?)));
+        let last = a
+            .prefs
+            .export
+            .clone()
+            .and_then(|v| Some((v["preset"].as_str()?.to_string(), serde_json::from_value(v["settings"].clone()).ok()?)));
         let (p, s) = last.unwrap_or_else(|| ("master".into(), list[0].s.clone()));
         (a.exports.preset, a.exports.s) = (Some(p), Some(s));
     }
@@ -93,11 +99,17 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
                 let on = a.exports.preset.as_deref() == Some(p.id);
                 let (r, e) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
                 let edge = if on { MARK } else { Color32::TRANSPARENT };
-                ui.painter().rect(r, 3.0, if e.hovered() || e.has_focus() { RAISE2 } else { RAISE }, Stroke::new(1.0, edge), StrokeKind::Inside);
+                ui.painter().rect(
+                    r,
+                    3.0,
+                    if e.hovered() || e.has_focus() { RAISE2 } else { RAISE },
+                    Stroke::new(1.0, edge),
+                    StrokeKind::Inside,
+                );
                 let t = ui.painter().with_clip_rect(r);
                 t.text(r.min + vec2(9.0, 4.0), Align2::LEFT_TOP, p.name, FontId::proportional(13.0), Color32::WHITE);
                 t.text(r.min + vec2(9.0, 21.0), Align2::LEFT_TOP, p.note, FontId::proportional(11.0), DIM);
-                e.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, on, format!("{}, {}", p.name, p.note)));
+                e.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, format!("{}, {}", p.name, p.note)));
                 if e.clicked() {
                     s = Settings { range: s.range, ..p.s.clone() };
                     a.exports.preset = Some(p.id.into());
@@ -111,22 +123,28 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
             if s.ac != Ac::None {
                 section(a, ui, "Sound", |_, _| (), |_, ui| sound(ui, &mut s));
             }
-            section(a, ui, "Options", |_, _| (), |a, ui| {
-                let mut on = |ui: &mut Ui, l: &str, v: &mut bool, t: &str| {
-                    if let Some(x) = row(ui, l, |ui| toggle(ui, *v, t)) {
-                        *v = x;
+            section(
+                a,
+                ui,
+                "Options",
+                |_, _| (),
+                |a, ui| {
+                    let on = |ui: &mut Ui, l: &str, v: &mut bool, t: &str| {
+                        if let Some(x) = row(ui, l, |ui| toggle(ui, *v, t)) {
+                            *v = x;
+                        }
+                    };
+                    on(ui, "Range", &mut s.range, "Only between in and out");
+                    if s.vc != Vc::None {
+                        on(ui, "Captions", &mut s.captions, "Draw into the picture");
+                        on(ui, "", &mut s.srt, "Also save an SRT file");
                     }
-                };
-                on(ui, "Range", &mut s.range, "Only between in and out");
-                if s.vc != Vc::None {
-                    on(ui, "Captions", &mut s.captions, "Draw into the picture");
-                    on(ui, "", &mut s.srt, "Also save an SRT file");
-                }
-                if !q.markers.is_empty() && ui.button("Copy YouTube chapters from markers").clicked() {
-                    ui.ctx().copy_text(chapters(&q));
-                    a.done("Chapter list copied, ready to paste into a YouTube description");
-                }
-            });
+                    if !q.markers.is_empty() && ui.button("Copy YouTube chapters from markers").clicked() {
+                        ui.ctx().copy_text(chapters(&q));
+                        a.done("Chapter list copied, ready to paste into a YouTube description");
+                    }
+                },
+            );
         });
     });
     hr(ui);
@@ -163,7 +181,8 @@ fn span_of(q: &Sequence, range: bool) -> (i64, i64) {
 }
 fn chapters(q: &Sequence) -> String {
     let f = q.fps.val();
-    let mut l: Vec<String> = q.markers.iter().map(|m| format!("{} {}", length(m.t as f64 / f), if m.name.is_empty() { "Chapter" } else { &m.name })).collect();
+    let mut l: Vec<String> =
+        q.markers.iter().map(|m| format!("{} {}", length(m.t as f64 / f), if m.name.is_empty() { "Chapter" } else { &m.name })).collect();
     if q.markers[0].t as f64 > f {
         l.insert(0, "0:00 Intro".into());
     }
@@ -191,8 +210,11 @@ fn picture(ui: &mut Ui, q: &Sequence, s: &mut Settings, enc: &[String]) {
     if !s.compresses() {
         return;
     }
-    let l: &[(Vc, &str)] =
-        if s.ext == "webm" { &[(Vc::Vp9, "VP9"), (Vc::Av1, "AV1")] } else { &[(Vc::H264, "H.264"), (Vc::Hevc, "H.265 (HEVC)"), (Vc::Av1, "AV1")] };
+    let l: &[(Vc, &str)] = if s.ext == "webm" {
+        &[(Vc::Vp9, "VP9"), (Vc::Av1, "AV1")]
+    } else {
+        &[(Vc::H264, "H.264"), (Vc::Hevc, "H.265 (HEVC)"), (Vc::Av1, "AV1")]
+    };
     pick!("Format", vc, options(l));
     if q.hdr && matches!(s.vc, Vc::Hevc | Vc::Av1) {
         let l = [(None, "Standard (converted)"), (Some(Hdr::Hlg), "HDR, HLG"), (Some(Hdr::Pq), "HDR10, PQ")];
@@ -437,7 +459,9 @@ pub fn queue(a: &mut App, ui: &mut Ui) {
                                         }
                                     }
                                 }
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| line(ui, bold(&x.name)).on_hover_text(&x.order.out));
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    line(ui, bold(&x.name)).on_hover_text(&x.order.out)
+                                });
                             });
                         });
                         match &x.now {

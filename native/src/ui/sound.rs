@@ -10,54 +10,71 @@ type SetFx<'a> = &'a dyn Fn(&mut App, &str, bool, &dyn Fn(&mut Vec<AudioFx>));
 
 pub fn clip(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let fps = a.fps();
-    section(a, ui, "Level", |_, _| (), |a, ui| {
-        prow(a, ui, c, "Volume", &c.audio.gain, span(-60.0, 12.0).step(0.1).def(0.0).unit("dB"), path(|c| Some(&mut c.audio.gain)));
-        prow(a, ui, c, "Pan", &c.audio.pan, span(-100.0, 100.0).def(0.0), path(|c| Some(&mut c.audio.pan)));
-        let s = span(0.0, (c.dur as f64 / fps).min(10.0)).step(0.05).def(0.0).unit("s");
-        if let Some(v) = sld(ui, "Fade in", c.audio.fade_in / fps, s) {
-            a.tune_kind("Fade in", TrackKind::Audio, |q| q.audio.fade_in = (v * fps).round().clamp(0.0, q.dur as f64));
-        }
-        if let Some(v) = sld(ui, "Fade out", c.audio.fade_out / fps, s) {
-            a.tune_kind("Fade out", TrackKind::Audio, |q| q.audio.fade_out = (v * fps).round().clamp(0.0, q.dur as f64));
-        }
-        let l = options(&[(Channel::Stereo, "Stereo"), (Channel::Mono, "Mix to mono"), (Channel::Left, "Left only"), (Channel::Right, "Right only")]);
-        if let Some(v) = row(ui, "Channels", |ui| choose(ui, "channels", &c.audio.channel, &l, 0.0)) {
-            a.tune_kind("Channels", TrackKind::Audio, |q| q.audio.channel = v);
-        }
-    });
+    section(
+        a,
+        ui,
+        "Level",
+        |_, _| (),
+        |a, ui| {
+            prow(a, ui, c, "Volume", &c.audio.gain, span(-60.0, 12.0).step(0.1).def(0.0).unit("dB"), path(|c| Some(&mut c.audio.gain)));
+            prow(a, ui, c, "Pan", &c.audio.pan, span(-100.0, 100.0).def(0.0), path(|c| Some(&mut c.audio.pan)));
+            let s = span(0.0, (c.dur as f64 / fps).min(10.0)).step(0.05).def(0.0).unit("s");
+            if let Some(v) = sld(ui, "Fade in", c.audio.fade_in / fps, s) {
+                a.tune_kind("Fade in", TrackKind::Audio, |q| q.audio.fade_in = (v * fps).round().clamp(0.0, q.dur as f64));
+            }
+            if let Some(v) = sld(ui, "Fade out", c.audio.fade_out / fps, s) {
+                a.tune_kind("Fade out", TrackKind::Audio, |q| q.audio.fade_out = (v * fps).round().clamp(0.0, q.dur as f64));
+            }
+            let l = options(&[
+                (Channel::Stereo, "Stereo"),
+                (Channel::Mono, "Mix to mono"),
+                (Channel::Left, "Left only"),
+                (Channel::Right, "Right only"),
+            ]);
+            if let Some(v) = row(ui, "Channels", |ui| choose(ui, "channels", &c.audio.channel, &l, 0.0)) {
+                a.tune_kind("Channels", TrackKind::Audio, |q| q.audio.channel = v);
+            }
+        },
+    );
     voice(a, ui, c);
     let id = c.id.clone();
     chain(a, ui, &c.audio.fx, &|a, n, merge, f| a.patch(n, &[id.clone()], merge, |c| f(&mut c.audio.fx)));
 }
 fn voice(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let Some(m) = c.media_id.clone() else { return };
-    section(a, ui, "Voice", |_, _| (), |a, ui| {
-        buttons(ui, |ui| {
-            for v in &LOOKS.voices {
-                if little(ui, &v.name) {
-                    let ids = a.sel_of(TrackKind::Audio);
-                    a.patch(&v.name, &ids, false, |q| q.audio.fx = v.chain());
+    section(
+        a,
+        ui,
+        "Voice",
+        |_, _| (),
+        |a, ui| {
+            buttons(ui, |ui| {
+                for v in &LOOKS.voices {
+                    if little(ui, &v.name) {
+                        let ids = a.sel_of(TrackKind::Audio);
+                        a.patch(&v.name, &ids, false, |q| q.audio.fx = v.chain());
+                    }
+                }
+            });
+            let job = a.work.list.iter().find(|t| t.kind == "clean" && t.media.as_ref() == Some(&m)).map(|t| t.progress());
+            let there = a.status.get(&m).is_some_and(|s| s.clean.is_some());
+            let label = match job {
+                Some(p) => format!("Working, {:.0}%", p * 100.0),
+                None if c.audio.use_clean && there => "On".into(),
+                None => "Keep speech only".into(),
+            };
+            if let Some(v) = row(ui, "Voice isolation", |ui| toggle(ui, c.audio.use_clean, &label)) {
+                let ids = a.sel_of(TrackKind::Audio);
+                a.patch("Voice isolation", &ids, false, |q| q.audio.use_clean = v);
+                if v {
+                    a.isolate_voice(m.clone());
                 }
             }
-        });
-        let job = a.work.list.iter().find(|t| t.kind == "clean" && t.media.as_ref() == Some(&m)).map(|t| t.progress());
-        let there = a.status.get(&m).is_some_and(|s| s.clean.is_some());
-        let label = match job {
-            Some(p) => format!("Working, {:.0}%", p * 100.0),
-            None if c.audio.use_clean && there => "On".into(),
-            None => "Keep speech only".into(),
-        };
-        if let Some(v) = row(ui, "Voice isolation", |ui| toggle(ui, c.audio.use_clean, &label)) {
-            let ids = a.sel_of(TrackKind::Audio);
-            a.patch("Voice isolation", &ids, false, |q| q.audio.use_clean = v);
-            if v {
-                a.isolate_voice(m.clone());
+            if ui.button("Remove silence…").clicked() {
+                a.open_silence(c.id.clone());
             }
-        }
-        if ui.button("Remove silence…").clicked() {
-            a.open_silence(c.id.clone());
-        }
-    });
+        },
+    );
 }
 fn eq_graph(ui: &mut Ui, f: &AudioFx) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.0), Sense::hover());
@@ -84,7 +101,9 @@ fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], set: SetFx) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.menu_button(RichText::new("Add effect").size(12.0), |ui| {
                 for d in &LOOKS.audio_fx {
-                    if plain(ui, &d.name, true) {
+                    let r = ui.scope(|ui| plain(ui, &d.name, true));
+                    r.response.on_hover_text(&d.hint);
+                    if r.inner {
                         set(a, &format!("Add {}", d.name), false, &|l| l.push(looks::new_audio_fx(&d.kind)));
                     }
                 }
@@ -93,7 +112,9 @@ fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], set: SetFx) {
     });
     for (i, f) in fx.iter().enumerate() {
         let Some(d) = looks::audio_fx(&f.kind) else { continue };
-        let up = |a: &mut App, n: &str, merge: bool, g: &dyn Fn(&mut AudioFx)| set(a, n, merge, &|l| l.iter_mut().filter(|x| x.id == f.id).for_each(g));
+        let up = |a: &mut App, n: &str, merge: bool, g: &dyn Fn(&mut AudioFx)| {
+            set(a, n, merge, &|l| l.iter_mut().filter(|x| x.id == f.id).for_each(g))
+        };
         let right = |a: &mut App, ui: &mut Ui| {
             if ib_small(ui, "trash", "Remove") {
                 set(a, &format!("Remove {}", d.name), false, &|l| l.retain(|x| x.id != f.id));
@@ -168,7 +189,9 @@ pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
             s.peak[i] = (s.peak[i] - 0.6 * dt).max(0.0);
         }
         let x = r.left() + i as f32 * 7.0;
-        for (lo, hi, c) in [(0.0, level(0.25), GREEN), (level(0.25), level(1.0), Color32::from_rgb(0xd9, 0xb4, 0x3a)), (level(1.0), 1.0, RED)] {
+        for (lo, hi, c) in
+            [(0.0, level(0.25), GREEN), (level(0.25), level(1.0), Color32::from_rgb(0xd9, 0xb4, 0x3a)), (level(1.0), 1.0, RED)]
+        {
             if s.v[i] > lo {
                 p.rect_filled(Rect::from_min_max(pos2(x, y(s.v[i].min(hi))), pos2(x + 6.0, y(lo))), 0.0, c);
             }
@@ -185,7 +208,15 @@ pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
     resp.on_hover_text("Output level");
 }
 fn fader(ui: &mut Ui, v: f64, h: f32, label: &str) -> Option<f64> {
-    let to = |d: f64| if d <= -60.0 { 0.0 } else if d < 0.0 { 0.75 * (1.0 + d / 60.0).powf(1.6) } else { 0.75 + d / 12.0 * 0.25 };
+    let to = |d: f64| {
+        if d <= -60.0 {
+            0.0
+        } else if d < 0.0 {
+            0.75 * (1.0 + d / 60.0).powf(1.6)
+        } else {
+            0.75 + d / 12.0 * 0.25
+        }
+    };
     let from = |u: f64| match u {
         u if u <= 0.002 => -96.0,
         u if u < 0.75 => 60.0 * ((u / 0.75).powf(1.0 / 1.6) - 1.0),
@@ -244,12 +275,18 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         let ink = if on { DARK } else { INK };
         let b = Button::new(RichText::new(t).size(11.5).color(ink)).fill(if on { c } else { RAISE2 }).min_size(vec2(24.0, 18.0));
         let r = ui.add(b);
-        r.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, hint));
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, hint));
         r.on_hover_text(hint).clicked()
     };
     let strip = |a: &mut App, ui: &mut Ui, r: Rect, id: &Id, f: &mut dyn FnMut(&mut App, &mut Ui)| {
         let on = open.as_ref() == Some(id);
-        let fill = if on { Color32::from_rgb(0x2f, 0x2d, 0x25) } else if *id == master { Color32::from_rgb(0x2b, 0x2b, 0x2b) } else { PANEL };
+        let fill = if on {
+            Color32::from_rgb(0x2f, 0x2d, 0x25)
+        } else if *id == master {
+            Color32::from_rgb(0x2b, 0x2b, 0x2b)
+        } else {
+            PANEL
+        };
         ui.painter().rect_filled(r, 0.0, fill);
         ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
         let b = UiBuilder::new().max_rect(r.shrink2(vec2(6.0, 5.0))).id_salt(id).layout(Layout::top_down(Align::Center));
@@ -330,39 +367,47 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
                 if o == master {
-                    return chain(a, ui, &s.master_fx, &|a, n, merge, f| if merge { a.tune_seq(n, |s| f(&mut s.master_fx)) } else { a.edit_seq(n, |s| f(&mut s.master_fx)) });
+                    return chain(a, ui, &s.master_fx, &|a, n, merge, f| {
+                        if merge { a.tune_seq(n, |s| f(&mut s.master_fx)) } else { a.edit_seq(n, |s| f(&mut s.master_fx)) }
+                    });
                 }
                 let Some(t) = tracks.iter().find(|t| t.id == o) else { return };
-                section(a, ui, "Ducking", |_, _| (), |a, ui| {
-                    if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When another track is speaking")) {
-                        let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
-                        up(a, &t.id, "Ducking", &|t| {
-                            t.duck.on = v;
-                            if v && t.duck.source.is_empty() {
-                                t.duck.source = other.clone().unwrap_or_else(|| "".into());
-                            }
-                        });
-                    }
-                    if !t.duck.on {
-                        return;
-                    }
-                    let l: Vec<(Id, String)> = tracks.iter().filter(|x| x.id != t.id).map(|x| (x.id.clone(), x.name.clone())).collect();
-                    if let Some(v) = row(ui, "Listen to", |ui| choose(ui, "duck", &t.duck.source, &l, 0.0)) {
-                        up(a, &t.id, "Ducking source", &|t| t.duck.source = v.clone());
-                    }
-                    if let Some(v) = sld(ui, "Lower by", t.duck.amount, span(0.0, 40.0).def(12.0).unit("dB")) {
-                        up(a, &t.id, "Lower by", &|t| t.duck.amount = v);
-                    }
-                    if let Some(v) = sld(ui, "Trigger level", t.duck.threshold, span(-60.0, 0.0).def(-36.0).unit("dB")) {
-                        up(a, &t.id, "Trigger level", &|t| t.duck.threshold = v);
-                    }
-                    if let Some(v) = sld(ui, "Fade down", t.duck.attack, span(5.0, 1000.0).def(80.0).unit("ms")) {
-                        up(a, &t.id, "Fade down", &|t| t.duck.attack = v);
-                    }
-                    if let Some(v) = sld(ui, "Fade up", t.duck.release, span(50.0, 4000.0).def(500.0).unit("ms")) {
-                        up(a, &t.id, "Fade up", &|t| t.duck.release = v);
-                    }
-                });
+                section(
+                    a,
+                    ui,
+                    "Ducking",
+                    |_, _| (),
+                    |a, ui| {
+                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When another track is speaking")) {
+                            let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
+                            up(a, &t.id, "Ducking", &|t| {
+                                t.duck.on = v;
+                                if v && t.duck.source.is_empty() {
+                                    t.duck.source = other.clone().unwrap_or_else(|| "".into());
+                                }
+                            });
+                        }
+                        if !t.duck.on {
+                            return;
+                        }
+                        let l: Vec<(Id, String)> = tracks.iter().filter(|x| x.id != t.id).map(|x| (x.id.clone(), x.name.clone())).collect();
+                        if let Some(v) = row(ui, "Listen to", |ui| choose(ui, "duck", &t.duck.source, &l, 0.0)) {
+                            up(a, &t.id, "Ducking source", &|t| t.duck.source = v.clone());
+                        }
+                        if let Some(v) = sld(ui, "Lower by", t.duck.amount, span(0.0, 40.0).def(12.0).unit("dB")) {
+                            up(a, &t.id, "Lower by", &|t| t.duck.amount = v);
+                        }
+                        if let Some(v) = sld(ui, "Trigger level", t.duck.threshold, span(-60.0, 0.0).def(-36.0).unit("dB")) {
+                            up(a, &t.id, "Trigger level", &|t| t.duck.threshold = v);
+                        }
+                        if let Some(v) = sld(ui, "Fade down", t.duck.attack, span(5.0, 1000.0).def(80.0).unit("ms")) {
+                            up(a, &t.id, "Fade down", &|t| t.duck.attack = v);
+                        }
+                        if let Some(v) = sld(ui, "Fade up", t.duck.release, span(50.0, 4000.0).def(500.0).unit("ms")) {
+                            up(a, &t.id, "Fade up", &|t| t.duck.release = v);
+                        }
+                    },
+                );
                 chain(a, ui, &t.fx, &|a, n, _, f| up(a, &t.id, n, &|t| f(&mut t.fx)));
             })
         });

@@ -181,7 +181,9 @@ fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
             a.grade("LUT", false, |g| g.lut = v.clone());
         }
     }
-    if g.lut.is_some() && let Some(v) = sld(ui, "LUT strength", g.lut_mix, span(0.0, 100.0).def(100.0).unit("%")) {
+    if g.lut.is_some()
+        && let Some(v) = sld(ui, "LUT strength", g.lut_mix, span(0.0, 100.0).def(100.0).unit("%"))
+    {
         a.grade("LUT strength", true, |g| g.lut_mix = v);
     }
 }
@@ -223,7 +225,7 @@ fn wheel_ui(a: &mut App, ui: &mut Ui, name: &str, of: fn(&mut Primary) -> &mut W
     p.hline(c.x - R + 13.0..=c.x + R - 13.0, c.y, thin);
     let dot = c + vec2(w.x as f32, w.y as f32) * (R - 10.0);
     p.circle(dot, 5.0, Color32::from_black_alpha(100), Stroke::new(2.0, Color32::WHITE));
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Canvas, true, format!("Color wheel, {name}")));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Color wheel, {name}")));
     // Moves relative to where it was, slowly, because small changes matter most.
     let id = resp.id.with("from");
     if resp.double_clicked() {
@@ -308,14 +310,15 @@ fn curves(a: &mut App, ui: &mut Ui, g: &Arc<Grade>) {
     for q in &pts {
         p.circle_filled(at(q.0, q.1), 4.5, MARK);
     }
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Canvas, true, format!("Curve: {}", CURVES[k].0)));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Curve: {}", CURVES[k].0)));
     let hold = id.with("hold");
     let held: Option<(usize, CurvePts)> = ui.data(|d| d.get_temp(hold));
     let Some(q) = ui.input(|i| i.pointer.latest_pos()) else { return };
     let (x, y) = (((q.x - r.left()) / r.width()).clamp(0.0, 1.0) as f64, ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0) as f64);
     let near = pts.iter().position(|p| (at(p.0, p.1) - q).length() < 10.0);
     let set = |a: &mut App, l: CurvePts| a.grade("Curve", true, |g| *CURVES[k].1(&mut g.curves) = l.clone());
-    let (down, pressed, right, alt) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.modifiers.alt));
+    let (down, pressed, right, alt) =
+        ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.modifiers.alt));
     if let Some((i, base)) = held {
         if !down {
             ui.data_mut(|d| d.remove::<(usize, CurvePts)>(hold));
@@ -375,7 +378,9 @@ fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
             }
         }
     });
-    let up = |a: &mut App, n: &str, f: &dyn Fn(&mut Secondary)| a.grade(n, true, |g| g.secondaries.iter_mut().filter(|x| x.id == s.id).for_each(f));
+    let up = |a: &mut App, n: &str, f: &dyn Fn(&mut Secondary)| {
+        a.grade(n, true, |g| g.secondaries.iter_mut().filter(|x| x.id == s.id).for_each(f))
+    };
     ScrollArea::vertical().id_salt("selection").auto_shrink([false, false]).show(ui, |ui| {
         buttons(ui, |ui| {
             if little(ui, "Pick from picture") {
@@ -395,7 +400,8 @@ fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
                 a.say("Click a color in the picture");
             }
             let on = g.show_mask.as_ref() == Some(&s.id);
-            let b = Button::new(RichText::new("Show selection").size(12.0)).fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 });
+            let b =
+                Button::new(RichText::new("Show selection").size(12.0)).fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 });
             if ui.add(b).clicked() {
                 a.grade("Show selection", true, |g| g.show_mask = if on { None } else { Some(s.id.clone()) });
             }
@@ -471,7 +477,13 @@ fn swatch(p: &Painter, r: Rect, g: &Grade) {
     let warm = q.temp.at(0.0) / 100.0;
     let one = |w: &Wheel, l: f32| {
         let m = w.x.hypot(w.y);
-        let h = if m > 0.03 { w.y.atan2(w.x).to_degrees() } else if warm > 0.0 { 34.0 } else { 215.0 };
+        let h = if m > 0.03 {
+            w.y.atan2(w.x).to_degrees()
+        } else if warm > 0.0 {
+            34.0
+        } else {
+            215.0
+        };
         hue_color(h, (((m * 180.0 + warm.abs() * 90.0) * q.saturation.at(0.0) / 100.0).min(70.0) / 100.0) as f32, l)
     };
     strip(p, r, &[one(&q.lift, 0.16), one(&q.gamma, 0.45), one(&q.gain, 0.78)]);
@@ -490,14 +502,18 @@ pub fn looks(a: &mut App, ui: &mut Ui) {
             };
             let card = |ui: &mut Ui, n: &str, g: &Grade| {
                 let w = ((ui.available_width().min(ui.max_rect().width()) - 6.0) / 2.0).floor();
-                let w = if ui.max_rect().width() > 420.0 { ((ui.max_rect().width() - 12.0) / 3.0).floor() } else { w.max(((ui.max_rect().width() - 6.0) / 2.0).floor()) };
+                let w = if ui.max_rect().width() > 420.0 {
+                    ((ui.max_rect().width() - 12.0) / 3.0).floor()
+                } else {
+                    w.max(((ui.max_rect().width() - 6.0) / 2.0).floor())
+                };
                 let (r, resp) = ui.allocate_exact_size(vec2(w, 62.0), Sense::click());
                 let hot = resp.hovered() || resp.has_focus();
                 ui.painter().rect(r, 3.0, RAISE, Stroke::new(1.0, if hot { MARK } else { Color32::TRANSPARENT }), StrokeKind::Inside);
                 swatch(ui.painter(), r.shrink(1.0).with_max_y(r.bottom() - 21.0), g);
                 let t = ui.painter().layout_no_wrap(n.into(), FontId::proportional(12.0), INK);
                 ui.painter().with_clip_rect(r).galley(pos2(r.left() + 7.0, r.bottom() - 18.0), t, INK);
-                resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Look: {n}")));
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Look: {n}")));
                 resp
             };
             ui.label(dim("Included"));
@@ -602,7 +618,14 @@ fn scope(ui: &mut Ui, i: usize, kind: u8, s: Option<&Sample>) {
         p.vline(c.x, c.y - q..=c.y + q, l);
         // Skin of every color lies near this line.
         p.line_segment([c, c + vec2(-0.55, -0.78) * q], l);
-        for (n, rgb) in [("R", [1.0, 0.0, 0.0]), ("Y", [1.0, 1.0, 0.0]), ("G", [0.0, 1.0, 0.0]), ("C", [0.0, 1.0, 1.0]), ("B", [0.0, 0.0, 1.0]), ("M", [1.0, 0.0, 1.0f32])] {
+        for (n, rgb) in [
+            ("R", [1.0, 0.0, 0.0]),
+            ("Y", [1.0, 1.0, 0.0]),
+            ("G", [0.0, 1.0, 0.0]),
+            ("C", [0.0, 1.0, 1.0]),
+            ("B", [0.0, 0.0, 1.0]),
+            ("M", [1.0, 0.0, 1.0f32]),
+        ] {
             let (u, v) = uv(rgb);
             let at = c + vec2(u, -v) * 0.75 * 2.0 * q;
             p.rect_stroke(Rect::from_center_size(at, Vec2::splat(8.0)), 0.0, l, StrokeKind::Middle);

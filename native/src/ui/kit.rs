@@ -2,7 +2,7 @@
 use super::icons::ICONS;
 use crate::app::App;
 use crate::model::*;
-use eframe::egui::{Align, Id, Key, Shape, Stroke, TextStyle, *};
+use eframe::egui::{Align, Id, Key, Stroke, TextStyle, *};
 use std::sync::Arc;
 
 pub const BG: Color32 = Color32::from_rgb(0x1b, 0x1b, 0x1b);
@@ -77,7 +77,11 @@ pub fn style(ctx: &Context) {
 /// Fonts for other scripts are big, so they are only read when a name needs one.
 pub fn fonts_for(ctx: &Context, text: &str) {
     const SETS: [(&str, fn(u32) -> bool, &[&str]); 5] = [
-        ("cjk", |c| matches!(c, 0x3000..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef), &["msyh.ttc", "YuGothM.ttc", "meiryo.ttc", "simsun.ttc"]),
+        (
+            "cjk",
+            |c| matches!(c, 0x3000..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef),
+            &["msyh.ttc", "YuGothM.ttc", "meiryo.ttc", "simsun.ttc"],
+        ),
         ("korean", |c| matches!(c, 0x1100..=0x11ff | 0xac00..=0xd7af), &["malgun.ttf"]),
         ("indic", |c| matches!(c, 0x0900..=0x0dff), &["Nirmala.ttc", "Nirmala.ttf"]),
         ("thai", |c| matches!(c, 0x0e00..=0x0eff), &["LeelawUI.ttf", "tahoma.ttf"]),
@@ -170,7 +174,7 @@ pub fn icon_button(ui: &mut Ui, b: Ib) -> Response {
         _ => Color32::from_gray(0xbd),
     };
     paint_icon(ui, b.icon, r.center(), b.size, c);
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, b.enabled, b.on, &b.hint));
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, b.enabled, b.on, &b.hint));
     resp.on_hover_text(b.hint)
 }
 
@@ -215,7 +219,7 @@ pub fn toggle(ui: &mut Ui, on: bool, label: &str) -> Option<bool> {
         ui.painter().rect_stroke(b, 7.0, Stroke::new(1.5, MARK), StrokeKind::Outside);
     }
     ui.painter().galley(pos2(b.right() + 7.0, r.center().y - g.size().y / 2.0), g, INK);
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::CheckBox, true, on, label));
+    resp.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, label));
     resp.clicked().then_some(!on)
 }
 /// One of several, side by side.
@@ -236,7 +240,13 @@ pub fn seg<T: PartialEq + Copy>(ui: &mut Ui, v: T, l: &[(T, &str)]) -> Option<T>
     });
     out
 }
-pub fn choose<T: PartialEq + Clone>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, v: &T, l: &[(T, String)], width: f32) -> Option<T> {
+pub fn choose<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    v: &T,
+    l: &[(T, String)],
+    width: f32,
+) -> Option<T> {
     let mut out = None;
     let now = l.iter().find(|x| x.0 == *v).map_or("", |x| &x.1);
     let b = ComboBox::from_id_salt(id).selected_text(now).height(420.0);
@@ -309,7 +319,13 @@ fn calc(s: &str) -> Option<f64> {
 /// Drag to change, click to type. Understands small sums such as 50+12.
 pub fn number(ui: &mut Ui, v: f64, s: Span, width: f32, label: &str) -> Option<f64> {
     let mut x = v;
-    let digits = if s.step >= 1.0 { 0 } else if s.step >= 0.1 { 1 } else { 2 };
+    let digits = if s.step >= 1.0 {
+        0
+    } else if s.step >= 0.1 {
+        1
+    } else {
+        2
+    };
     let d = DragValue::new(&mut x)
         .range(s.min..=s.max)
         .speed(s.step)
@@ -375,7 +391,12 @@ pub fn slider(ui: &mut Ui, v: f64, s: Span, width: f32, label: &str) -> Option<f
 pub const LABEL: f32 = 94.0;
 pub fn label(ui: &mut Ui, l: &str, width: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
-    let g = WidgetText::from(RichText::new(l).size(12.5).color(Color32::from_gray(0xbc))).into_galley(ui, Some(TextWrapMode::Truncate), width, TextStyle::Body);
+    let g = WidgetText::from(RichText::new(l).size(12.5).color(Color32::from_gray(0xbc))).into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        width,
+        TextStyle::Body,
+    );
     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g.clone(), INK);
     if g.elided { resp.on_hover_text(l) } else { resp }
 }
@@ -428,13 +449,17 @@ pub fn section(a: &mut App, ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ap
             let (r, _) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::hover());
             paint_icon(ui, if open { "down" } else { "right" }, r.center(), 9.0, DIM);
             let t = ui.add(Label::new(bold(title)).selectable(false).sense(Sense::click()));
-            t.widget_info(|| WidgetInfo::selected(WidgetType::DisclosureTriangle, true, open, title));
+            t.widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, open, title));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| right(a, ui));
             t.clicked() || t.has_focus() && ui.input(|i| i.key_pressed(Key::Enter))
         })
         .inner;
     if r {
-        if open { a.prefs.closed.push(title.into()) } else { a.prefs.closed.retain(|c| c != title) }
+        if open {
+            a.prefs.closed.push(title.into())
+        } else {
+            a.prefs.closed.retain(|c| c != title)
+        }
         a.prefs.save();
     }
     if open {
@@ -456,8 +481,6 @@ pub fn path(f: impl Fn(&mut Clip) -> Option<&mut Param> + Send + Sync + 'static)
 pub struct Graph {
     pub label: String,
     pub path: Path,
-    pub min: f64,
-    pub max: f64,
 }
 /// Slider, value and keyframe buttons. The change goes to every selected clip.
 pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p: Path) {
@@ -467,7 +490,7 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
     ui.horizontal(|ui| {
         ui.set_min_height(23.0);
         ui.spacing_mut().item_spacing.x = 5.0;
-        let g = || Graph { label: l.into(), path: p.clone(), min: s.min, max: s.max };
+        let g = || Graph { label: l.into(), path: p.clone() };
         label(ui, l, LABEL).context_menu(|ui| {
             if ui.button("Reset").clicked() {
                 a.clear_keys(l, &p, &c.id);
@@ -493,7 +516,7 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
             let (r, resp) = ui.allocate_exact_size(vec2(12.0, 18.0), if show { Sense::click() } else { Sense::hover() });
             if show {
                 paint_icon(ui, icon, r.center(), size, if resp.hovered() { Color32::WHITE } else { color });
-                resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{hint}: {l}")));
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{hint}: {l}")));
                 resp.on_hover_text(hint).clicked()
             } else {
                 false

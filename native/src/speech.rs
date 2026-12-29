@@ -142,7 +142,8 @@ impl Speech {
                     let r2 = &*r;
                     let k = r2.count.max(0) as usize;
                     let nums = |p: *const f32| if p.is_null() { vec![] } else { std::slice::from_raw_parts(p, k).to_vec() };
-                    let tokens: Vec<String> = if r2.tokens_arr.is_null() { vec![] } else { (0..k).map(|i| text(*r2.tokens_arr.add(i))).collect() };
+                    let tokens: Vec<String> =
+                        if r2.tokens_arr.is_null() { vec![] } else { (0..k).map(|i| text(*r2.tokens_arr.add(i))).collect() };
                     let mut got = join(&tokens, &nums(r2.timestamps), &nums(r2.durations), &text(r2.text), t0, dur);
                     let last = words.last().map_or(-1.0, |w| w.0);
                     got.retain(|w| w.0 >= last);
@@ -206,7 +207,8 @@ impl Speech {
             if d.is_null() {
                 return Err("The model for voices could not be loaded".into());
             }
-            let r = l.SherpaOnnxOfflineSpeakerDiarizationProcessWithCallback(d, x.as_ptr(), x.len() as i32, Some(step), std::ptr::null_mut());
+            let r =
+                l.SherpaOnnxOfflineSpeakerDiarizationProcessWithCallback(d, x.as_ptr(), x.len() as i32, Some(step), std::ptr::null_mut());
             if !r.is_null() {
                 let n = l.SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(r).max(0) as usize;
                 let s = l.SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(r);
@@ -285,10 +287,12 @@ impl Speech {
                     f.write_all(&((v * 32767.0).round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()).map_err(bad)?;
                 }
             }
-            tail = (!last).then(|| [a[piece..piece + lap.min(m - piece)].to_vec(), c[piece..piece + lap.min(m - piece)].to_vec()].map(|mut t| {
-                t.resize(lap, 0.0);
-                t
-            }));
+            tail = (!last).then(|| {
+                [a[piece..piece + lap.min(m - piece)].to_vec(), c[piece..piece + lap.min(m - piece)].to_vec()].map(|mut t| {
+                    t.resize(lap, 0.0);
+                    t
+                })
+            });
             p += piece;
             progress(p as f64 / n as f64);
         }

@@ -1,12 +1,18 @@
 //! The panel on the left: media, effects, transitions, titles and templates.
-use crate::work::Ask as _;
 use super::pre::*;
 use super::shell::{item, plain};
 use crate::looks::LOOKS;
+use crate::work::Ask as _;
 use crate::work::Task;
 
 pub fn show(a: &mut App, ui: &mut Ui) {
-    let l = [(Shelf::Media, "Media"), (Shelf::Effects, "Effects"), (Shelf::Transitions, "Transitions"), (Shelf::Titles, "Titles"), (Shelf::Templates, "Templates")];
+    let l = [
+        (Shelf::Media, "Media"),
+        (Shelf::Effects, "Effects"),
+        (Shelf::Transitions, "Transitions"),
+        (Shelf::Titles, "Titles"),
+        (Shelf::Templates, "Templates"),
+    ];
     if let Some(t) = tabs(ui, a.ui.shelf, &l) {
         a.ui.shelf = t;
     }
@@ -39,7 +45,7 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, v: T, l: &[(T, &str)]) -> Option<T
             if resp.has_focus() {
                 ui.painter().rect_stroke(r, 2.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
             }
-            resp.widget_info(|| WidgetInfo::selected(WidgetType::Tab, true, on, *t));
+            resp.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, *t));
             if resp.clicked() && !on {
                 out = Some(*k);
             }
@@ -80,9 +86,14 @@ fn entry(ui: &mut Ui, on: bool, icon: &'static str, name: &str, more: &str, drag
     let end = r.right() - 7.0 - m.size().x;
     ui.painter().galley(pos2(end, r.center().y - m.size().y / 2.0), m, DIM);
     fonts_for(ui.ctx(), name);
-    let g = WidgetText::from(RichText::new(name).size(12.5).color(INK)).into_galley(ui, Some(egui::TextWrapMode::Truncate), (end - x - 6.0).max(10.0), Font::Body);
+    let g = WidgetText::from(RichText::new(name).size(12.5).color(INK)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (end - x - 6.0).max(10.0),
+        Font::Body,
+    );
     ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, INK);
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::ListItem, true, on, name));
+    resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, name));
     resp
 }
 /// Names with numbers in them in the order that people expect: clip 2 before clip 10.
@@ -166,7 +177,11 @@ fn bin(a: &mut App, ui: &mut Ui) {
                     a.open_seq(id);
                     a.open_sequence(Some(id.clone()));
                 }
-                for (n, shape) in [("Duplicate", None), ("Make vertical copy (9:16)", Some((1080, 1920, "9x16"))), ("Make square copy (1:1)", Some((1080, 1080, "1x1")))] {
+                for (n, shape) in [
+                    ("Duplicate", None),
+                    ("Make vertical copy (9:16)", Some((1080, 1920, "9x16"))),
+                    ("Make square copy (1:1)", Some((1080, 1080, "1x1"))),
+                ] {
                     if plain(ui, n, true) {
                         a.open_seq(id);
                         a.duplicate_seq(shape);
@@ -198,7 +213,13 @@ fn bin(a: &mut App, ui: &mut Ui) {
             ui.spacing_mut().item_spacing.y = 1.0;
             for (i, m) in l.iter().enumerate() {
                 let off = a.offline(&m.id);
-                let more = if off { "File missing".into() } else if m.kind == MediaKind::Image { String::new() } else { length(p.length(m)) };
+                let more = if off {
+                    "File missing".into()
+                } else if m.kind == MediaKind::Image {
+                    String::new()
+                } else {
+                    length(p.length(m))
+                };
                 let r = entry(ui, a.ui.sel_media.contains(&m.id), icon_of(m), &m.name, &more, true);
                 handle(a, &r, &l, i);
             }
@@ -286,7 +307,12 @@ fn tile(a: &mut App, ui: &mut Ui, m: &Arc<Media>, w: f32, task: Option<f32>) -> 
         paint_icon(ui, icon_of(m), pic.center(), 26.0, Color32::from_gray(0x80));
     } else if let Some((t, size)) = a.thumbs.get(m, proxy.as_ref(), length, (length / 3.0).min(1.0), 1e6) {
         let k = (pic.width() / size.x).min(pic.height() / size.y);
-        ui.painter().image(t, Rect::from_center_size(pic.center(), size * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+        ui.painter().image(
+            t,
+            Rect::from_center_size(pic.center(), size * k),
+            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
     let tag = |right: bool, t: &str, c: Color32| {
         let g = ui.painter().layout_no_wrap(t.into(), FontId::proportional(10.5), c);
@@ -303,16 +329,25 @@ fn tile(a: &mut App, ui: &mut Ui, m: &Arc<Media>, w: f32, task: Option<f32>) -> 
         tag(false, "Proxy", MARK);
     }
     if let Some(p) = task {
-        ui.painter().rect_filled(Rect::from_min_size(pos2(pic.left(), pic.bottom() - 3.0), vec2(pic.width() * p.max(0.03), 3.0)), 0.0, MARK);
+        ui.painter().rect_filled(
+            Rect::from_min_size(pos2(pic.left(), pic.bottom() - 3.0), vec2(pic.width() * p.max(0.03), 3.0)),
+            0.0,
+            MARK,
+        );
     }
     if on || resp.hovered() || resp.has_focus() {
         ui.painter().rect_stroke(pic, 3.0, Stroke::new(if on { 2.0 } else { 1.0 }, if on { MARK } else { DIM }), StrokeKind::Inside);
     }
     fonts_for(ui.ctx(), &m.name);
     let c = if on { Color32::WHITE } else { INK };
-    let g = WidgetText::from(RichText::new(&m.name).size(11.5).color(c)).into_galley(ui, Some(egui::TextWrapMode::Truncate), w - 4.0, Font::Body);
+    let g = WidgetText::from(RichText::new(&m.name).size(11.5).color(c)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        w - 4.0,
+        Font::Body,
+    );
     ui.painter().galley(pos2(r.left() + 2.0, pic.bottom() + 3.0), g, c);
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::ListItem, true, on, &m.name));
+    resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, &m.name));
     let tip = if proxy.is_some() { format!("{}\nPlaying from a fast proxy; export uses the original", m.name) } else { m.name.clone() };
     resp.on_hover_text(tip)
 }
@@ -363,7 +398,8 @@ fn menu(a: &mut App, ui: &mut Ui, m: &Arc<Media>, ids: Vec<Id>) {
         a.new_seq(Sequence::new(name, m.width as u32, m.height as u32, fps, 2, 2));
         a.add_clips(vec![m.id.clone()], 0, None, None, Place::Top);
     }
-    let l: Vec<Id> = ids.iter().filter(|i| p.media.get(*i).is_some_and(|m| !m.path.is_empty() && m.kind != MediaKind::Image)).cloned().collect();
+    let l: Vec<Id> =
+        ids.iter().filter(|i| p.media.get(*i).is_some_and(|m| !m.path.is_empty() && m.kind != MediaKind::Image)).cloned().collect();
     let films = l.iter().filter(|i| p.media[*i].kind == MediaKind::Video).count();
     if plain(ui, &format!("Create multicam clip from {} angles", ids.len()), films > 1) {
         a.make_multicam(&l, "Multicam");
@@ -459,7 +495,11 @@ fn heading(ui: &mut Ui, t: &str) {
 /// The names of the groups, each once, in their order.
 fn groups<'a>(l: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
     let mut out: Vec<&str> = vec![];
-    l.for_each(|c| if !out.contains(&c) { out.push(c) });
+    l.for_each(|c| {
+        if !out.contains(&c) {
+            out.push(c)
+        }
+    });
     out
 }
 /// A line that can be dragged, with a button on the right. Says whether it should be added.
@@ -475,7 +515,7 @@ fn effect_line(a: &mut App, ui: &mut Ui, name: &str, d: Dnd, hint: &str, plus: &
         if r.hovered() || e.hovered() || e.has_focus() {
             paint_icon(ui, "plus", b.center(), 10.0, if e.hovered() || e.has_focus() { MARK } else { INK });
         }
-        e.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("{plus}: {name}")));
+        e.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{plus}: {name}")));
         add |= e.on_hover_text(plus).clicked();
     }
     r.on_hover_text(hint);
@@ -499,7 +539,14 @@ fn effects(a: &mut App, ui: &mut Ui) {
             }
         }
         heading(ui, "Layers");
-        if effect_line(a, ui, "Adjustment layer", Dnd::Made(ClipKind::Adjustment, None), "Its effects change everything below it", "Add at playhead") {
+        if effect_line(
+            a,
+            ui,
+            "Adjustment layer",
+            Dnd::Made(ClipKind::Adjustment, None),
+            "Its effects change everything below it",
+            "Add at playhead",
+        ) {
             let f = a.playhead();
             a.add_made(ClipKind::Adjustment, None, f, None);
         }
@@ -524,7 +571,14 @@ fn transitions(a: &mut App, ui: &mut Ui) {
         }
         heading(ui, "Audio");
         for e in &LOOKS.audio_transitions {
-            effect_line(a, ui, &format!("{} crossfade", e.name), Dnd::Trans(e.kind.clone(), true), "Drag onto a cut between two sound clips", "");
+            effect_line(
+                a,
+                ui,
+                &format!("{} crossfade", e.name),
+                Dnd::Trans(e.kind.clone(), true),
+                "Drag onto a cut between two sound clips",
+                "",
+            );
         }
     });
 }
@@ -542,7 +596,7 @@ fn card(a: &mut App, ui: &mut Ui, w: f32, name: &str, d: Dnd, f: impl FnOnce(&mu
     if resp.drag_started() {
         a.ui.dnd = Some(d);
     }
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     resp.on_hover_text("Click to add at the playhead, or drag to the timeline").clicked()
 }
 /// Draws a title look with the same code as the video, so that it looks the same.
@@ -579,7 +633,9 @@ fn titles(a: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     for t in line {
                         let c = Clip { name: t.name.clone(), text: Some(t.text.clone()), ..Clip::new(ClipKind::Text, 0, 1) };
-                        if card(a, ui, cw, &t.name, Dnd::Made(ClipKind::Text, Some(Box::new(c.clone()))), |ui, r| title_card(ui, r, &t.name, &t.text)) {
+                        if card(a, ui, cw, &t.name, Dnd::Made(ClipKind::Text, Some(Box::new(c.clone()))), |ui, r| {
+                            title_card(ui, r, &t.name, &t.text)
+                        }) {
                             let f = a.playhead();
                             a.add_made(ClipKind::Text, Some(c), f, None);
                         }
@@ -589,8 +645,14 @@ fn titles(a: &mut App, ui: &mut Ui) {
         }
         heading(ui, "Shapes and backgrounds");
         use ShapeKind::*;
-        let mut l: Vec<(&str, Option<ShapeKind>)> =
-            vec![("Rectangle", Some(Rect)), ("Ellipse", Some(Ellipse)), ("Arrow", Some(Arrow)), ("Line", Some(Line)), ("Star", Some(Star)), ("Triangle", Some(Triangle))];
+        let mut l: Vec<(&str, Option<ShapeKind>)> = vec![
+            ("Rectangle", Some(Rect)),
+            ("Ellipse", Some(Ellipse)),
+            ("Arrow", Some(Arrow)),
+            ("Line", Some(Line)),
+            ("Star", Some(Star)),
+            ("Triangle", Some(Triangle)),
+        ];
         l.push(("Solid color", None));
         for line in l.chunks(n) {
             ui.horizontal(|ui| {
@@ -613,7 +675,10 @@ fn templates(a: &mut App, ui: &mut Ui) {
         a.ui.dialog = Some(Dialog::Template { name: "My template".into(), kind: Part::Clips });
     }
     if a.templates.list.is_empty() {
-        return empty(ui, "Save intros, titles, caption styles or effects here and use them in any project.\n\nSelect clips on the timeline to start.");
+        return empty(
+            ui,
+            "Save intros, titles, caption styles or effects here and use them in any project.\n\nSelect clips on the timeline to start.",
+        );
     }
     let l = a.templates.list.clone();
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -641,12 +706,18 @@ fn template(a: &mut App, ui: &mut Ui, w: f32, t: &crate::share::Template, m: Opt
         ui.painter().rect_filled(pic, 2.0, Color32::from_gray(0x14));
         if let Some((id, size)) = m.and_then(|m| a.thumbs.get(m, None, 1.0, 0.0, 1e6)) {
             let k = (pic.width() / size.x).min(pic.height() / size.y);
-            ui.painter().image(id, Rect::from_center_size(pic.center(), size * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+            ui.painter().image(
+                id,
+                Rect::from_center_size(pic.center(), size * k),
+                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
         }
-        let g = WidgetText::from(RichText::new(&t.name).size(11.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), w - 8.0, Font::Body);
+        let g =
+            WidgetText::from(RichText::new(&t.name).size(11.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), w - 8.0, Font::Body);
         ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 9.5 - g.size().y / 2.0), g, INK);
     }
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &t.name));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &t.name));
     let clips = t.kind == crate::share::Part::Clips;
     let resp = resp.on_hover_text(if clips { "Click to add at the playhead" } else { "Click to apply to the selected clips" });
     let mut go = resp.clicked();
@@ -673,7 +744,13 @@ fn shape(k: ShapeKind) -> ShapeProps {
         stroke: "#f2c744".into(),
         stroke_w: if line { 14.0 } else { 0.0 },
         w: if rect || line { 600.0 } else { 360.0 },
-        h: if line { 80.0 } else if rect { 300.0 } else { 360.0 },
+        h: if line {
+            80.0
+        } else if rect {
+            300.0
+        } else {
+            360.0
+        },
         radius: if rect { 24.0 } else { 0.0 },
         fill_on: true,
         ..Default::default()

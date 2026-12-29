@@ -254,7 +254,11 @@ fn runtime() -> Res<&'static ort::environment::Environment> {
         // It asks for DirectML by name, so the one that came with the app has to be there first.
         #[cfg(windows)]
         std::mem::forget(load(&l.with_file_name("DirectML.dll")));
-        ort::init_from(&l).map_err(|e| format!("The AI engine could not be loaded: {e}"))?.with_telemetry(false).build().map_err(|e| e.to_string())
+        ort::init_from(&l)
+            .map_err(|e| format!("The AI engine could not be loaded: {e}"))?
+            .with_telemetry(false)
+            .build()
+            .map_err(|e| e.to_string())
     })
     .as_ref()
     .map_err(|e| e.clone())
@@ -359,9 +363,6 @@ impl Models {
             }
         }
         Ok(want)
-    }
-    pub fn on_gpu(&self, file: &str) -> bool {
-        self.0.get(file).is_some_and(|p| p.proved && !p.slow)
     }
 }
 /// The same answer, allowing for rounding: the difference must be small next to the size of the numbers.
@@ -520,7 +521,8 @@ impl Film {
         let (w, h) = (self.w as i32, self.h as i32);
         unsafe {
             if self.sws.is_null() {
-                let s = sws_getContext(w, h, AV_PIX_FMT_RGB24, w, h, AV_PIX_FMT_YUV420P, SWS_BICUBIC as i32, null_mut(), null_mut(), null());
+                let s =
+                    sws_getContext(w, h, AV_PIX_FMT_RGB24, w, h, AV_PIX_FMT_YUV420P, SWS_BICUBIC as i32, null_mut(), null_mut(), null());
                 let k = sws_getCoefficients(SWS_CS_ITU709 as i32);
                 sws_setColorspaceDetails(s, k, 1, k, 0, 0, 1 << 16, 1 << 16);
                 self.sws = s;

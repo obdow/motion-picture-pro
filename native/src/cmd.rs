@@ -1,12 +1,12 @@
 //! Everything the menus, buttons and shortcuts can do.
-use crate::work::Ask as _;
-use crate::app::{App, Dialog, Focus, Overlay, Tab, Tool, Workspace};
-use crate::ui::kit::Path as Setting;
+use crate::app::{App, Dialog, Focus, Tab, Tool, Workspace};
 use crate::library::short;
 use crate::looks;
 use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
+use crate::ui::kit::Path as Setting;
+use crate::work::Ask as _;
 use crate::work::Task;
 use eframe::egui::{self, Key as K};
 use std::collections::{HashMap, HashSet};
@@ -53,23 +53,30 @@ impl App {
         if !self.ui.link_sel {
             return self.set_sel(l);
         }
-        let all = linked(self.seq(), &l.iter().cloned().collect());
+        let own: Ids = l.iter().cloned().collect();
+        let all = linked(self.seq(), &own);
         let mut out = l;
-        let more: Vec<Id> = self.seq().clips().map(|c| c.id.clone()).filter(|i| all.contains(i) && !out.contains(i)).collect();
+        let more: Vec<Id> = self.seq().clips().map(|c| c.id.clone()).filter(|i| all.contains(i) && !own.contains(i)).collect();
         out.extend(more);
         self.set_sel(out);
     }
     /// The first selected clip, or the first one of a kind.
     pub fn first(&self, kind: Option<TrackKind>) -> Option<Arc<Clip>> {
-        let s = self.seq();
-        self.ui.sel.iter().find_map(|id| {
-            let (t, c) = s.find(id)?;
-            kind.is_none_or(|k| s.tracks[t].kind == k).then(|| s.tracks[t].clips[c].clone())
-        })
+        self.chosen(kind).into_iter().next().cloned()
     }
     pub fn sel_of(&self, kind: TrackKind) -> Vec<Id> {
-        let s = self.seq();
-        self.ui.sel.iter().filter(|id| s.find(id).is_some_and(|(t, _)| s.tracks[t].kind == kind)).cloned().collect()
+        self.chosen(Some(kind)).into_iter().map(|c| c.id.clone()).collect()
+    }
+    /// The selected clips, in the order they were selected. Quick also with thousands of them.
+    fn chosen(&self, kind: Option<TrackKind>) -> Vec<&Arc<Clip>> {
+        if self.ui.sel.is_empty() {
+            return vec![];
+        }
+        let at: std::collections::HashMap<&Id, usize> = self.ui.sel.iter().enumerate().map(|(i, x)| (x, i)).collect();
+        let l = self.seq().tracks.iter().filter(|t| kind.is_none_or(|k| t.kind == k)).flat_map(|t| &t.clips);
+        let mut l: Vec<_> = l.filter_map(|c| Some((*at.get(&c.id)?, c))).collect();
+        l.sort_by_key(|x| x.0);
+        l.into_iter().map(|x| x.1).collect()
     }
     pub fn edit_seq<R>(&mut self, label: &str, f: impl FnOnce(&mut Sequence) -> R) -> R {
         self.doc.edit(label, false, |p| f(p.seq_mut()))
@@ -80,8 +87,7 @@ impl App {
     }
     pub fn patch(&mut self, label: &str, ids: &[Id], merge: bool, mut f: impl FnMut(&mut Clip)) {
         self.doc.edit(label, merge, |p| {
-            let s = p.seq_mut();
-            ids.iter().for_each(|id| _ = s.clip_mut(id).map(&mut f));
+            p.seq_mut().each_mut(&ids.iter().cloned().collect(), &mut f);
         });
     }
     /// Changes all selected clips. Quick changes become one step.
@@ -171,7 +177,8 @@ impl App {
     }
     fn nav(&mut self, dir: i64) {
         let (f, s) = (self.playhead(), self.seq());
-        let edges = s.tracks.iter().filter(|t| t.target || t.kind == TrackKind::Video).flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
+        let edges =
+            s.tracks.iter().filter(|t| t.target || t.kind == TrackKind::Video).flat_map(|t| &t.clips).flat_map(|c| [c.start, c.end()]);
         let l = edges.chain(s.markers.iter().map(|m| m.t)).chain([0]);
         let to = if dir > 0 { l.filter(|x| *x > f).min() } else { l.filter(|x| *x < f).max() };
         if let Some(t) = to {
@@ -362,7 +369,11 @@ impl App {
             return self.say("Set an in and out point first (I and O)");
         };
         self.edit_seq(if lift { "Lift range" } else { "Extract range" }, |s| {
-            if lift { s.lift(a, b) } else { s.extract(a, b) }
+            if lift {
+                s.lift(a, b)
+            } else {
+                s.extract(a, b)
+            }
             (s.mark_in, s.mark_out) = (None, None);
         });
         self.seek(a);
@@ -701,7 +712,8 @@ impl App {
     /// Cuts to another camera at the playhead. Works while playing.
     pub fn switch_angle(&mut self, n: usize) {
         let (f, p) = (self.playhead(), self.doc.p.clone());
-        let multi = |c: &Clip| p.media_of(c).filter(|m| m.kind == MediaKind::Multicam).and_then(|m| m.angles.as_ref()).map_or(0, |a| a.len());
+        let multi =
+            |c: &Clip| p.media_of(c).filter(|m| m.kind == MediaKind::Multicam).and_then(|m| m.angles.as_ref()).map_or(0, |a| a.len());
         let hit = p.seq().tracks.iter().filter(|t| !t.locked && t.kind == TrackKind::Video).filter_map(|t| t.clip_at(f));
         let Some(c) = hit.filter(|c| multi(c) > 0).next_back() else { return };
         if n >= multi(c) || c.angle == Some(n) {
@@ -791,7 +803,8 @@ impl App {
         }
         let (start, len) = ((c.src_in - 0.5).max(0.0), c.dur as f64 / fps * sp + 1.0);
         let want = (fps / sp.max(0.05)).round().min(240.0);
-        let out = self.prefs.cache().join(format!("{}_sm{want}_{:.0}_{:.0}.mp4", prefs::cache_key(&m.path, ""), start * 1000.0, len * 1000.0));
+        let out =
+            self.prefs.cache().join(format!("{}_sm{want}_{:.0}_{:.0}.mp4", prefs::cache_key(&m.path, ""), start * 1000.0, len * 1000.0));
         let t = Task::new("smooth", &format!("Creating in-between frames for {}", m.name), Some(m.id.clone()));
         let (name, from) = (format!("{} (smooth {want} fps)", m.name), m.id.clone());
         self.work.task(
@@ -828,7 +841,10 @@ impl App {
         let name = format!("{}.mppro", self.doc.p.name);
         self.work.aside(
             move || {
-                let d = rfd::FileDialog::new().set_title("Save project").set_file_name(name).add_filter("Motion Picture Pro project", &["mppro"]);
+                let d = rfd::FileDialog::new()
+                    .set_title("Save project")
+                    .set_file_name(name)
+                    .add_filter("Motion Picture Pro project", &["mppro"]);
                 d.ask_save().map(|p| p.to_string_lossy().into_owned())
             },
             |a, f| {
@@ -1143,7 +1159,12 @@ pub fn pressed(ctx: &egui::Context) -> Vec<(String, bool)> {
         let of = |e: &egui::Event| match e {
             egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } => {
                 // The number row works on every keyboard, also where it types other signs.
-                let k = physical_key.filter(|p| matches!(p, K::Num0 | K::Num1 | K::Num2 | K::Num3 | K::Num4 | K::Num5 | K::Num6 | K::Num7 | K::Num8 | K::Num9 | K::Equals));
+                let k = physical_key.filter(|p| {
+                    matches!(
+                        p,
+                        K::Num0 | K::Num1 | K::Num2 | K::Num3 | K::Num4 | K::Num5 | K::Num6 | K::Num7 | K::Num8 | K::Num9 | K::Equals
+                    )
+                });
                 Some((combo(&key_name(k.unwrap_or(*key))?, *modifiers), *repeat))
             }
             // These three arrive as events of their own.
@@ -1167,7 +1188,8 @@ impl App {
     /// After stepping through history, things that were selected may be gone.
     pub fn after_jump(&mut self) {
         let s = self.seq().clone();
-        self.ui.sel.retain(|i| s.find(i).is_some());
+        let there: Ids = s.clips().map(|c| c.id.clone()).collect();
+        self.ui.sel.retain(|i| there.contains(i));
         self.ui.sel_trans = None;
         let p = self.doc.p.clone();
         self.ui.sel_media.retain(|i| p.media.contains_key(i));
@@ -1205,8 +1227,5 @@ impl App {
                 (c.run)(self);
             }
         }
-    }
-    pub fn drop_overlay(&mut self) {
-        self.ui.overlay = Overlay::Transform;
     }
 }

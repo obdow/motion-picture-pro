@@ -95,11 +95,6 @@ impl Feeder {
     pub fn how(&self) -> Option<&'static str> {
         self.slots.values().max_by_key(|s| s.used).and_then(|s| s.r.as_ref().ok()).map(|r| r.how())
     }
-    /// Closes all files, for example before one of them is replaced.
-    pub fn close(&mut self) {
-        self.slots.clear();
-        self.stills.clear();
-    }
 }
 impl Slot {
     fn fetch(&mut self, d: &Need) -> Res<Got> {

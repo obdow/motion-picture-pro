@@ -57,17 +57,6 @@ pub fn smooth(m: &Media, to: &Path, start: f64, len: f64, fps: f64, t: &Task) ->
     let r = t.ffmpeg(&a, len, (0.0, 1.0), |_| ());
     finish(&p, to, r)
 }
-/// A copy in a format that is quick to edit, at full quality.
-pub fn optimize(m: &Media, to: &Path, t: &Task) -> Res<String> {
-    if to.exists() {
-        return Ok(to.to_string_lossy().into_owned());
-    }
-    let p = part(to);
-    let a = ["-i", &m.path, "-map", "0:v:0", "-map", "0:a?", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"];
-    let b = ["-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", "-f", "mov", &p];
-    let r = t.ffmpeg(&[&a[..], &b[..]].concat(), m.duration, (0.0, 1.0), |_| ());
-    finish(&p, to, r)
-}
 /// How much the picture changes from one moment to the next: seconds and a score up to 100.
 pub fn scenes(m: &Media, to: &Path, t: &Task) -> Res<Vec<(f64, f64)>> {
     if let Some(l) = std::fs::read_to_string(to).ok().and_then(|s| serde_json::from_str(&s).ok()) {

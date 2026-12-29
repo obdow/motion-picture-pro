@@ -58,7 +58,10 @@ fn unpack(r: impl Read, id: &str, to: &Path) -> std::io::Result<usize> {
         let Some(name) = f.path()?.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
         let onnx = name.ends_with(".onnx");
         // The larger version of the same model is not used.
-        if !f.header().entry_type().is_file() || !(onnx || name.ends_with(".txt")) || id == "whisper-small" && onnx && !name.contains("int8") {
+        if !f.header().entry_type().is_file()
+            || !(onnx || name.ends_with(".txt"))
+            || id == "whisper-small" && onnx && !name.contains("int8")
+        {
             continue;
         }
         std::io::copy(&mut f, &mut std::fs::File::create(to.join(name))?)?;

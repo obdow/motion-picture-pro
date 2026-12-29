@@ -1,10 +1,10 @@
 //! The timeline: tracks, clips, and everything the mouse does with them.
 use super::pre::*;
-use crate::smart::{Follow, Pace};
 use super::shell::{cmd, item, plain, tag};
 use crate::library::Peaks;
 use crate::looks::LOOKS;
 use crate::ops::{Ids, Limits, Trim, linked};
+use crate::smart::{Follow, Pace};
 use std::collections::BTreeSet;
 
 const RULER: f32 = 26.0;
@@ -32,7 +32,8 @@ struct Rows {
 /// Rows for the current workspace: Color keeps only pictures, Audio only sound.
 fn rows(s: &Sequence, w: Workspace) -> Rows {
     let of = |k| s.tracks.iter().filter(move |t| t.kind == k).cloned();
-    let (mut v, mut a, mut c): (Vec<_>, Vec<_>, Vec<_>) = (of(TrackKind::Video).rev().collect(), of(TrackKind::Audio).collect(), of(TrackKind::Caption).collect());
+    let (mut v, mut a, mut c): (Vec<_>, Vec<_>, Vec<_>) =
+        (of(TrackKind::Video).rev().collect(), of(TrackKind::Audio).collect(), of(TrackKind::Caption).collect());
     if w == Workspace::Color {
         let used: Vec<_> = v.iter().filter(|t| !t.clips.is_empty()).cloned().collect();
         v = if used.is_empty() { v.into_iter().next_back().into_iter().collect() } else { used };
@@ -118,7 +119,13 @@ fn hit(a: &App, v: &View, rows: &Rows, p: Pos2) -> Hit {
         let Some((s, e)) = row.t.trans_range(t) else { continue };
         let (s, e) = (v.x(s as f64), v.x(e as f64));
         if p.x >= s - 2.0 && p.x <= e + 2.0 {
-            let end = if p.x < s + 5.0 { Some(Edge::In) } else if p.x > e - 5.0 { Some(Edge::Out) } else { None };
+            let end = if p.x < s + 5.0 {
+                Some(Edge::In)
+            } else if p.x > e - 5.0 {
+                Some(Edge::Out)
+            } else {
+                None
+            };
             h.trans = Some((t.clone(), end));
             return h;
         }
@@ -148,7 +155,10 @@ fn hit(a: &App, v: &View, rows: &Rows, p: Pos2) -> Hit {
         Zone::Out
     } else if sound {
         let g = &c.audio.gain;
-        let key = g.keys().iter().position(|k| (v.x(c.start as f64 + k.t) - p.x).abs() < 6.0 && (gain_y(k.v, row.h - 2.0) + 1.0 - ly).abs() < 7.0);
+        let key = g
+            .keys()
+            .iter()
+            .position(|k| (v.x(c.start as f64 + k.t) - p.x).abs() < 6.0 && (gain_y(k.v, row.h - 2.0) + 1.0 - ly).abs() < 7.0);
         let line = (gain_y(g.at(h.f - c.start as f64), row.h - 2.0) + 1.0 - ly).abs() < 4.0;
         if key.is_some() || line { Zone::Gain(key) } else { Zone::Body }
     } else {
@@ -163,7 +173,11 @@ pub fn beats(p: &Project, s: &Sequence) -> Vec<i64> {
     for c in s.tracks.iter().filter(|t| t.kind == TrackKind::Audio && !t.muted).flat_map(|t| &t.clips).filter(|c| c.enabled) {
         let Some(b) = p.media_of(c).and_then(|m| m.beats.as_ref()) else { continue };
         let end = c.src_in + c.source_span(fps);
-        out.extend(b.t.iter().filter(|x| **x >= c.src_in && **x <= end).map(|x| c.start + ((x - c.src_in) * fps / c.speed.num().unwrap_or(1.0).max(0.01)).round() as i64));
+        out.extend(
+            b.t.iter()
+                .filter(|x| **x >= c.src_in && **x <= end)
+                .map(|x| c.start + ((x - c.src_in) * fps / c.speed.num().unwrap_or(1.0).max(0.01)).round() as i64),
+        );
     }
     out.sort();
     out
@@ -233,13 +247,24 @@ fn points(a: &App, skip: &Ids, playhead: i64) -> Arc<Vec<i64>> {
     Arc::new(l)
 }
 fn signed(f: i64, fps: Fps) -> String {
-    format!("{}{}", if f > 0 { "+" } else if f < 0 { "-" } else { "" }, timecode(f.abs(), fps))
+    format!(
+        "{}{}",
+        if f > 0 {
+            "+"
+        } else if f < 0 {
+            "-"
+        } else {
+            ""
+        },
+        timecode(f.abs(), fps)
+    )
 }
 fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bool, m: egui::Modifiers) {
     a.ui.focus = Focus::Timeline;
     let s = a.seq().clone();
     let tool = a.ui.tool;
-    let begin = |mode: Mode, points: Arc<Vec<i64>>| Some(Drag { mode, p0: p, f0: v.f(p.x), base: s.clone(), points, moved: false, copies: vec![] });
+    let begin =
+        |mode: Mode, points: Arc<Vec<i64>>| Some(Drag { mode, p0: p, f0: v.f(p.x), base: s.clone(), points, moved: false, copies: vec![] });
     let none = Arc::new(vec![]);
     if middle || tool == Tool::Hand {
         st.drag = begin(Mode::Scroll(a.ui.scroll_x, a.ui.scroll_y), none);
@@ -313,7 +338,8 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
                 return a.set_sel(l);
             }
             let mut l = a.ui.sel.clone();
-            let more: Vec<Id> = if a.ui.link_sel { s.clips().map(|c| c.id.clone()).filter(|i| group.contains(i)).collect() } else { vec![c.id.clone()] };
+            let more: Vec<Id> =
+                if a.ui.link_sel { s.clips().map(|c| c.id.clone()).filter(|i| group.contains(i)).collect() } else { vec![c.id.clone()] };
             l.extend(more.into_iter().filter(|i| !a.ui.sel.contains(i)));
             a.set_sel(l);
         } else if alone {
@@ -357,7 +383,9 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
     let edge = match zone {
         Zone::In => Some(Edge::In),
         Zone::Out => Some(Edge::Out),
-        _ if matches!(tool, Tool::Ripple | Tool::Roll) => Some(if h.f - (c.start as f64) < c.dur as f64 / 2.0 { Edge::In } else { Edge::Out }),
+        _ if matches!(tool, Tool::Ripple | Tool::Roll) => {
+            Some(if h.f - (c.start as f64) < c.dur as f64 / 2.0 { Edge::In } else { Edge::Out })
+        }
         _ => None,
     };
     if let Some(edge) = edge.filter(|_| tool != Tool::Forward) {
@@ -592,13 +620,12 @@ fn wave(p: &Painter, pk: &Peaks, c: &Clip, v: &View, r: Rect, fps: f64, seen: (f
 fn triangle(p: &Painter, l: [Pos2; 3], c: Color32) {
     p.add(Shape::convex_polygon(l.to_vec(), c, Stroke::NONE));
 }
-fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: f32) {
+fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: f32, on: bool) {
     let y = v.top() + row.y + 1.0;
     let (x0, x1) = (v.x(c.start as f64), v.x(c.end() as f64));
     let r = Rect::from_min_max(pos2(x0, y), pos2(x1.max(x0 + 1.5), y + row.h - 2.0));
     let (w, h, fps) = (r.width(), r.height(), a.fps());
     let seen = (r.left().max(v.r.left()), r.right().min(v.r.right()));
-    let on = a.ui.sel.contains(&c.id);
     let m = a.doc.p.media_of(c).cloned();
     let off = m.as_ref().is_some_and(|m| a.offline(&m.id));
     let fade = fade * if c.enabled { 1.0 } else { 0.35 };
@@ -698,7 +725,11 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
         if off {
             signs.push("Missing file".into());
         }
-        if c.effects.iter().any(|e| e.enabled) || c.grade.as_ref().is_some_and(|g| g.enabled) || !c.masks.is_empty() || !c.audio.fx.is_empty() {
+        if c.effects.iter().any(|e| e.enabled)
+            || c.grade.as_ref().is_some_and(|g| g.enabled)
+            || !c.masks.is_empty()
+            || !c.audio.fx.is_empty()
+        {
             p.rect_filled(Rect::from_min_size(pos2(x, r.top() + 4.5), Vec2::splat(6.0)), 0.0, MARK);
             x += 11.0;
         }
@@ -716,7 +747,11 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
         let mut ks = BTreeSet::new();
         let mut add = |q: &Param| q.keys().iter().for_each(|k| _ = ks.insert(k.t as i64));
         c.tf_params().into_iter().for_each(&mut add);
-        c.effects.iter().flat_map(|e| e.params.values()).for_each(|x| if let Value::P(q) = x { add(q) });
+        c.effects.iter().flat_map(|e| e.params.values()).for_each(|x| {
+            if let Value::P(q) = x {
+                add(q)
+            }
+        });
         add(&c.speed);
         if let Some(g) = &c.grade {
             g.primary.params().into_iter().for_each(&mut add);
@@ -727,7 +762,11 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
         }
         for t in ks {
             let q = pos2(r.left() + (t as f64 * v.zoom) as f32, r.bottom() - 5.0);
-            p.add(Shape::convex_polygon(vec![q - vec2(0.0, 4.0), q + vec2(4.0, 0.0), q + vec2(0.0, 4.0), q - vec2(4.0, 0.0)], MARK, Stroke::NONE));
+            p.add(Shape::convex_polygon(
+                vec![q - vec2(0.0, 4.0), q + vec2(4.0, 0.0), q + vec2(0.0, 4.0), q - vec2(4.0, 0.0)],
+                MARK,
+                Stroke::NONE,
+            ));
         }
     }
     let s = if on { Stroke::new(2.0, MARK) } else { Stroke::new(1.0, Color32::from_black_alpha(140)) };
@@ -756,6 +795,7 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
         p.rect_filled(tall(i, o), 0.0, Color32::from_rgba_unmultiplied(242, 199, 68, 18));
     }
     let (f0, f1) = (v.f(r.left()) as i64 - 1, v.f(r.right()) as i64 + 1);
+    let sel = a.sel();
     for q in &rows.list {
         if top + q.y > r.bottom() || top + q.y + q.h < r.top() + RULER {
             continue;
@@ -764,7 +804,7 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
         // Clips are in order and never overlap, so only the visible ones are looked at.
         let from = q.t.clips.partition_point(|c| c.end() < f0);
         for c in q.t.clips[from..].iter().take_while(|c| c.start <= f1) {
-            clip(a, ui, &p, v, c, q, fade);
+            clip(a, ui, &p, v, c, q, fade, sel.contains(&c.id));
         }
         for t in &q.t.transitions {
             let Some((s, e)) = q.t.trans_range(t).filter(|x| x.1 >= f0 && x.0 <= f1) else { continue };
@@ -803,15 +843,29 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
     let ruler = r.with_max_y(r.top() + RULER);
     all.rect_filled(ruler, 0.0, Color32::from_gray(0x23));
     let n = fps.round() as i64;
-    let steps = [1, 2, 5, 10, 15, 30].into_iter().filter(|x| *x < n).chain([1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map(|x| x * n));
+    let steps =
+        [1, 2, 5, 10, 15, 30].into_iter().filter(|x| *x < n).chain([1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map(|x| x * n));
     let step = steps.into_iter().find(|x| *x as f64 * v.zoom >= 84.0).unwrap_or(7200 * n);
-    let sub = step as f64 / if step % 5 == 0 { 5.0 } else if step % 4 == 0 { 4.0 } else { 2.0 };
+    let sub = step as f64
+        / if step % 5 == 0 {
+            5.0
+        } else if step % 4 == 0 {
+            4.0
+        } else {
+            2.0
+        };
     let tick = Stroke::new(1.0, Color32::from_gray(0x4a));
     let mut f = (f0.max(0) / step) * step;
     while f <= f1 {
         let x = v.x(f as f64).round() + 0.5;
         all.vline(x, ruler.bottom() - 11.0..=ruler.bottom(), tick);
-        all.text(pos2(x + 4.0, ruler.top() + 9.0), Align2::LEFT_CENTER, timecode(f, s.fps), FontId::proportional(11.0), Color32::from_gray(0xa8));
+        all.text(
+            pos2(x + 4.0, ruler.top() + 9.0),
+            Align2::LEFT_CENTER,
+            timecode(f, s.fps),
+            FontId::proportional(11.0),
+            Color32::from_gray(0xa8),
+        );
         let mut k = sub;
         while k < step as f64 - 0.01 {
             all.vline(v.x(f as f64 + k).round() + 0.5, ruler.bottom() - 5.0..=ruler.bottom(), tick);
@@ -975,7 +1029,11 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
     }
     if plain(ui, "Remove silence…", m.as_ref().is_some_and(|m| m.has_audio && m.sequence_id.is_none())) {
         let of = |t: &Arc<Track>| t.clips.iter().find(|x| x.link_id == c.link_id && c.link_id.is_some()).cloned();
-        let sound = if row.t.kind == TrackKind::Audio { Some(c.clone()) } else { s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).find_map(of) };
+        let sound = if row.t.kind == TrackKind::Audio {
+            Some(c.clone())
+        } else {
+            s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).find_map(of)
+        };
         match sound {
             Some(x) => a.open_silence(x.id.clone()),
             None => a.say("This clip has no linked sound"),
@@ -1035,7 +1093,7 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
             if c.label.as_deref().unwrap_or("") == v {
                 ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
             }
-            resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Clip color: {n}")));
+            resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Clip color: {n}")));
             if resp.on_hover_text(n).clicked() {
                 let ids = a.ui.sel.clone();
                 a.patch("Clip color", &ids, false, |c| c.label = (!v.is_empty()).then(|| v.into()));
@@ -1094,55 +1152,80 @@ fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
             let toggle = |a: &mut App, name: &str, f: fn(&mut Track)| {
                 a.edit_seq(name, |s| _ = s.track_mut(&t.id).map(f));
             };
-            ui.scope_builder(UiBuilder::new().max_rect(b.shrink2(vec2(5.0, 0.0)).with_max_y(b.top() + b.height().min(26.0))).id_salt(id).layout(Layout::left_to_right(Align::Center)), |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let name = match t.kind {
-                    TrackKind::Caption => "CC".to_string(),
-                    _ if t.name.chars().count() > 9 => format!("{}…", t.name.chars().take(8).collect::<String>()),
-                    _ => t.name.clone(),
-                };
-                fonts_for(ui.ctx(), &name);
-                let text = RichText::new(&name).size(12.0).strong().color(if t.target { DARK } else { INK });
-                let g = ui.add(Button::new(text).fill(if t.target { MARK.gamma_multiply(0.85) } else { RAISE2 }).min_size(vec2(30.0, 18.0)));
-                g.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, t.target, format!("Edit target {name}")));
-                g.context_menu(|ui| track_menu(a, ui, t));
-                if g.on_hover_text("Edit target: shortcuts and pasted clips use this track").clicked() {
-                    toggle(a, "Target track", |t| t.target ^= true);
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let mut flag = |ui: &mut Ui, on: bool, icon: &'static str, letter: &str, hint: &str, col: Color32| {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                        if on || resp.hovered() {
-                            ui.painter().rect_filled(r, 3.0, if on { col } else { RAISE2 });
-                        }
-                        let c = if on { DARK } else { Color32::from_gray(0xb0) };
-                        if letter.is_empty() {
-                            paint_icon(ui, icon, r.center(), 12.0, c);
-                        } else {
-                            ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(11.5), c);
-                        }
-                        resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, format!("{hint} {name}")));
-                        resp.on_hover_text(hint).clicked()
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(b.shrink2(vec2(5.0, 0.0)).with_max_y(b.top() + b.height().min(26.0)))
+                    .id_salt(id)
+                    .layout(Layout::left_to_right(Align::Center)),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let name = match t.kind {
+                        TrackKind::Caption => "CC".to_string(),
+                        _ if t.name.chars().count() > 9 => format!("{}…", t.name.chars().take(8).collect::<String>()),
+                        _ => t.name.clone(),
                     };
-                    if flag(ui, t.locked, if t.locked { "lock" } else { "unlock" }, "", if t.locked { "Unlock track" } else { "Lock track" }, MARK) {
-                        toggle(a, "Lock track", |t| t.locked ^= true);
+                    fonts_for(ui.ctx(), &name);
+                    let text = RichText::new(&name).size(12.0).strong().color(if t.target { DARK } else { INK });
+                    let g = ui
+                        .add(Button::new(text).fill(if t.target { MARK.gamma_multiply(0.85) } else { RAISE2 }).min_size(vec2(30.0, 18.0)));
+                    g.widget_info(|| WidgetInfo::selected(Role::Button, true, t.target, format!("Edit target {name}")));
+                    g.context_menu(|ui| track_menu(a, ui, t));
+                    if g.on_hover_text("Edit target: shortcuts and pasted clips use this track").clicked() {
+                        toggle(a, "Target track", |t| t.target ^= true);
                     }
-                    if t.kind == TrackKind::Audio {
-                        if flag(ui, t.solo, "", "S", "Solo", MARK) {
-                            toggle(a, "Solo track", |t| t.solo ^= true);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let flag = |ui: &mut Ui, on: bool, icon: &'static str, letter: &str, hint: &str, col: Color32| {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                            if on || resp.hovered() {
+                                ui.painter().rect_filled(r, 3.0, if on { col } else { RAISE2 });
+                            }
+                            let c = if on { DARK } else { Color32::from_gray(0xb0) };
+                            if letter.is_empty() {
+                                paint_icon(ui, icon, r.center(), 12.0, c);
+                            } else {
+                                ui.painter().text(r.center(), Align2::CENTER_CENTER, letter, FontId::proportional(11.5), c);
+                            }
+                            resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, format!("{hint} {name}")));
+                            resp.on_hover_text(hint).clicked()
+                        };
+                        if flag(
+                            ui,
+                            t.locked,
+                            if t.locked { "lock" } else { "unlock" },
+                            "",
+                            if t.locked { "Unlock track" } else { "Lock track" },
+                            MARK,
+                        ) {
+                            toggle(a, "Lock track", |t| t.locked ^= true);
                         }
-                        if flag(ui, t.muted, "", "M", "Mute", RED) {
+                        if t.kind == TrackKind::Audio {
+                            if flag(ui, t.solo, "", "S", "Solo", MARK) {
+                                toggle(a, "Solo track", |t| t.solo ^= true);
+                            }
+                            if flag(ui, t.muted, "", "M", "Mute", RED) {
+                                toggle(a, "Toggle track", |t| t.muted ^= true);
+                            }
+                        } else if flag(
+                            ui,
+                            t.muted,
+                            if t.muted { "eyeoff" } else { "eye" },
+                            "",
+                            if t.muted { "Show track" } else { "Hide track" },
+                            MARK,
+                        ) {
                             toggle(a, "Toggle track", |t| t.muted ^= true);
                         }
-                    } else if flag(ui, t.muted, if t.muted { "eyeoff" } else { "eye" }, "", if t.muted { "Show track" } else { "Hide track" }, MARK) {
-                        toggle(a, "Toggle track", |t| t.muted ^= true);
-                    }
-                });
-            });
+                    });
+                },
+            );
             if t.kind == TrackKind::Audio && any_solo && !t.solo {
                 ui.painter().rect_filled(b, 0.0, Color32::from_black_alpha(90));
             }
-            let e = ui.interact(Rect::from_min_max(pos2(b.left(), b.bottom() - 3.0), pos2(b.right(), b.bottom() + 3.0)), id.with("size"), Sense::drag());
+            let e = ui.interact(
+                Rect::from_min_max(pos2(b.left(), b.bottom() - 3.0), pos2(b.right(), b.bottom() + 3.0)),
+                id.with("size"),
+                Sense::drag(),
+            );
             if e.drag_started() {
                 a.doc.begin("Resize track");
             }
@@ -1196,9 +1279,20 @@ fn ghost(a: &App, st: &mut State, v: &View, rows: &Rows, p: Pos2, d: Option<&Dnd
     let (len, label) = match d {
         Some(Dnd::Media(l)) => {
             let l: Vec<&Arc<Media>> = l.iter().filter_map(|i| a.doc.p.media.get(i)).collect();
-            let of = |x: &Arc<Media>| if x.kind == MediaKind::Image { 5.0 } else { x.mark_out.unwrap_or(a.doc.p.length(x)) - x.mark_in.unwrap_or(0.0) };
+            let of = |x: &Arc<Media>| {
+                if x.kind == MediaKind::Image { 5.0 } else { x.mark_out.unwrap_or(a.doc.p.length(x)) - x.mark_in.unwrap_or(0.0) }
+            };
             let n = l.iter().map(|x| of(x)).sum::<f64>() * fps;
-            (n as i64, if m.command { "Insert".into() } else if l.len() > 1 { format!("{} clips", l.len()) } else { l.first()?.name.clone() })
+            (
+                n as i64,
+                if m.command {
+                    "Insert".into()
+                } else if l.len() > 1 {
+                    format!("{} clips", l.len())
+                } else {
+                    l.first()?.name.clone()
+                },
+            )
         }
         Some(Dnd::Made(..)) => ((4.0 * fps) as i64, "Add".into()),
         None => (60, "Import here".into()),
@@ -1221,7 +1315,13 @@ fn place(a: &mut App, v: &View, rows: &Rows, p: Pos2, d: Dnd, g: Option<Ghost>, 
     let (video, audio) = (on(TrackKind::Video), on(TrackKind::Audio));
     match (d, g, h.clip) {
         (Dnd::Media(l), Some(g), _) => {
-            let mode = if m.command { Place::Insert } else if video.is_some() || audio.is_some() { Place::Overwrite } else { Place::Top };
+            let mode = if m.command {
+                Place::Insert
+            } else if video.is_some() || audio.is_some() {
+                Place::Overwrite
+            } else {
+                Place::Top
+            };
             a.add_clips(l, g.0, video, audio, mode);
         }
         (Dnd::Made(k, c), Some(g), _) => _ = a.add_made(k, c.map(|c| *c), g.0, video),
@@ -1284,7 +1384,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let most = (rows.total - r.height() + RULER).max(0.0) as f64;
     a.ui.scroll_y = a.ui.scroll_y.clamp(0.0, most);
     let resp = ui.interact(r, ui.scope_id().with("lane"), Sense::click_and_drag());
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Canvas, true, format!("Timeline of {}", a.seq().name)));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Timeline of {}", a.seq().name)));
     // The wheel zooms with Ctrl or Alt, and otherwise scrolls.
     if resp.hovered() || resp.dragged() {
         let (d, zoom, m) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta(), i.modifiers));
@@ -1325,7 +1425,15 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             d.moved |= (p - d.p0).length() >= 3.0;
             if d.moved {
                 let still = matches!(d.mode, Mode::Scroll(..));
-                let push = if still { 0.0 } else if p.x < r.left() + 20.0 { -1.0 } else if p.x > r.right() - 20.0 { 1.0 } else { 0.0 };
+                let push = if still {
+                    0.0
+                } else if p.x < r.left() + 20.0 {
+                    -1.0
+                } else if p.x > r.right() - 20.0 {
+                    1.0
+                } else {
+                    0.0
+                };
                 if push != 0.0 {
                     let dt = ui.input(|i| i.stable_dt).min(0.1) as f64;
                     a.ui.scroll_x = (a.ui.scroll_x + push * dt * 460.0).max(0.0);

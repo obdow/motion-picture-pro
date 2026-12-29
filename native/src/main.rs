@@ -1,5 +1,4 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-#![allow(dead_code)]
 mod ai;
 mod app;
 mod bench;
@@ -41,8 +40,8 @@ mod speech;
 mod time;
 mod ui;
 mod vision;
-mod xmeml;
 mod work;
+mod xmeml;
 
 /// A mistake in the app is written down and shown, so that it can be reported.
 fn note_mistakes() {
@@ -72,6 +71,8 @@ fn main() {
     media::quiet();
     // The AV1 encoder writes about itself otherwise.
     unsafe { std::env::set_var("SVT_LOG", "1") };
+    // Microsoft's AI engine reports to Microsoft unless this is set before it starts. The app sends nothing.
+    unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().is_some_and(|a| a == "--helper") {
         return ai::helper();
@@ -81,6 +82,10 @@ fn main() {
         Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
         Some("--formats") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, Some(args.get(2).map_or("all", |a| a)))),
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
+        // --ai film voice: runs every AI tool once.
+        Some("--ai") => bench::ai(&args[1], &args[2], &tmp),
+        // --record folder: records two seconds of the screen in every way there is.
+        Some("--record") => record::test(args[1].as_ref()),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
         Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
         // --probe result.txt files: plays them in the real window and writes down how it went.

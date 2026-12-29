@@ -23,9 +23,6 @@ impl Doc {
     pub fn new(p: Project) -> Self {
         Doc { p: Arc::new(p), path: None, dirty: false, past: vec![], future: vec![], base: None, last: None }
     }
-    pub fn seq(&self) -> &Arc<Sequence> {
-        self.p.seq()
-    }
     fn push(&mut self, label: &str, project: Arc<Project>) {
         self.past.push(Step { label: label.into(), project });
         if self.past.len() > STEPS {
@@ -149,8 +146,7 @@ fn same(a: &Arc<Project>, b: &Arc<Project>) -> bool {
     }
     fn track(a: &Arc<Track>, b: &Arc<Track>) -> bool {
         let bare = |t: &Track| Track { clips: vec![], ..t.clone() };
-        Arc::ptr_eq(a, b)
-            || a.clips.len() == b.clips.len() && a.clips.iter().zip(&b.clips).all(|(x, y)| arc(x, y)) && bare(a) == bare(b)
+        Arc::ptr_eq(a, b) || a.clips.len() == b.clips.len() && a.clips.iter().zip(&b.clips).all(|(x, y)| arc(x, y)) && bare(a) == bare(b)
     }
     fn seq(a: &Arc<Sequence>, b: &Arc<Sequence>) -> bool {
         let bare = |s: &Sequence| Sequence { tracks: vec![], ..s.clone() };

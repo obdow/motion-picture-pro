@@ -147,7 +147,8 @@ pub fn tag(p: &Painter, at: Pos2, t: &str) {
 }
 /// Files that were dropped anywhere but on the timeline go to the media panel.
 fn drops(a: &mut App, ui: &Ui) {
-    let l: Vec<String> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|f| !f.is_empty()).collect());
+    let l: Vec<String> =
+        ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|f| !f.is_empty()).collect());
     if l.is_empty() {
         return;
     }
@@ -171,14 +172,23 @@ fn toast(a: &mut App, ctx: &Context) {
         Mood::Good => GREEN,
         Mood::Bad => RED,
     };
-    let r = egui::Area::new(egui::Id::unique("toast")).sense(Sense::click()).order(egui::Order::Tooltip).anchor(Align2::CENTER_BOTTOM, [0.0, -60.0]).show(ctx, |ui| {
-        Frame::new().fill(Color32::from_rgb(0x30, 0x30, 0x30)).stroke(Stroke::new(1.0, edge)).corner_radius(4).inner_margin(Margin::symmetric(14, 9)).show(ui, |ui| {
-            ui.set_max_width(620.0);
-            ui.add(Label::new(t.as_str()).selectable(false))
+    let r = egui::Area::new(egui::Id::unique("toast"))
+        .sense(Sense::click())
+        .order(egui::Order::Tooltip)
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -60.0])
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(Color32::from_rgb(0x30, 0x30, 0x30))
+                .stroke(Stroke::new(1.0, edge))
+                .corner_radius(4)
+                .inner_margin(Margin::symmetric(14, 9))
+                .show(ui, |ui| {
+                    ui.set_max_width(620.0);
+                    ui.add(Label::new(t.as_str()).selectable(false))
+                });
         });
-    });
     // Screen readers say it as well.
-    r.response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, t));
+    r.response.widget_info(|| WidgetInfo::labeled(Role::Label, true, t));
     if r.response.clicked() {
         a.toast = None;
     }
@@ -191,7 +201,7 @@ pub fn item(ui: &mut Ui, label: &str, keys: &str, on: bool, checked: bool) -> bo
     if checked {
         paint_icon(ui, "check", pos2(r.rect.left() + 11.0, r.rect.center().y), 10.0, MARK);
     }
-    r.widget_info(|| WidgetInfo::selected(WidgetType::Button, on, checked, label));
+    r.widget_info(|| WidgetInfo::selected(Role::Button, on, checked, label));
     if r.clicked() {
         ui.close();
         return true;
@@ -300,7 +310,9 @@ fn menus(a: &mut App, ui: &mut Ui) {
         if plain(ui, "Remove silence…", sound.is_some()) {
             a.open_silence(sound.unwrap().id.clone());
         }
-        let clip = a.first(Some(TrackKind::Video)).filter(|c| a.doc.p.media_of(c).is_some_and(|m| m.kind == MediaKind::Video && !m.path.is_empty()));
+        let clip = a
+            .first(Some(TrackKind::Video))
+            .filter(|c| a.doc.p.media_of(c).is_some_and(|m| m.kind == MediaKind::Video && !m.path.is_empty()));
         let clip_id = clip.map(|c| c.id.clone());
         let clip = a.first(Some(TrackKind::Video)).filter(|_| clip_id.is_some());
         if plain(ui, "Stabilize…", clip.is_some()) {
@@ -321,7 +333,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         if plain(ui, "Remove background…", id.is_some()) {
             a.ui.dialog = Some(Dialog::Matte { id: id.unwrap(), best: false });
         }
-        let many = a.ui.sel.iter().filter(|i| a.seq().track_of(i).is_some_and(|t| t.kind == TrackKind::Video)).count();
+        let many = a.sel_of(TrackKind::Video).len();
         if plain(ui, "Cut selected clips to the beat…", many > 1) {
             a.ui.dialog = Some(Dialog::Beat { every: 4 });
         }
@@ -450,7 +462,7 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
             let on = a.ui.workspace == k;
             let t = RichText::new(n).color(if on { Color32::WHITE } else { DIM });
             let b = ui.add_sized([w / 5.0 - 2.0, 24.0], Button::new(t).fill(if on { RAISE2 } else { Color32::TRANSPARENT }));
-            b.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, n));
+            b.widget_info(|| WidgetInfo::selected(Role::Button, true, on, n));
             if b.on_hover_text(a.hint(&format!("{n} workspace"), id)).clicked() {
                 a.workspace(k);
             }
@@ -469,7 +481,7 @@ pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
     ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * p.clamp(0.0, 1.0)), 3.0, Color32::from_rgb(0x5c, 0x4e, 0x22));
     let g = WidgetText::from(RichText::new(t).size(12.0)).into_galley(ui, Some(egui::TextWrapMode::Truncate), width - 14.0, Font::Body);
     ui.painter().galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, INK);
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, t));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, t));
     resp
 }
 fn tasks(a: &mut App, ui: &mut Ui) {

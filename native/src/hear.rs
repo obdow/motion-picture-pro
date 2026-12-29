@@ -101,7 +101,8 @@ pub fn align(a: &Source, b: &Source, t: &Task) -> Res<(f64, f64)> {
         }
         s / q.sqrt()
     };
-    let top = |l: &mut dyn Iterator<Item = i64>, step| l.map(|o| (o, fits(o, step))).fold((0, f64::MIN), |m, v| if v.1 > m.1 { v } else { m }).0;
+    let top =
+        |l: &mut dyn Iterator<Item = i64>, step| l.map(|o| (o, fits(o, step))).fold((0, f64::MIN), |m, v| if v.1 > m.1 { v } else { m }).0;
     let o = top(&mut (-R..=R).step_by(6), 7);
     let o = top(&mut (o - 6..=o + 6), 5);
     Ok(((lag * hop - o) as f64 / RATE as f64, score))
@@ -265,7 +266,17 @@ mod tests {
     #[test]
     fn a_steady_beat_is_found() {
         // A hit every half second, and a softer change of sound in between.
-        let on: Vec<f32> = (0..3000).map(|i| if i % 50 == 20 { 8.0 } else if i % 50 == 45 { 7.0 } else { 0.1 }).collect();
+        let on: Vec<f32> = (0..3000)
+            .map(|i| {
+                if i % 50 == 20 {
+                    8.0
+                } else if i % 50 == 45 {
+                    7.0
+                } else {
+                    0.1
+                }
+            })
+            .collect();
         let hit: Vec<f32> = (0..3000).map(|i| if i % 50 == 20 { 9.0 } else { 0.0 }).collect();
         let (t, bpm) = super::find_beats(&on, &hit, 100.0);
         assert!((bpm - 120.0).abs() < 1.0, "{bpm}");

@@ -94,17 +94,20 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         (g.path.0)(&mut q).is_some_and(|p| p.animated())
     });
     let room = ui.available_height() - if graph.is_some() { 226.0 } else { 0.0 };
-    ScrollArea::vertical().id_salt(("inspector", tab as u8)).max_height(room).min_scrolled_height(room).auto_shrink([false, false]).show(ui, |ui| {
-        Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| match (tab, &v, &snd) {
-            (Tab::Video, Some(v), _) => video(a, ui, v),
-            (Tab::Text, Some(v), _) if v.kind == ClipKind::Text => title(a, ui, v),
-            (Tab::Text, Some(v), _) => shape(a, ui, v),
-            (Tab::Effects, Some(v), _) => effects(a, ui, v),
-            (Tab::Masks, Some(v), _) => super::masks::panel(a, ui, v),
-            (Tab::Audio, _, Some(s)) => super::sound::clip(a, ui, s),
-            _ => speed(a, ui, &c),
-        });
-    });
+    ScrollArea::vertical().id_salt(("inspector", tab as u8)).max_height(room).min_scrolled_height(room).auto_shrink([false, false]).show(
+        ui,
+        |ui| {
+            Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| match (tab, &v, &snd) {
+                (Tab::Video, Some(v), _) => video(a, ui, v),
+                (Tab::Text, Some(v), _) if v.kind == ClipKind::Text => title(a, ui, v),
+                (Tab::Text, Some(v), _) => shape(a, ui, v),
+                (Tab::Effects, Some(v), _) => effects(a, ui, v),
+                (Tab::Masks, Some(v), _) => super::masks::panel(a, ui, v),
+                (Tab::Audio, _, Some(s)) => super::sound::clip(a, ui, s),
+                _ => speed(a, ui, &c),
+            });
+        },
+    );
     if let Some(g) = graph {
         curve(a, ui, &c, &g);
     }
@@ -119,7 +122,13 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, l: &[(T, &str)]) {
             let on = k == now;
             let g = ui.painter().layout_no_wrap((*t).into(), FontId::proportional(13.0), Color32::PLACEHOLDER);
             let (b, resp) = ui.allocate_exact_size(vec2(g.size().x + 15.0, 29.0), Sense::click());
-            let col = if on { Color32::WHITE } else if resp.hovered() { INK } else { DIM };
+            let col = if on {
+                Color32::WHITE
+            } else if resp.hovered() {
+                INK
+            } else {
+                DIM
+            };
             ui.painter().galley(b.center() - g.size() / 2.0, g, col);
             if on {
                 ui.painter().rect_filled(b.with_min_y(b.bottom() - 2.0), 0.0, MARK);
@@ -127,7 +136,7 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, l: &[(T, &str)]) {
             if resp.has_focus() {
                 ui.painter().rect_stroke(b.shrink(1.0), 2.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
             }
-            resp.widget_info(|| WidgetInfo::selected(WidgetType::Tab, true, on, *t));
+            resp.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, *t));
             if resp.clicked() {
                 *now = *k;
             }
@@ -137,8 +146,24 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, l: &[(T, &str)]) {
 
 // ---- video ---------------------------------------------------------------------------
 pub const BLENDS: [&str; 18] = [
-    "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "Color dodge", "Color burn", "Hard light", "Soft light", "Difference",
-    "Exclusion", "Add", "Subtract", "Hue", "Saturation", "Color", "Luminosity",
+    "Normal",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Darken",
+    "Lighten",
+    "Color dodge",
+    "Color burn",
+    "Hard light",
+    "Soft light",
+    "Difference",
+    "Exclusion",
+    "Add",
+    "Subtract",
+    "Hue",
+    "Saturation",
+    "Color",
+    "Luminosity",
 ];
 fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let (w, h) = (a.seq().width as f64, a.seq().height as f64);
@@ -170,7 +195,10 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             let (x, y) = row(ui, "Flip", |ui| (toggle(ui, c.tf.flip_h, "Horizontal"), toggle(ui, c.tf.flip_v, "Vertical")));
             put!(a, "Flip", x, |c, v| c.tf.flip_h = v);
             put!(a, "Flip", y, |c, v| c.tf.flip_v = v);
-            put!(a, "Motion blur", sld(ui, "Motion blur", c.tf.motion_blur, span(0.0, 200.0).def(0.0).unit("%")), |c, v| c.tf.motion_blur = v);
+            put!(a, "Motion blur", sld(ui, "Motion blur", c.tf.motion_blur, span(0.0, 200.0).def(0.0).unit("%")), |c, v| c
+                .tf
+                .motion_blur =
+                v);
             buttons(ui, |ui| {
                 if ui.button("Slow zoom").clicked() {
                     a.ken_burns();
@@ -184,13 +212,19 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             });
         });
     }
-    section(a, ui, "Blending", |_, _| (), |a, ui| {
-        anim!(a, ui, c, "Opacity", tf.opacity, span(0.0, 100.0).def(100.0).unit("%"));
-        if !layer {
-            let l: Vec<_> = Blend::ALL.iter().zip(BLENDS).map(|(b, n)| (*b, n.to_string())).collect();
-            put!(a, "Blend mode", row(ui, "Blend mode", |ui| choose(ui, "blend", &c.blend, &l, 0.0)), |c, v| c.blend = v);
-        }
-    });
+    section(
+        a,
+        ui,
+        "Blending",
+        |_, _| (),
+        |a, ui| {
+            anim!(a, ui, c, "Opacity", tf.opacity, span(0.0, 100.0).def(100.0).unit("%"));
+            if !layer {
+                let l: Vec<_> = Blend::ALL.iter().zip(BLENDS).map(|(b, n)| (*b, n.to_string())).collect();
+                put!(a, "Blend mode", row(ui, "Blend mode", |ui| choose(ui, "blend", &c.blend, &l, 0.0)), |c, v| c.blend = v);
+            }
+        },
+    );
     if !layer && c.kind != ClipKind::Text {
         let drag = |a: &mut App, ui: &mut Ui| {
             if link(ui, "Drag in viewer").clicked() {
@@ -207,27 +241,39 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         });
     }
     if c.kind == ClipKind::Solid {
-        section(a, ui, "Color", |_, _| (), |a, ui| {
-            let v = row(ui, "Fill", |ui| color(ui, c.color.as_deref().unwrap_or("#000000")));
-            put!(a, "Color", v, |c, v| c.color = Some(v.clone()));
-        });
+        section(
+            a,
+            ui,
+            "Color",
+            |_, _| (),
+            |a, ui| {
+                let v = row(ui, "Fill", |ui| color(ui, c.color.as_deref().unwrap_or("#000000")));
+                put!(a, "Color", v, |c, v| c.color = Some(v.clone()));
+            },
+        );
     }
     if c.kind == ClipKind::Media {
         cutout(a, ui, c);
     }
-    section(a, ui, "Color grade", |_, _| (), |a, ui| {
-        buttons(ui, |ui| {
-            if ui.button(if c.grade.is_some() { "Open color controls" } else { "Grade this clip" }).clicked() {
-                a.ensure_grade();
-                a.workspace(Workspace::Color);
-            }
-            if let Some(g) = &c.grade {
-                put!(a, "Toggle grade", toggle(ui, g.enabled, "On"), |c, v| if let Some(g) = &mut c.grade {
-                    Arc::make_mut(g).enabled = v
-                });
-            }
-        });
-    });
+    section(
+        a,
+        ui,
+        "Color grade",
+        |_, _| (),
+        |a, ui| {
+            buttons(ui, |ui| {
+                if ui.button(if c.grade.is_some() { "Open color controls" } else { "Grade this clip" }).clicked() {
+                    a.ensure_grade();
+                    a.workspace(Workspace::Color);
+                }
+                if let Some(g) = &c.grade {
+                    put!(a, "Toggle grade", toggle(ui, g.enabled, "On"), |c, v| if let Some(g) = &mut c.grade {
+                        Arc::make_mut(g).enabled = v
+                    });
+                }
+            });
+        },
+    );
 }
 pub fn ib_small(ui: &mut Ui, icon: &'static str, hint: &str) -> bool {
     icon_button(ui, Ib { icon, hint: hint.into(), on: false, enabled: true, size: 11.0 }).clicked()
@@ -257,7 +303,12 @@ fn ready(a: &mut App, fade: bool) {
 pub fn progress(ui: &mut Ui, t: &crate::work::Task) {
     let p = t.progress();
     ui.horizontal(|ui| {
-        super::shell::bar(ui, &format!("{}, {:.0}%", t.label.split(" in ").next().unwrap_or(""), p * 100.0), p, ui.available_width() - 60.0);
+        super::shell::bar(
+            ui,
+            &format!("{}, {:.0}%", t.label.split(" in ").next().unwrap_or(""), p * 100.0),
+            p,
+            ui.available_width() - 60.0,
+        );
         if link(ui, "Cancel").clicked() {
             t.stop();
         }
@@ -290,7 +341,8 @@ fn cutout(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             }
             return;
         };
-        let l = options(&[(MatteMode::Remove, "Person only"), (MatteMode::Blur, "Blurred background"), (MatteMode::Person, "Background only")]);
+        let l =
+            options(&[(MatteMode::Remove, "Person only"), (MatteMode::Blur, "Blurred background"), (MatteMode::Person, "Background only")]);
         let m = |c: &mut Clip, f: &dyn Fn(&mut Matte)| c.matte.as_mut().into_iter().for_each(f);
         put!(a, "Background mode", row(ui, "Show", |ui| choose(ui, "matte", &q.mode, &l, 0.0)), |c, v| m(c, &|q| q.mode = v));
         if q.mode == MatteMode::Blur {
@@ -331,7 +383,7 @@ fn effects(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 if resp.drag_stopped() {
                     dropped = ui.input(|k| k.pointer.latest_pos()).map(|p| (i, p.y));
                 }
-                resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Drag to reorder"));
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Drag to reorder"));
                 resp.on_hover_cursor(CursorIcon::Grab).on_hover_text("Drag to reorder");
             }
         };
@@ -361,7 +413,9 @@ fn param(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, p: &PDef) {
     let (id, k) = (e.id.clone(), p.k.clone());
     let one = [c.id.clone()];
     let set = |a: &mut App, v: Value| {
-        a.patch(&p.label, &one, true, |c| c.effects.iter_mut().filter(|x| x.id == id).for_each(|x| _ = x.params.insert(k.clone(), v.clone())))
+        a.patch(&p.label, &one, true, |c| {
+            c.effects.iter_mut().filter(|x| x.id == id).for_each(|x| _ = x.params.insert(k.clone(), v.clone()))
+        })
     };
     match p.kind {
         PKind::Num => {
@@ -451,73 +505,94 @@ fn speed(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         });
     };
     let show_graph = |a: &mut App| {
-        a.ui.graph = Some(Graph { label: "Speed".into(), path: path(|c| Some(&mut c.speed)), min: 0.05, max: 20.0 });
+        a.ui.graph = Some(Graph { label: "Speed".into(), path: path(|c| Some(&mut c.speed)) });
     };
-    section(a, ui, "Constant speed", |_, _| (), |a, ui| {
-        if ramp {
-            note(ui, "This clip uses a speed ramp. Remove it to set one speed.");
-        } else if let Some(v) = sld(ui, "Speed", now, span(10.0, 800.0).def(100.0).unit("%").log()) {
-            set(a, v);
-        }
-        buttons(ui, |ui| {
-            for v in [25, 50, 100, 150, 200, 400] {
-                if little(ui, &format!("{v}%")) {
-                    set(a, v as f64);
-                }
+    section(
+        a,
+        ui,
+        "Constant speed",
+        |_, _| (),
+        |a, ui| {
+            if ramp {
+                note(ui, "This clip uses a speed ramp. Remove it to set one speed.");
+            } else if let Some(v) = sld(ui, "Speed", now, span(10.0, 800.0).def(100.0).unit("%").log()) {
+                set(a, v);
             }
-        });
-        row(ui, "Length", |ui| ui.label(timecode(c.dur, a.seq().fps)));
-        if let Some(v) = row(ui, "Later clips", |ui| toggle(ui, ripple, "Move to make room")) {
-            ui.data_mut(|d| d.insert_temp(ripple_id, v));
-        }
-        if let Some(v) = row(ui, "Direction", |ui| toggle(ui, c.reverse, "Play backwards")) {
-            a.patch("Reverse", &both, false, |c| c.reverse = v);
-        }
-        if let Some(v) = row(ui, "Pitch", |ui| toggle(ui, c.audio.preserve_pitch, "Keep voices natural")) {
-            a.patch("Keep pitch", &both, false, |c| c.audio.preserve_pitch = v);
-        }
-    });
-    section(a, ui, "Speed ramp", |_, _| (), |a, ui| {
-        buttons(ui, |ui| {
-            for (k, l, _) in RAMPS {
-                if little(ui, l) {
-                    let (lim, fps) = (Limits::of(&a.doc.p), a.fps());
-                    a.patch("Speed ramp", &both, false, |q| {
-                        q.ramp(k);
-                        q.dur = q.dur.min(lim.max_dur(q, fps));
+            buttons(ui, |ui| {
+                for v in [25, 50, 100, 150, 200, 400] {
+                    if little(ui, &format!("{v}%")) {
+                        set(a, v as f64);
+                    }
+                }
+            });
+            row(ui, "Length", |ui| ui.label(timecode(c.dur, a.seq().fps)));
+            if let Some(v) = row(ui, "Later clips", |ui| toggle(ui, ripple, "Move to make room")) {
+                ui.data_mut(|d| d.insert_temp(ripple_id, v));
+            }
+            if let Some(v) = row(ui, "Direction", |ui| toggle(ui, c.reverse, "Play backwards")) {
+                a.patch("Reverse", &both, false, |c| c.reverse = v);
+            }
+            if let Some(v) = row(ui, "Pitch", |ui| toggle(ui, c.audio.preserve_pitch, "Keep voices natural")) {
+                a.patch("Keep pitch", &both, false, |c| c.audio.preserve_pitch = v);
+            }
+        },
+    );
+    section(
+        a,
+        ui,
+        "Speed ramp",
+        |_, _| (),
+        |a, ui| {
+            buttons(ui, |ui| {
+                for (k, l, _) in RAMPS {
+                    if little(ui, l) {
+                        let (lim, fps) = (Limits::of(&a.doc.p), a.fps());
+                        a.patch("Speed ramp", &both, false, |q| {
+                            q.ramp(k);
+                            q.dur = q.dur.min(lim.max_dur(q, fps));
+                        });
+                        show_graph(a);
+                    }
+                }
+            });
+            buttons(ui, |ui| {
+                if ramp {
+                    if ui.button("Edit speed graph").clicked() {
+                        show_graph(a);
+                    }
+                    if ui.button("Remove ramp").clicked() {
+                        a.patch("Remove ramp", &both, false, |c| c.speed = 1.0.into());
+                    }
+                } else if ui.button("Draw your own").clicked() {
+                    a.patch("Speed ramp", &both, false, |c| {
+                        let v = c.speed.at(0.0);
+                        let k = |t: i64| Key { t: t as f64, v, e: Ease::Ease };
+                        c.speed = Param::Keys(Arc::new(vec![k(0), k(c.dur / 2), k(c.dur)]));
                     });
                     show_graph(a);
                 }
-            }
-        });
-        buttons(ui, |ui| {
-            if ramp {
-                if ui.button("Edit speed graph").clicked() {
-                    show_graph(a);
-                }
-                if ui.button("Remove ramp").clicked() {
-                    a.patch("Remove ramp", &both, false, |c| c.speed = 1.0.into());
-                }
-            } else if ui.button("Draw your own").clicked() {
-                a.patch("Speed ramp", &both, false, |c| {
-                    let v = c.speed.at(0.0);
-                    let k = |t: i64| Key { t: t as f64, v, e: Ease::Ease };
-                    c.speed = Param::Keys(Arc::new(vec![k(0), k(c.dur / 2), k(c.dur)]));
-                });
-                show_graph(a);
-            }
-        });
-    });
+            });
+        },
+    );
     if kind == Some(MediaKind::Video) {
-        section(a, ui, "Slow motion quality", |_, _| (), |a, ui| {
-            if let Some(v) = row(ui, "In-between", |ui| toggle(ui, c.frame_blend, "Blend neighboring frames")) {
-                a.patch("Frame blending", &both, false, |c| c.frame_blend = v);
-            }
-            note(ui, "Smooth motion draws new frames between the real ones. It runs in the background and can take several minutes for each clip.");
-            if ui.add_enabled(!ramp && now < 100.0, Button::new("Create smooth motion")).clicked() {
-                a.smooth_slow(c.id.clone());
-            }
-        });
+        section(
+            a,
+            ui,
+            "Slow motion quality",
+            |_, _| (),
+            |a, ui| {
+                if let Some(v) = row(ui, "In-between", |ui| toggle(ui, c.frame_blend, "Blend neighboring frames")) {
+                    a.patch("Frame blending", &both, false, |c| c.frame_blend = v);
+                }
+                note(
+                    ui,
+                    "Smooth motion draws new frames between the real ones. It runs in the background and can take several minutes for each clip.",
+                );
+                if ui.add_enabled(!ramp && now < 100.0, Button::new("Create smooth motion")).clicked() {
+                    a.smooth_slow(c.id.clone());
+                }
+            },
+        );
     }
 }
 
@@ -564,75 +639,109 @@ pub fn style_rows(a: &mut App, ui: &mut Ui, s: &TextStyle, cap: bool, set: &dyn 
             }
         };
     }
-    section(a, ui, "Type", |_, _| (), |a, ui| {
-        if let Some(v) = row(ui, "Font", |ui| font_pick(ui, &s.font)) {
-            set(a, "Font", &|q| q.font = v.clone());
-        }
-        let w = [(300, "Light"), (400, "Regular"), (500, "Medium"), (600, "Semibold"), (700, "Bold"), (800, "Extra bold"), (900, "Black")];
-        row(ui, "Weight", |ui| {
-            if let Some(v) = choose(ui, "weight", &(s.weight as i32), &options(&w), 100.0) {
-                set(a, "Weight", &|q| q.weight = v as f64);
+    section(
+        a,
+        ui,
+        "Type",
+        |_, _| (),
+        |a, ui| {
+            if let Some(v) = row(ui, "Font", |ui| font_pick(ui, &s.font)) {
+                set(a, "Font", &|q| q.font = v.clone());
             }
-            if let Some(v) = toggle(ui, s.italic, "Italic") {
-                set(a, "Italic", &|q| q.italic = v);
-            }
-        });
-        num!(a, ui, "Size", size, span(8.0, 500.0).def(96.0));
-        num!(a, ui, "Letter spacing", tracking, span(-100.0, 500.0).def(0.0));
-        num!(a, ui, "Line spacing", leading, span(0.6, 2.5).step(0.01).def(1.15));
-        num!(a, ui, "Wrap width", max_width, span(10.0, 100.0).def(85.0).unit("%"));
-        let l = [(crate::model::Align::Left, "Left"), (crate::model::Align::Center, "Center"), (crate::model::Align::Right, "Right")];
-        if let Some(v) = row(ui, "Align", |ui| seg(ui, s.align, &l)) {
-            set(a, "Align", &|q| q.align = v);
-        }
-        if !cap && let Some(v) = row(ui, "Anchor", |ui| seg(ui, s.valign, &[(VAlign::Top, "Top"), (VAlign::Middle, "Middle"), (VAlign::Bottom, "Bottom")])) {
-            set(a, "Anchor", &|q| q.valign = v);
-        }
-        if let Some(v) = row(ui, "Capitals", |ui| toggle(ui, s.upper, "All capitals")) {
-            set(a, "Capitals", &|q| q.upper = v);
-        }
-    });
-    section(a, ui, "Fill and outline", |_, _| (), |a, ui| {
-        tint!(a, ui, "Color", color);
-        if !cap {
-            row(ui, "Gradient", |ui| {
-                if let Some(v) = toggle(ui, s.gradient, "") {
-                    set(a, "Gradient", &|q| q.gradient = v);
+            let w =
+                [(300, "Light"), (400, "Regular"), (500, "Medium"), (600, "Semibold"), (700, "Bold"), (800, "Extra bold"), (900, "Black")];
+            row(ui, "Weight", |ui| {
+                if let Some(v) = choose(ui, "weight", &(s.weight as i32), &options(&w), 100.0) {
+                    set(a, "Weight", &|q| q.weight = v as f64);
                 }
-                if s.gradient && let Some(v) = color(ui, &s.color2) {
-                    set(a, "Gradient", &|q| q.color2 = v.clone());
+                if let Some(v) = toggle(ui, s.italic, "Italic") {
+                    set(a, "Italic", &|q| q.italic = v);
                 }
             });
-        }
-        num!(a, ui, "Outline", stroke, span(0.0, 40.0).step(0.5).def(0.0));
-        if s.stroke > 0.0 {
-            tint!(a, ui, "Outline color", stroke_color);
-        }
-    });
-    section(a, ui, "Shadow", |_, _| (), |a, ui| {
-        num!(a, ui, "Softness", shadow, span(0.0, 100.0).def(0.0));
-        if s.shadow > 0.0 {
-            tint!(a, ui, "Shadow color", shadow_color);
-            num!(a, ui, "Offset X", shadow_x, span(-100.0, 100.0).def(0.0));
-            num!(a, ui, "Offset Y", shadow_y, span(-100.0, 100.0).def(4.0));
-        }
-    });
-    section(a, ui, "Background", |_, _| (), |a, ui| {
-        row(ui, "Show", |ui| {
-            if let Some(v) = toggle(ui, s.boxed, "") {
-                set(a, "Background", &|q| q.boxed = v);
+            num!(a, ui, "Size", size, span(8.0, 500.0).def(96.0));
+            num!(a, ui, "Letter spacing", tracking, span(-100.0, 500.0).def(0.0));
+            num!(a, ui, "Line spacing", leading, span(0.6, 2.5).step(0.01).def(1.15));
+            num!(a, ui, "Wrap width", max_width, span(10.0, 100.0).def(85.0).unit("%"));
+            let l = [(crate::model::Align::Left, "Left"), (crate::model::Align::Center, "Center"), (crate::model::Align::Right, "Right")];
+            if let Some(v) = row(ui, "Align", |ui| seg(ui, s.align, &l)) {
+                set(a, "Align", &|q| q.align = v);
             }
-            if s.boxed && !cap && let Some(v) = toggle(ui, s.box_full, "Full width") {
-                set(a, "Background", &|q| q.box_full = v);
+            if !cap
+                && let Some(v) = row(ui, "Anchor", |ui| {
+                    seg(ui, s.valign, &[(VAlign::Top, "Top"), (VAlign::Middle, "Middle"), (VAlign::Bottom, "Bottom")])
+                })
+            {
+                set(a, "Anchor", &|q| q.valign = v);
             }
-        });
-        if s.boxed {
-            tint!(a, ui, "Box color", box_color);
-            num!(a, ui, "Box opacity", box_opacity, span(0.0, 100.0).def(80.0).unit("%"));
-            num!(a, ui, "Padding", box_pad, span(0.0, 200.0).def(24.0));
-            num!(a, ui, "Corners", box_radius, span(0.0, 100.0).def(8.0));
-        }
-    });
+            if let Some(v) = row(ui, "Capitals", |ui| toggle(ui, s.upper, "All capitals")) {
+                set(a, "Capitals", &|q| q.upper = v);
+            }
+        },
+    );
+    section(
+        a,
+        ui,
+        "Fill and outline",
+        |_, _| (),
+        |a, ui| {
+            tint!(a, ui, "Color", color);
+            if !cap {
+                row(ui, "Gradient", |ui| {
+                    if let Some(v) = toggle(ui, s.gradient, "") {
+                        set(a, "Gradient", &|q| q.gradient = v);
+                    }
+                    if s.gradient
+                        && let Some(v) = color(ui, &s.color2)
+                    {
+                        set(a, "Gradient", &|q| q.color2 = v.clone());
+                    }
+                });
+            }
+            num!(a, ui, "Outline", stroke, span(0.0, 40.0).step(0.5).def(0.0));
+            if s.stroke > 0.0 {
+                tint!(a, ui, "Outline color", stroke_color);
+            }
+        },
+    );
+    section(
+        a,
+        ui,
+        "Shadow",
+        |_, _| (),
+        |a, ui| {
+            num!(a, ui, "Softness", shadow, span(0.0, 100.0).def(0.0));
+            if s.shadow > 0.0 {
+                tint!(a, ui, "Shadow color", shadow_color);
+                num!(a, ui, "Offset X", shadow_x, span(-100.0, 100.0).def(0.0));
+                num!(a, ui, "Offset Y", shadow_y, span(-100.0, 100.0).def(4.0));
+            }
+        },
+    );
+    section(
+        a,
+        ui,
+        "Background",
+        |_, _| (),
+        |a, ui| {
+            row(ui, "Show", |ui| {
+                if let Some(v) = toggle(ui, s.boxed, "") {
+                    set(a, "Background", &|q| q.boxed = v);
+                }
+                if s.boxed
+                    && !cap
+                    && let Some(v) = toggle(ui, s.box_full, "Full width")
+                {
+                    set(a, "Background", &|q| q.box_full = v);
+                }
+            });
+            if s.boxed {
+                tint!(a, ui, "Box color", box_color);
+                num!(a, ui, "Box opacity", box_opacity, span(0.0, 100.0).def(80.0).unit("%"));
+                num!(a, ui, "Padding", box_pad, span(0.0, 200.0).def(24.0));
+                num!(a, ui, "Corners", box_radius, span(0.0, 100.0).def(8.0));
+            }
+        },
+    );
 }
 fn title(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let Some(t) = c.text.as_ref() else { return };
@@ -646,73 +755,96 @@ fn title(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     ui.add_space(4.0);
     let up = |a: &mut App, n: &str, f: &dyn Fn(&mut TextProps)| a.tune(n, |c| c.text.as_mut().into_iter().for_each(f));
     style_rows(a, ui, &t.style, false, &|a, n, f| up(a, n, &|t| f(&mut t.style)));
-    section(a, ui, "Animation", |_, _| (), |a, ui| {
-        use TextAnim::*;
-        let l = options(&[
-            (None, "None"),
-            (Fade, "Fade"),
-            (SlideUp, "Slide up"),
-            (SlideDown, "Slide down"),
-            (SlideLeft, "Slide sideways"),
-            (Pop, "Pop"),
-            (Rise, "Rise from line"),
-            (Blur, "Blur"),
-            (Spin, "Spin"),
-            (Typewriter, "Typewriter"),
-        ]);
-        if let Some(v) = row(ui, "In", |ui| choose(ui, "anim in", &t.anim_in, &l, 0.0)) {
-            up(a, "Animate in", &|t| t.anim_in = v);
-        }
-        if let Some(v) = row(ui, "Out", |ui| choose(ui, "anim out", &t.anim_out, &l, 0.0)) {
-            up(a, "Animate out", &|t| t.anim_out = v);
-        }
-        if let Some(v) = row(ui, "Move by", |ui| seg(ui, t.anim_unit, &[(Unit::All, "All"), (Unit::Line, "Line"), (Unit::Word, "Word"), (Unit::Char, "Letter")])) {
-            up(a, "Animate by", &|t| t.anim_unit = v);
-        }
-        if let Some(v) = sld(ui, "Length", t.anim_dur, span(1.0, 90.0).def(12.0).unit("fr")) {
-            up(a, "Animation length", &|t| t.anim_dur = v);
-        }
-        if let Some(v) = sld(ui, "Stagger", t.stagger, span(0.0, 30.0).def(2.0).unit("fr")) {
-            up(a, "Animation stagger", &|t| t.stagger = v);
-        }
-    });
+    section(
+        a,
+        ui,
+        "Animation",
+        |_, _| (),
+        |a, ui| {
+            use TextAnim::*;
+            let l = options(&[
+                (None, "None"),
+                (Fade, "Fade"),
+                (SlideUp, "Slide up"),
+                (SlideDown, "Slide down"),
+                (SlideLeft, "Slide sideways"),
+                (Pop, "Pop"),
+                (Rise, "Rise from line"),
+                (Blur, "Blur"),
+                (Spin, "Spin"),
+                (Typewriter, "Typewriter"),
+            ]);
+            if let Some(v) = row(ui, "In", |ui| choose(ui, "anim in", &t.anim_in, &l, 0.0)) {
+                up(a, "Animate in", &|t| t.anim_in = v);
+            }
+            if let Some(v) = row(ui, "Out", |ui| choose(ui, "anim out", &t.anim_out, &l, 0.0)) {
+                up(a, "Animate out", &|t| t.anim_out = v);
+            }
+            if let Some(v) = row(ui, "Move by", |ui| {
+                seg(ui, t.anim_unit, &[(Unit::All, "All"), (Unit::Line, "Line"), (Unit::Word, "Word"), (Unit::Char, "Letter")])
+            }) {
+                up(a, "Animate by", &|t| t.anim_unit = v);
+            }
+            if let Some(v) = sld(ui, "Length", t.anim_dur, span(1.0, 90.0).def(12.0).unit("fr")) {
+                up(a, "Animation length", &|t| t.anim_dur = v);
+            }
+            if let Some(v) = sld(ui, "Stagger", t.stagger, span(0.0, 30.0).def(2.0).unit("fr")) {
+                up(a, "Animation stagger", &|t| t.stagger = v);
+            }
+        },
+    );
 }
 fn shape(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let Some(s) = c.shape.as_ref() else { return };
     let up = |a: &mut App, n: &str, f: &dyn Fn(&mut ShapeProps)| a.tune(n, |c| c.shape.as_mut().into_iter().for_each(f));
     let line = matches!(s.shape, ShapeKind::Line | ShapeKind::Arrow);
-    section(a, ui, "Shape", |_, _| (), |a, ui| {
-        use ShapeKind::*;
-        let l = options(&[(Rect, "Rectangle"), (Ellipse, "Ellipse"), (Triangle, "Triangle"), (Star, "Star"), (Line, "Line"), (Arrow, "Arrow")]);
-        if let Some(v) = row(ui, "Kind", |ui| choose(ui, "shape", &s.shape, &l, 0.0)) {
-            up(a, "Shape", &|s| s.shape = v);
-        }
-        if let Some(v) = sld(ui, "Width", s.w, span(2.0, 3840.0)) {
-            up(a, "Width", &|s| s.w = v);
-        }
-        if let Some(v) = sld(ui, "Height", s.h, span(2.0, 2160.0)) {
-            up(a, "Height", &|s| s.h = v);
-        }
-        if s.shape == Rect && let Some(v) = sld(ui, "Corners", s.radius, span(0.0, 500.0).def(0.0)) {
-            up(a, "Corners", &|s| s.radius = v);
-        }
-        if !line {
-            row(ui, "Fill", |ui| {
-                if let Some(v) = toggle(ui, s.fill_on, "") {
-                    up(a, "Fill", &|s| s.fill_on = v);
-                }
-                if let Some(v) = color(ui, &s.fill) {
-                    up(a, "Fill", &|s| s.fill = v.clone());
-                }
-            });
-        }
-        if let Some(v) = sld(ui, if line { "Thickness" } else { "Outline" }, s.stroke_w, span(0.0, 100.0).def(0.0)) {
-            up(a, "Outline", &|s| s.stroke_w = v);
-        }
-        if let Some(v) = row(ui, if line { "Color" } else { "Outline color" }, |ui| color(ui, &s.stroke)) {
-            up(a, "Outline color", &|s| s.stroke = v.clone());
-        }
-    });
+    section(
+        a,
+        ui,
+        "Shape",
+        |_, _| (),
+        |a, ui| {
+            use ShapeKind::*;
+            let l = options(&[
+                (Rect, "Rectangle"),
+                (Ellipse, "Ellipse"),
+                (Triangle, "Triangle"),
+                (Star, "Star"),
+                (Line, "Line"),
+                (Arrow, "Arrow"),
+            ]);
+            if let Some(v) = row(ui, "Kind", |ui| choose(ui, "shape", &s.shape, &l, 0.0)) {
+                up(a, "Shape", &|s| s.shape = v);
+            }
+            if let Some(v) = sld(ui, "Width", s.w, span(2.0, 3840.0)) {
+                up(a, "Width", &|s| s.w = v);
+            }
+            if let Some(v) = sld(ui, "Height", s.h, span(2.0, 2160.0)) {
+                up(a, "Height", &|s| s.h = v);
+            }
+            if s.shape == Rect
+                && let Some(v) = sld(ui, "Corners", s.radius, span(0.0, 500.0).def(0.0))
+            {
+                up(a, "Corners", &|s| s.radius = v);
+            }
+            if !line {
+                row(ui, "Fill", |ui| {
+                    if let Some(v) = toggle(ui, s.fill_on, "") {
+                        up(a, "Fill", &|s| s.fill_on = v);
+                    }
+                    if let Some(v) = color(ui, &s.fill) {
+                        up(a, "Fill", &|s| s.fill = v.clone());
+                    }
+                });
+            }
+            if let Some(v) = sld(ui, if line { "Thickness" } else { "Outline" }, s.stroke_w, span(0.0, 100.0).def(0.0)) {
+                up(a, "Outline", &|s| s.stroke_w = v);
+            }
+            if let Some(v) = row(ui, if line { "Color" } else { "Outline color" }, |ui| color(ui, &s.stroke)) {
+                up(a, "Outline color", &|s| s.stroke = v.clone());
+            }
+        },
+    );
 }
 
 // ---- transitions ---------------------------------------------------------------------
@@ -731,46 +863,54 @@ fn trans(a: &mut App, ui: &mut Ui, t: &Arc<Track>, x: &Transition) {
     Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.label(bold(if sound { "Crossfade" } else { &d.name }));
         ui.add_space(4.0);
-        section(a, ui, "Transition", |_, _| (), |a, ui| {
-            if let Some(v) = sld(ui, "Length", x.dur as f64 / fps, span(0.05, 5.0).step(0.01).def(0.6).unit("s")) {
-                up(a, "Transition length", &|y| y.dur = ((v * fps).round() as i64).max(2));
-            }
-            if sound {
-                let l = options(&[("xfade", "Constant power"), ("xgain", "Constant gain")]);
-                if let Some(v) = row(ui, "Curve", |ui| choose(ui, "curve", &x.kind.as_str(), &l, 0.0)) {
-                    up(a, "Crossfade curve", &|y| y.kind = v.into());
+        section(
+            a,
+            ui,
+            "Transition",
+            |_, _| (),
+            |a, ui| {
+                if let Some(v) = sld(ui, "Length", x.dur as f64 / fps, span(0.05, 5.0).step(0.01).def(0.6).unit("s")) {
+                    up(a, "Transition length", &|y| y.dur = ((v * fps).round() as i64).max(2));
                 }
-            } else {
-                let l: Vec<_> = LOOKS.transitions.iter().map(|t| (t.kind.clone(), t.name.clone())).collect();
-                if let Some(v) = row(ui, "Style", |ui| choose(ui, "style", &d.kind, &l, 0.0)) {
-                    up(a, "Transition style", &|y| (y.kind, y.params) = (v.clone(), Default::default()));
-                }
-                for p in &d.params {
-                    let v = x.params.get(&p.k).cloned().unwrap_or_else(|| p.usual());
-                    let n = value_num(&v);
-                    let new = match p.kind {
-                        PKind::Num => {
-                            let s = Span { min: p.min, max: p.max, step: p.step, def: usual_num(p), unit: &p.unit, log: false };
-                            sld(ui, &p.label, n, s).map(|v| Value::P(v.into()))
+                if sound {
+                    let l = options(&[("xfade", "Constant power"), ("xgain", "Constant gain")]);
+                    if let Some(v) = row(ui, "Curve", |ui| choose(ui, "curve", &x.kind.as_str(), &l, 0.0)) {
+                        up(a, "Crossfade curve", &|y| y.kind = v.into());
+                    }
+                } else {
+                    let l: Vec<_> = LOOKS.transitions.iter().map(|t| (t.kind.clone(), t.name.clone())).collect();
+                    if let Some(v) = row(ui, "Style", |ui| choose(ui, "style", &d.kind, &l, 0.0)) {
+                        up(a, "Transition style", &|y| (y.kind, y.params) = (v.clone(), Default::default()));
+                    }
+                    for p in &d.params {
+                        let v = x.params.get(&p.k).cloned().unwrap_or_else(|| p.usual());
+                        let n = value_num(&v);
+                        let new = match p.kind {
+                            PKind::Num => {
+                                let s = Span { min: p.min, max: p.max, step: p.step, def: usual_num(p), unit: &p.unit, log: false };
+                                sld(ui, &p.label, n, s).map(|v| Value::P(v.into()))
+                            }
+                            PKind::Color => {
+                                row(ui, &p.label, |ui| color(ui, if let Value::Text(t) = &v { t } else { "#000000" })).map(Value::Text)
+                            }
+                            PKind::Bool => row(ui, &p.label, |ui| toggle(ui, n > 0.5, "")).map(|v| Value::P((v as u8 as f64).into())),
+                            PKind::Select => {
+                                let l: Vec<_> = p.opts.iter().enumerate().map(|(i, o)| (i, o.clone())).collect();
+                                row(ui, &p.label, |ui| choose(ui, &p.k, &(n as usize), &l, 0.0)).map(|v| Value::P((v as f64).into()))
+                            }
+                        };
+                        if let Some(v) = new {
+                            up(a, &p.label, &|y| _ = y.params.insert(p.k.clone(), v.clone()));
                         }
-                        PKind::Color => row(ui, &p.label, |ui| color(ui, if let Value::Text(t) = &v { t } else { "#000000" })).map(Value::Text),
-                        PKind::Bool => row(ui, &p.label, |ui| toggle(ui, n > 0.5, "")).map(|v| Value::P((v as u8 as f64).into())),
-                        PKind::Select => {
-                            let l: Vec<_> = p.opts.iter().enumerate().map(|(i, o)| (i, o.clone())).collect();
-                            row(ui, &p.label, |ui| choose(ui, &p.k, &(n as usize), &l, 0.0)).map(|v| Value::P((v as f64).into()))
-                        }
-                    };
-                    if let Some(v) = new {
-                        up(a, &p.label, &|y| _ = y.params.insert(p.k.clone(), v.clone()));
                     }
                 }
-            }
-            buttons(ui, |ui| {
-                if ui.button("Remove").clicked() {
-                    a.delete(false);
-                }
-            });
-        });
+                buttons(ui, |ui| {
+                    if ui.button("Remove").clicked() {
+                        a.delete(false);
+                    }
+                });
+            },
+        );
     });
 }
 
@@ -843,7 +983,9 @@ fn curve(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Graph) {
     let next = keys.get(sel + 1).copied();
     let bz = next.and_then(|_| bezier(now.e));
     let handles: Vec<Pos2> = match (next, bz) {
-        (Some(m), Some(b)) => [(0, 1), (2, 3)].map(|(i, j)| pos2(x(now.t + (m.t - now.t) * b[i]), y(now.v + (m.v - now.v) * b[j]))).to_vec(),
+        (Some(m), Some(b)) => {
+            [(0, 1), (2, 3)].map(|(i, j)| pos2(x(now.t + (m.t - now.t) * b[i]), y(now.v + (m.v - now.v) * b[j]))).to_vec()
+        }
         _ => vec![],
     };
     if let (Some(m), [h0, h1]) = (next, &handles[..]) {
@@ -859,7 +1001,7 @@ fn curve(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Graph) {
         let d = [vec2(0.0, -6.0), vec2(6.0, 0.0), vec2(0.0, 6.0), vec2(-6.0, 0.0)].map(|v| q + v);
         p.add(Shape::convex_polygon(d.to_vec(), if i == sel { MARK } else { Color32::from_gray(0xe8) }, Stroke::NONE));
     }
-    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Canvas, true, format!("Graph of {}", g.label)));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Graph of {}", g.label)));
     let put = |a: &mut App, label: &str, l: Vec<Key>| {
         a.patch(label, &ids, true, |c| {
             if let Some(p) = (g.path.0)(c).filter(|p| p.animated()) {
@@ -867,7 +1009,7 @@ fn curve(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Graph) {
             }
         })
     };
-    let mut choose_key = |ui: &Ui, i: usize| ui.data_mut(|d| d.insert_temp(sel_id, i));
+    let choose_key = |ui: &Ui, i: usize| ui.data_mut(|d| d.insert_temp(sel_id, i));
     if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
         let shift = ui.input(|i| i.modifiers.shift);
         if let Some(h) = &pull {
@@ -927,7 +1069,8 @@ fn curve(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Graph) {
     ui.horizontal_wrapped(|ui| {
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        for (e, l) in [(Ease::Linear, "Linear"), (Ease::Ease, "Ease"), (Ease::In, "Ease in"), (Ease::Out, "Ease out"), (Ease::Hold, "Hold")] {
+        for (e, l) in [(Ease::Linear, "Linear"), (Ease::Ease, "Ease"), (Ease::In, "Ease in"), (Ease::Out, "Ease out"), (Ease::Hold, "Hold")]
+        {
             let on = now.e == e;
             let b = Button::new(RichText::new(l).size(12.0)).fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 });
             if ui.add(b).clicked() {

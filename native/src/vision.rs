@@ -505,7 +505,8 @@ impl Vision {
             let r = self.models.run(&faces, &[("input", &tensor(inp, &[1, 3, N as i64, N as i64]))])?;
             let round = |v: f32| (v as f64 * 1e4).round() / 1e4;
             let (wf, hf) = (w as f32, h as f32);
-            let f: Vec<[f64; 5]> = boxes(&r, N, 0.6).iter().map(|f| [f[0] / wf, f[1] / hf, f[2] / wf, f[3] / hf, f[4]].map(round)).collect();
+            let f: Vec<[f64; 5]> =
+                boxes(&r, N, 0.6).iter().map(|f| [f[0] / wf, f[1] / hf, f[2] / wf, f[3] / hf, f[4]].map(round)).collect();
             let mut g = vec![0f32; G * gh];
             for (c, o) in g.iter_mut().enumerate() {
                 let (x, y) = (c % G, c / G);
@@ -570,7 +571,8 @@ impl Vision {
                 (0..3).for_each(|k| d[q + k * px] = c[k] as f32 / 255.0);
             }
             let src = tensor(d, &[1, 3, h as i64, w as i64]);
-            let feed = [("src", &src), ("r1i", &mem[0]), ("r2i", &mem[1]), ("r3i", &mem[2]), ("r4i", &mem[3]), ("downsample_ratio", &ratio)];
+            let feed =
+                [("src", &src), ("r1i", &mem[0]), ("r2i", &mem[1]), ("r3i", &mem[2]), ("r4i", &mem[3]), ("downsample_ratio", &ratio)];
             let mut r = self.models.run(&file, &feed)?;
             film.gray(&bytes(&r["pha"].d.iter().map(|v| v.clamp(0.0, 1.0)).collect::<Vec<_>>()))?;
             mem = ["r1o", "r2o", "r3o", "r4o"].iter().filter_map(|k| r.remove(*k)).collect();
@@ -601,7 +603,9 @@ fn boxes(out: &HashMap<String, Tensor>, side: usize, th: f32) -> Vec<[f32; 5]> {
     let mut k: Vec<[f32; 5]> = vec![];
     for f in l {
         let over = |g: &[f32; 5]| {
-            let side = |i: usize| ((f[i] + f[i + 2] / 2.0).min(g[i] + g[i + 2] / 2.0) - (f[i] - f[i + 2] / 2.0).max(g[i] - g[i + 2] / 2.0)).max(0.0);
+            let side = |i: usize| {
+                ((f[i] + f[i + 2] / 2.0).min(g[i] + g[i + 2] / 2.0) - (f[i] - f[i + 2] / 2.0).max(g[i] - g[i + 2] / 2.0)).max(0.0)
+            };
             let v = side(0) * side(1);
             v / (f[2] * f[3] + g[2] * g[3] - v) > 0.35
         };

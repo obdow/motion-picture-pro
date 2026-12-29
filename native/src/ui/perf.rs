@@ -1,7 +1,7 @@
 //! The performance window, the small numbers at the top, and the note under the picture.
-use std::collections::VecDeque;
 use super::pre::*;
 use crate::perf::{Fix, Page, Rules, Sample};
+use std::collections::VecDeque;
 
 const BLUE: Color32 = Color32::from_rgb(0x6a, 0x9b, 0xe0);
 fn gb(b: f64) -> String {
@@ -29,7 +29,13 @@ pub fn readout(a: &mut App, ui: &mut Ui) {
     let mut j = egui::text::LayoutJob::default();
     let n = l.len();
     for (i, (t, hot)) in l.iter().enumerate() {
-        let c = if *hot { BAD } else if good && i == n - 1 { GREEN } else { DIM };
+        let c = if *hot {
+            BAD
+        } else if good && i == n - 1 {
+            GREEN
+        } else {
+            DIM
+        };
         j.append(t, if i > 0 { 8.0 } else { 0.0 }, egui::TextFormat::simple(FontId::proportional(11.5), c));
     }
     let b = ui.add(Button::new(j).fill(Color32::TRANSPARENT).stroke(Stroke::NONE));
@@ -41,7 +47,13 @@ pub fn readout(a: &mut App, ui: &mut Ui) {
 pub fn note_under(a: &mut App, ui: &mut Ui) {
     let q = a.live_quality();
     if a.program.playing && q < a.prefs.preview as f64 - 1e-3 {
-        let t = if q <= 0.13 { "low" } else if q <= 0.26 { "quarter" } else { "half" };
+        let t = if q <= 0.13 {
+            "low"
+        } else if q <= 0.26 {
+            "quarter"
+        } else {
+            "half"
+        };
         ui.label(RichText::new(format!("Playing at {t} quality")).size(11.5).color(MARK))
             .on_hover_text("Playback could not keep up, so the preview is smaller while playing. Exports are never affected.");
     } else if a.perf.slow && a.prefs.perf.hints && link(ui, "Playback is struggling. Find out why").clicked() {
@@ -55,12 +67,12 @@ pub fn window(a: &mut App, ctx: &Context) {
     }
     let mut open = true;
     let r = ctx.content_rect();
-    let frame = Frame::new().fill(PANEL).stroke(Stroke::new(1.0, Color32::from_gray(0x4a))).corner_radius(5).inner_margin(12).shadow(egui::Shadow {
-        offset: [0, 6],
-        blur: 24,
-        spread: 0,
-        color: Color32::from_black_alpha(140),
-    });
+    let frame = Frame::new()
+        .fill(PANEL)
+        .stroke(Stroke::new(1.0, Color32::from_gray(0x4a)))
+        .corner_radius(5)
+        .inner_margin(12)
+        .shadow(egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(140) });
     egui::Window::new("Performance")
         .title_bar(false)
         .frame(frame)
@@ -114,7 +126,7 @@ fn graph(ui: &mut Ui, h: &VecDeque<Sample>, title: &str, now: &str, max: f64, li
             }
             p.line(run, Stroke::new(1.5, *color));
         }
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("{title}: {now}")));
+        resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{title}: {now}")));
     });
 }
 fn live(a: &mut App, ui: &mut Ui) {
@@ -123,8 +135,19 @@ fn live(a: &mut App, ui: &mut Ui) {
         None => _ = note(ui, "Collecting numbers…"),
         Some(s) => {
             egui::Grid::new("graphs").spacing([10.0, 8.0]).show(ui, |ui| {
-                graph(ui, &h, "Processor", &format!("{}, this app {}", pc(s.cpu), pc(s.app)), 100.0, &[(|s| Some(s.cpu), BLUE), (|s| Some(s.app), MARK)]);
-                let t = if s.gpu.is_some() { format!("{}, this app {}", pc(s.gpu), pc(s.gpu_app)) } else { "Not reported by your system".into() };
+                graph(
+                    ui,
+                    &h,
+                    "Processor",
+                    &format!("{}, this app {}", pc(s.cpu), pc(s.app)),
+                    100.0,
+                    &[(|s| Some(s.cpu), BLUE), (|s| Some(s.app), MARK)],
+                );
+                let t = if s.gpu.is_some() {
+                    format!("{}, this app {}", pc(s.gpu), pc(s.gpu_app))
+                } else {
+                    "Not reported by your system".into()
+                };
                 graph(ui, &h, "Graphics", &t, 100.0, &[(|s| s.gpu, BLUE), (|s| s.gpu_app, MARK)]);
                 ui.end_row();
                 let t = format!("{} of {}, app {}", gb(s.mem), gb(s.mem_total), gb(s.mem_app));
@@ -140,7 +163,14 @@ fn live(a: &mut App, ui: &mut Ui) {
                     graph(ui, &h, "Disk", &format!("{}, {:.0} MB/s", pc(s.disk), s.disk_rate / 1e6), 100.0, &[(|s| s.disk, BLUE)]);
                 }
                 if s.gpu.is_some() {
-                    graph(ui, &h, "Video engine", &format!("Decoding {}, encoding {}", pc(s.dec), pc(s.enc)), 100.0, &[(|s| s.dec, BLUE), (|s| s.enc, MARK)]);
+                    graph(
+                        ui,
+                        &h,
+                        "Video engine",
+                        &format!("Decoding {}, encoding {}", pc(s.dec), pc(s.enc)),
+                        100.0,
+                        &[(|s| s.dec, BLUE), (|s| s.enc, MARK)],
+                    );
                 }
                 ui.end_row();
             });
@@ -160,7 +190,13 @@ fn live(a: &mut App, ui: &mut Ui) {
     if a.perf.findings.is_none() {
         note(ui, "Tests the frame under the playhead, one clip and effect at a time. Move the playhead to where it stutters first.");
     }
-    let t = if a.perf.busy { "Testing…" } else if a.perf.findings.is_some() { "Test again" } else { "Test this frame" };
+    let t = if a.perf.busy {
+        "Testing…"
+    } else if a.perf.findings.is_some() {
+        "Test again"
+    } else {
+        "Test this frame"
+    };
     if primary(ui, !a.perf.busy, t).clicked() {
         a.analyze();
     }
@@ -174,7 +210,9 @@ fn live(a: &mut App, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 ui.label(bold(&x.title));
                 if let Some(ms) = x.ms {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(dim(format!("{ms:.*} ms", if ms < 10.0 { 1 } else { 0 }))));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(dim(format!("{ms:.*} ms", if ms < 10.0 { 1 } else { 0 })))
+                    });
                 }
             });
             note(ui, &x.detail);
@@ -219,7 +257,11 @@ fn computer(a: &mut App, ui: &mut Ui) {
         return;
     };
     for (name, k) in [("H.264", "h264"), ("H.265", "hevc"), ("AV1", "av1")] {
-        let works: Vec<&str> = [("nvenc", "NVIDIA"), ("amf", "AMD"), ("qsv", "Intel")].iter().filter(|x| l.contains(&format!("{k}_{}", x.0))).map(|x| x.1).collect();
+        let works: Vec<&str> = [("nvenc", "NVIDIA"), ("amf", "AMD"), ("qsv", "Intel")]
+            .iter()
+            .filter(|x| l.contains(&format!("{k}_{}", x.0)))
+            .map(|x| x.1)
+            .collect();
         line(ui, name, &if works.is_empty() { "No, uses the processor".into() } else { works.join(", ") });
     }
 }
@@ -234,7 +276,12 @@ pub fn rules(a: &mut App, ui: &mut Ui) {
         ui.add_space(3.0);
     };
     let Rules { readout, auto, min, hold, hints, proxies, memory } = r;
-    on(ui, auto, "Lower preview quality when playback falls behind", "Returns to your chosen quality when you pause. Exports are never affected.");
+    on(
+        ui,
+        auto,
+        "Lower preview quality when playback falls behind",
+        "Returns to your chosen quality when you pause. Exports are never affected.",
+    );
     if *auto {
         row(ui, "Lowest quality", |ui| {
             if let Some(v) = choose(ui, "lowest", min, &options(&[(0.5, "Half"), (0.25, "Quarter"), (0.125, "Low")]), 120.0) {

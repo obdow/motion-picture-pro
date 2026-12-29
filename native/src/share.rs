@@ -21,7 +21,9 @@ impl App {
         }
         self.work.aside(
             move || {
-                let d = rfd::FileDialog::new().set_title("Export timeline for Premiere or Resolve").set_file_name(format!("{}.xml", clean(&s.name)));
+                let d = rfd::FileDialog::new()
+                    .set_title("Export timeline for Premiere or Resolve")
+                    .set_file_name(format!("{}.xml", clean(&s.name)));
                 let Some(to) = d.add_filter("Final Cut Pro 7 XML", &["xml"]).ask_save() else { return Ok(None) };
                 let (x, n, lost) = crate::xmeml::write(&p, &s);
                 std::fs::write(&to, x).map_err(|e| e.to_string()).map(|_| Some((n, lost)))
@@ -239,7 +241,8 @@ impl App {
                 if used {
                     only_used(&mut p);
                 }
-                let skip: Vec<String> = p.media.values().filter(|m| !m.path.is_empty() && a.offline(&m.id)).map(|m| m.name.clone()).collect();
+                let skip: Vec<String> =
+                    p.media.values().filter(|m| !m.path.is_empty() && a.offline(&m.id)).map(|m| m.name.clone()).collect();
                 let dir = dir.join(clean(&p.name));
                 let t = Task::new("collect", "Copying the project's files", None);
                 a.work.task(
@@ -247,7 +250,10 @@ impl App {
                     Lane::Fast,
                     move |t| collect(p, &dir, t),
                     |a, (f, n, size)| {
-                        let line = format!("{n} files, {:.0} MB, copied with the project. Move the whole folder anywhere and it opens with its media.", size as f64 / 1e6);
+                        let line = format!(
+                            "{n} files, {:.0} MB, copied with the project. Move the whole folder anywhere and it opens with its media.",
+                            size as f64 / 1e6
+                        );
                         a.ui.dialog = Some(Dialog::Report {
                             title: "Project collected".into(),
                             lines: vec![line],
@@ -332,7 +338,13 @@ fn file() -> PathBuf {
 /// Reads one entry after the other, so that a damaged one does not take the rest along.
 fn load() -> Vec<Template> {
     let own = std::fs::read_to_string(file()).ok();
-    let old = || if std::env::var_os("MPP_DATA").is_some() { None } else { std::fs::read_to_string(crate::prefs::version1().join("templates.json")).ok() };
+    let old = || {
+        if std::env::var_os("MPP_DATA").is_some() {
+            None
+        } else {
+            std::fs::read_to_string(crate::prefs::version1().join("templates.json")).ok()
+        }
+    };
     let l: Vec<serde_json::Value> = own.or_else(old).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     l.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect()
 }
@@ -350,7 +362,8 @@ fn picture(t: &Template) -> Option<Arc<Media>> {
     Some(Arc::new(Media { id: format!("template {}", t.id).as_str().into(), ..m }))
 }
 fn luts_of<'a>(p: &Project, clips: impl Iterator<Item = &'a Clip>, media: &[Media]) -> Vec<Lut> {
-    let ids: indexmap::IndexSet<Id> = clips.filter_map(|c| c.grade.as_ref()?.lut.clone()).chain(media.iter().filter_map(|m| m.input_lut.clone())).collect();
+    let ids: indexmap::IndexSet<Id> =
+        clips.filter_map(|c| c.grade.as_ref()?.lut.clone()).chain(media.iter().filter_map(|m| m.input_lut.clone())).collect();
     ids.iter().filter_map(|i| Some((**p.luts.get(i)?).clone())).collect()
 }
 fn pack_clips(p: &Project, s: &Sequence, sel: &HashSet<Id>, t: &mut Template) -> Res<()> {
@@ -394,7 +407,8 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
     for m in t.media {
         let have = p.media.values().find(|x| !m.path.is_empty() && x.path == m.path).map(|x| x.id.clone());
         let id = have.unwrap_or_else(|| {
-            let n = Media { id: uid(), bin: String::new(), sequence_id: m.sequence_id.as_ref().and_then(|q| sm.get(q).cloned()), ..m.clone() };
+            let n =
+                Media { id: uid(), bin: String::new(), sequence_id: m.sequence_id.as_ref().and_then(|q| sm.get(q).cloned()), ..m.clone() };
             fresh.push(n.id.clone());
             let id = n.id.clone();
             p.media.insert(id.clone(), Arc::new(n));
@@ -471,16 +485,25 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
     for x in t.trans {
         let Some(q) = place.get(&(x.kind as u8, x.row)).and_then(|i| s.track_mut(i)) else { continue };
         let to = |i: &Option<Id>| i.as_ref().and_then(|i| ids.get(i).cloned());
-        q.transitions.push(Transition { id: uid(), dur: ((x.x.dur as f64 * r).round() as i64).max(2), left: to(&x.x.left), right: to(&x.x.right), ..x.x });
+        q.transitions.push(Transition {
+            id: uid(),
+            dur: ((x.x.dur as f64 * r).round() as i64).max(2),
+            left: to(&x.x.left),
+            right: to(&x.x.right),
+            ..x.x
+        });
     }
     s.tidy();
     (out, fresh)
 }
 impl App {
     pub fn load_templates(&mut self) {
-        self.work.aside(|| load().into_iter().map(|t| (picture(&t), t)).collect::<Vec<_>>(), |a, l| {
-            a.templates.list = l.into_iter().map(|(m, t)| (Arc::new(t), m)).collect();
-        });
+        self.work.aside(
+            || load().into_iter().map(|t| (picture(&t), t)).collect::<Vec<_>>(),
+            |a, l| {
+                a.templates.list = l.into_iter().map(|(m, t)| (Arc::new(t), m)).collect();
+            },
+        );
     }
     fn keep_templates(&mut self) {
         let l: Vec<Arc<Template>> = self.templates.list.iter().map(|x| x.0.clone()).collect();
@@ -621,8 +644,12 @@ mod tests {
     use super::*;
     fn project() -> Project {
         let mut p = Project::new("T");
-        p.media.insert("m".into(), Arc::new(Media { path: "/x/a.mp4".into(), ..(*crate::ops::tests::media("m", 20.0, MediaKind::Video)).clone() }));
-        let clip = |start, dur| Arc::new(Clip { media_id: Some("m".into()), link_id: Some("l".into()), ..Clip::new(ClipKind::Media, start, dur) });
+        p.media.insert(
+            "m".into(),
+            Arc::new(Media { path: "/x/a.mp4".into(), ..(*crate::ops::tests::media("m", 20.0, MediaKind::Video)).clone() }),
+        );
+        let clip =
+            |start, dur| Arc::new(Clip { media_id: Some("m".into()), link_id: Some("l".into()), ..Clip::new(ClipKind::Media, start, dur) });
         let s = p.seq_mut();
         for t in &mut s.tracks {
             if t.name == "V2" || t.name == "A1" {

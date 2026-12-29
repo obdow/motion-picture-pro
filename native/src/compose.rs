@@ -1421,13 +1421,6 @@ impl Compositor {
         let to = Rc::new(Rt { view: to.create_view(&Default::default()), tex: to.clone(), w: to.width(), h: to.height() });
         self.pass("OUTRGBA", &to, &[("u_tex", Some(&pic.view))], &[("u_straight", V::I(straight as i32))]);
     }
-    /// Forgets all pictures, for example after the project changed completely.
-    pub fn forget(&mut self) {
-        self.planes.clear();
-        self.drawn.clear();
-        self.scaled.clear();
-        self.free.clear();
-    }
 }
 fn which(s: &Secondary) -> String {
     s.mask.as_deref().unwrap_or("all").to_string()

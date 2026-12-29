@@ -23,9 +23,9 @@ pub mod pre {
     pub use crate::ops::{Edge, Place};
     pub use crate::time::{length, timecode};
     pub use eframe::egui::{
-        self, Align, Align2, Button, Color32, ComboBox, Context, CornerRadius, CursorIcon, DragValue, FontId, Frame, Key as Press, Label, Layout,
-        Margin, Mesh, Painter, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit,
-        TextStyle as Font, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, WidgetType, lerp, pos2, vec2,
+        self, Align, Align2, Button, Color32, ComboBox, Context, CursorIcon, FontId, Frame, Key as Press, Label, Layout, Margin, Mesh,
+        Painter, PointerButton, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit,
+        TextStyle as Font, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
     };
     pub use std::sync::Arc;
 }

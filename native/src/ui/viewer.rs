@@ -1,9 +1,9 @@
 //! The monitors, with the handles in the picture.
-use crate::work::Ask as _;
 use super::pre::*;
 use super::shell::small;
 use crate::compose::{M3, clip_matrix, content_size, inv3};
 use crate::paint::{mask_path, mask_transform, outline_at, title_box};
+use crate::work::Ask as _;
 use eframe::egui_wgpu::RenderState;
 
 /// Takes a point through a matrix.
@@ -201,7 +201,12 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                 }
             }
             Overlay::Mask => {
-                if let Some(m) = l.c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref()).filter(|m| matches!(m.kind, MaskKind::Rect | MaskKind::Ellipse | MaskKind::Path)) {
+                if let Some(m) =
+                    l.c.masks
+                        .iter()
+                        .find(|m| Some(&m.id) == a.ui.sel_mask.as_ref())
+                        .filter(|m| matches!(m.kind, MaskKind::Rect | MaskKind::Ellipse | MaskKind::Path))
+                {
                     if let Some(o) = mask_path(m, l.f, 1000.0, 1000.0) {
                         let line = flat(&o).into_iter().map(|(x, y)| on(ap(&l.m, x as f64 / 1000.0, y as f64 / 1000.0))).collect();
                         p.add(Shape::closed_line(line, gold));
@@ -247,7 +252,11 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     for (i, g) in guide.into_iter().enumerate().filter(|g| g.1) {
         let _ = g;
         let l = Stroke::new(1.0, Color32::from_rgb(0x5a, 0xd0, 0xe0));
-        if i == 0 { p.vline(r.center().x, r.y_range(), l) } else { p.hline(r.x_range(), r.center().y, l) };
+        if i == 0 {
+            p.vline(r.center().x, r.y_range(), l)
+        } else {
+            p.hline(r.x_range(), r.center().y, l)
+        };
     }
     // What the mouse would take hold of. Later handles lie on top.
     let under = mouse.filter(|_| resp.hovered() || resp.is_pointer_button_down_on()).and_then(|q| {
@@ -271,7 +280,13 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
             Some(Grip::Rotate) => CursorIcon::Alias,
             Some(Grip::Scale(_, _, 1)) => CursorIcon::ResizeHorizontal,
             Some(Grip::Scale(_, _, 2)) => CursorIcon::ResizeVertical,
-            Some(Grip::Crop(n)) => if n % 2 == 0 { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical },
+            Some(Grip::Crop(n)) => {
+                if n % 2 == 0 {
+                    CursorIcon::ResizeHorizontal
+                } else {
+                    CursorIcon::ResizeVertical
+                }
+            }
             Some(_) => CursorIcon::PointingHand,
             None => CursorIcon::Default,
         });
@@ -378,7 +393,14 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
             let c = ap(&l.m, 0.5, 0.5);
             let c = r.min + vec2((c[0] * k) as f32, (c[1] * k) as f32);
             let by = ((q - c).angle() - (h.from - c).angle()).to_degrees() as f64;
-            let mut v = c0.tf.rotation.at(f) + if by > 180.0 { by - 360.0 } else if by < -180.0 { by + 360.0 } else { by };
+            let mut v = c0.tf.rotation.at(f)
+                + if by > 180.0 {
+                    by - 360.0
+                } else if by < -180.0 {
+                    by + 360.0
+                } else {
+                    by
+                };
             let near = (v / 45.0).round() * 45.0;
             if m.shift {
                 v = (v / 15.0).round() * 15.0;
@@ -520,7 +542,11 @@ const LOW: f32 = 50.0;
 /// Bar on top, picture in the middle, controls below.
 fn parts(ui: &Ui) -> [Rect; 3] {
     let r = ui.max_rect();
-    [r.with_max_y(r.top() + BAR), Rect::from_min_max(pos2(r.left(), r.top() + BAR), pos2(r.right(), r.bottom() - LOW)), r.with_min_y(r.bottom() - LOW)]
+    [
+        r.with_max_y(r.top() + BAR),
+        Rect::from_min_max(pos2(r.left(), r.top() + BAR), pos2(r.right(), r.bottom() - LOW)),
+        r.with_min_y(r.bottom() - LOW),
+    ]
 }
 fn title(ui: &mut Ui, r: Rect, on: bool, name: &str, right: impl FnOnce(&mut Ui)) {
     ui.painter().rect_filled(r, 0.0, PANEL);
@@ -614,7 +640,7 @@ pub fn angles(a: &mut App, ui: &mut Ui, r: &RenderState) {
             let q = Rect::from_min_size(b.min + size * vec2((i % g) as f32, (i / g) as f32), size).shrink(1.0);
             let on = x.clip.angle.unwrap_or(0) == i;
             let e = ui.interact(q, ui.scope_id().with(("angle", i)), Sense::click());
-            e.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, format!("Angle {}: {name}", i + 1)));
+            e.widget_info(|| WidgetInfo::selected(Role::Button, true, on, format!("Angle {}: {name}", i + 1)));
             if on || e.hovered() {
                 ui.painter().rect_stroke(q, 0.0, Stroke::new(2.0, if on { RED } else { DIM }), StrokeKind::Inside);
             }
@@ -766,7 +792,7 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
         if narrow {
             let b = ui.add(Button::new("").min_size(vec2(24.0, 22.0)).frame_when_inactive(false));
             paint_icon(ui, "dots", b.rect.center(), 14.0, INK);
-            b.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "More"));
+            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, "More"));
             egui::Popup::menu(&b).show(|ui| {
                 use super::shell::{item, plain};
                 a.ui.looped ^= item(ui, "Loop", a.keys_of("loop").first().map_or("", |k| k), true, a.ui.looped);

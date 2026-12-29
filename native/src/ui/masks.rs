@@ -49,7 +49,10 @@ pub fn limit_row(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, v: Option<&Id>, inv: b
             }
             out = Some((x, inv));
         }
-        if v.is_some() && !plain && let Some(x) = toggle(ui, inv, "Outside") {
+        if v.is_some()
+            && !plain
+            && let Some(x) = toggle(ui, inv, "Outside")
+        {
             out = Some((now.clone(), x));
         }
         out
@@ -65,7 +68,10 @@ fn used_by(c: &Clip, m: &Mask) -> String {
     if c.effects.iter().any(|e| is(&e.mask) || all(&e.mask) && !m.cuts()) {
         l.push("effect");
     }
-    if c.grade.as_ref().is_some_and(|g| is(&g.mask) || g.secondaries.iter().any(|s| s.use_mask && (s.mask.is_none() || all(&s.mask) || is(&s.mask)))) {
+    if c.grade
+        .as_ref()
+        .is_some_and(|g| is(&g.mask) || g.secondaries.iter().any(|s| s.use_mask && (s.mask.is_none() || all(&s.mask) || is(&s.mask))))
+    {
         l.push("color");
     }
     if c.erase.as_ref().and_then(|e| e.from.as_ref()).is_some_and(|f| f.contains(&m.id)) {
@@ -78,17 +84,24 @@ pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let m = c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref()).or(c.masks.first());
     a.ui.sel_mask = m.map(|m| m.id.clone());
     let md = a.doc.p.media_of(c).cloned();
-    let real = md.as_ref().is_some_and(|m| !m.path.is_empty() && m.sequence_id.is_none() && matches!(m.kind, MediaKind::Video | MediaKind::Image));
+    let real =
+        md.as_ref().is_some_and(|m| !m.path.is_empty() && m.sequence_id.is_none() && matches!(m.kind, MediaKind::Video | MediaKind::Image));
     let film = real && md.as_ref().unwrap().kind == MediaKind::Video;
     if real {
         let on = a.ui.mask_tool == MaskTool::Magic && m.is_some_and(|m| m.kind == MaskKind::Magic);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
         let hot = on || resp.hovered() || resp.has_focus();
-        ui.painter().rect(r, 4.0, if on { Color32::from_rgb(0x4a, 0x41, 0x1f) } else { RAISE }, Stroke::new(1.0, if hot { MARK } else { Color32::TRANSPARENT }), StrokeKind::Inside);
+        ui.painter().rect(
+            r,
+            4.0,
+            if on { Color32::from_rgb(0x4a, 0x41, 0x1f) } else { RAISE },
+            Stroke::new(1.0, if hot { MARK } else { Color32::TRANSPARENT }),
+            StrokeKind::Inside,
+        );
         paint_icon(ui, "m-magic", pos2(r.left() + 20.0, r.center().y), 18.0, MARK);
         ui.painter().text(r.min + vec2(38.0, 5.0), Align2::LEFT_TOP, "Magic select", FontId::proportional(13.5), Color32::WHITE);
         ui.painter().text(r.min + vec2(38.0, 21.0), Align2::LEFT_TOP, "Click anything in the picture", FontId::proportional(11.5), DIM);
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, "Magic select"));
+        resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, "Magic select"));
         if resp.clicked() {
             match c.masks.iter().find(|m| m.sel.as_ref().is_some_and(|s| s.prompts.is_empty())) {
                 Some(m) => (a.ui.sel_mask, a.ui.mask_tool, a.ui.mask_view) = (Some(m.id.clone()), MaskTool::Magic, MaskView::Tint),
@@ -106,10 +119,16 @@ pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             let on = kind.is_none() && a.ui.mask_tool == tool;
             let (r, resp) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
             let edge = if on || resp.hovered() || resp.has_focus() { MARK } else { Color32::TRANSPARENT };
-            ui.painter().rect(r, 3.0, if on { Color32::from_rgb(0x4a, 0x41, 0x1f) } else { RAISE }, Stroke::new(1.0, edge), StrokeKind::Inside);
+            ui.painter().rect(
+                r,
+                3.0,
+                if on { Color32::from_rgb(0x4a, 0x41, 0x1f) } else { RAISE },
+                Stroke::new(1.0, edge),
+                StrokeKind::Inside,
+            );
             paint_icon(ui, icon, r.center() - vec2(0.0, 7.0), 15.0, INK);
             ui.painter().with_clip_rect(r).text(r.center() + vec2(0.0, 11.0), Align2::CENTER_CENTER, name, FontId::proportional(11.0), INK);
-            resp.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, on, name));
+            resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
             if resp.on_hover_text(hint).clicked() {
                 match kind {
                     Some(k) => _ = a.add_mask(&c.id, Mask::new(k)),
@@ -129,7 +148,13 @@ pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             }
         });
     }
-    let jobs: Vec<_> = a.work.list.iter().filter(|t| matches!(t.kind, "matte" | "follow" | "faces" | "erase" | "track") && t.media.is_some() && t.media == c.media_id).cloned().collect();
+    let jobs: Vec<_> = a
+        .work
+        .list
+        .iter()
+        .filter(|t| matches!(t.kind, "matte" | "follow" | "faces" | "erase" | "track") && t.media.is_some() && t.media == c.media_id)
+        .cloned()
+        .collect();
     for t in &jobs {
         progress(ui, t);
     }
@@ -179,7 +204,7 @@ fn list(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, now: &Mask) {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(Label::new(&name).selectable(false).truncate()));
             });
         });
-        resp.widget_info(|| WidgetInfo::selected(WidgetType::ListItem, true, on, &name));
+        resp.widget_info(|| WidgetInfo::selected(Role::ListItem, true, on, &name));
         if resp.drag_stopped() {
             dropped = ui.input(|k| k.pointer.latest_pos()).map(|p| (i, p.y));
         } else if resp.double_clicked() {
@@ -217,147 +242,192 @@ fn one(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, m: &Mask, md: Option<&Arc<Media>
     let by_color = matches!(m.kind, Color | Luma);
     let shape = matches!(m.kind, Rect | Ellipse | Path);
     let geo = shape || matches!(m.kind, Linear | Brush);
-    section(a, ui, "Use it to", |_, _| (), |a, ui| {
-        buttons(ui, |ui| {
-            for (u, l) in USES {
-                if u == Use::Erase && (!film || by_color) || layer && u != Use::Cut {
-                    continue;
-                }
-                if little(ui, if layer { "Limit the whole layer" } else { l }) {
-                    if u == Use::Erase {
-                        a.ui.dialog = Some(Dialog::Erase { id: c.id.clone(), masks: vec![m.id.clone()], best: false, grow: 14.0 });
-                    } else {
-                        a.use_mask(&c.id, &m.id, u);
+    section(
+        a,
+        ui,
+        "Use it to",
+        |_, _| (),
+        |a, ui| {
+            buttons(ui, |ui| {
+                for (u, l) in USES {
+                    if u == Use::Erase && (!film || by_color) || layer && u != Use::Cut {
+                        continue;
+                    }
+                    if little(ui, if layer { "Limit the whole layer" } else { l }) {
+                        if u == Use::Erase {
+                            a.ui.dialog = Some(Dialog::Erase { id: c.id.clone(), masks: vec![m.id.clone()], best: false, grow: 14.0 });
+                        } else {
+                            a.use_mask(&c.id, &m.id, u);
+                        }
                     }
                 }
-            }
-        });
-    });
+            });
+        },
+    );
     if let (Magic, Some(md)) = (m.kind, md) {
         magic(a, ui, c, m, md);
     }
-    section(a, ui, "Mask", |_, _| (), |a, ui| {
-        if m.kind == Brush {
-            let t = if matches!(a.ui.mask_tool, MaskTool::Brush | MaskTool::Erase) { a.ui.mask_tool } else { MaskTool::Edit };
-            if let Some(v) = row(ui, "Tool", |ui| seg(ui, t, &[(MaskTool::Brush, "Paint"), (MaskTool::Erase, "Erase"), (MaskTool::Edit, "Off")])) {
-                a.ui.mask_tool = v;
+    section(
+        a,
+        ui,
+        "Mask",
+        |_, _| (),
+        |a, ui| {
+            if m.kind == Brush {
+                let t = if matches!(a.ui.mask_tool, MaskTool::Brush | MaskTool::Erase) { a.ui.mask_tool } else { MaskTool::Edit };
+                if let Some(v) =
+                    row(ui, "Tool", |ui| seg(ui, t, &[(MaskTool::Brush, "Paint"), (MaskTool::Erase, "Erase"), (MaskTool::Edit, "Off")]))
+                {
+                    a.ui.mask_tool = v;
+                }
+                if let Some(v) = sld(ui, "Brush size", a.ui.brush.0, span(0.3, 60.0).step(0.1).def(6.0).unit("%").log()) {
+                    a.ui.brush.0 = v;
+                }
+                if let Some(v) = sld(ui, "Hardness", a.ui.brush.1 * 100.0, span(0.0, 100.0).def(70.0).unit("%")) {
+                    a.ui.brush.1 = v / 100.0;
+                }
+                note(ui, "Hold Alt to erase. Press [ and ] to change the size.");
             }
-            if let Some(v) = sld(ui, "Brush size", a.ui.brush.0, span(0.3, 60.0).step(0.1).def(6.0).unit("%").log()) {
-                a.ui.brush.0 = v;
+            if let Some(r) = &m.range {
+                buttons(ui, |ui| {
+                    let on = a.ui.mask_tool == MaskTool::Drop;
+                    if ui
+                        .add(Button::new("Pick from picture").fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 }))
+                        .clicked()
+                    {
+                        a.ui.mask_tool = if on { MaskTool::Edit } else { MaskTool::Drop };
+                    }
+                });
+                note(ui, "Click a color in the picture. Shift+click adds more of it.");
+                macro_rules! rg {
+                    ($l:expr, $k:ident, $s:expr) => {
+                        if let Some(v) = sld(ui, $l, r.$k, $s) {
+                            a.patch_mask($l, &c.id, &m.id, true, |m| m.range.as_mut().into_iter().for_each(|r| r.$k = v));
+                        }
+                    };
+                }
+                let pct = span(0.0, 100.0).unit("%");
+                if m.kind == Color {
+                    super::color::hue_bar(ui);
+                    rg!("Hue", hue, span(0.0, 360.0).def(210.0).unit("°"));
+                    rg!("Hue width", hue_w, span(2.0, 180.0).def(30.0).unit("°"));
+                    rg!("Least color", sat_lo, pct.def(15.0));
+                    rg!("Most color", sat_hi, pct.def(100.0));
+                }
+                rg!("Darkest", lum_lo, pct.def(0.0));
+                rg!("Brightest", lum_hi, pct.def(100.0));
+                rg!("Softness", soft, span(0.0, 60.0).def(12.0).unit("%"));
             }
-            if let Some(v) = sld(ui, "Hardness", a.ui.brush.1 * 100.0, span(0.0, 100.0).def(70.0).unit("%")) {
-                a.ui.brush.1 = v / 100.0;
-            }
-            note(ui, "Hold Alt to erase. Press [ and ] to change the size.");
-        }
-        if let Some(r) = &m.range {
-            buttons(ui, |ui| {
-                let on = a.ui.mask_tool == MaskTool::Drop;
-                if ui.add(Button::new("Pick from picture").fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 })).clicked() {
-                    a.ui.mask_tool = if on { MaskTool::Edit } else { MaskTool::Drop };
+            row(ui, "Combine", |ui| {
+                let l = options(&[(MaskMode::Add, "Add"), (MaskMode::Subtract, "Subtract"), (MaskMode::Intersect, "Intersect")]);
+                if let Some(v) = choose(ui, "mode", &m.mode, &l, 90.0) {
+                    a.patch_mask("Mask mode", &c.id, &m.id, false, |m| m.mode = v);
+                }
+                if let Some(v) = toggle(ui, m.invert, "Invert") {
+                    a.patch_mask("Invert mask", &c.id, &m.id, false, |m| m.invert = v);
                 }
             });
-            note(ui, "Click a color in the picture. Shift+click adds more of it.");
-            macro_rules! rg {
-                ($l:expr, $k:ident, $s:expr) => {
-                    if let Some(v) = sld(ui, $l, r.$k, $s) {
-                        a.patch_mask($l, &c.id, &m.id, true, |m| m.range.as_mut().into_iter().for_each(|r| r.$k = v));
-                    }
-                };
-            }
-            let pct = span(0.0, 100.0).unit("%");
-            if m.kind == Color {
-                super::color::hue_bar(ui);
-                rg!("Hue", hue, span(0.0, 360.0).def(210.0).unit("°"));
-                rg!("Hue width", hue_w, span(2.0, 180.0).def(30.0).unit("°"));
-                rg!("Least color", sat_lo, pct.def(15.0));
-                rg!("Most color", sat_hi, pct.def(100.0));
-            }
-            rg!("Darkest", lum_lo, pct.def(0.0));
-            rg!("Brightest", lum_hi, pct.def(100.0));
-            rg!("Softness", soft, span(0.0, 60.0).def(12.0).unit("%"));
-        }
-        row(ui, "Combine", |ui| {
-            let l = options(&[(MaskMode::Add, "Add"), (MaskMode::Subtract, "Subtract"), (MaskMode::Intersect, "Intersect")]);
-            if let Some(v) = choose(ui, "mode", &m.mode, &l, 90.0) {
-                a.patch_mask("Mask mode", &c.id, &m.id, false, |m| m.mode = v);
-            }
-            if let Some(v) = toggle(ui, m.invert, "Invert") {
-                a.patch_mask("Invert mask", &c.id, &m.id, false, |m| m.invert = v);
-            }
-        });
-        let id = m.id.clone();
-        // Finds a setting of this mask again. Some are missing until they are first used.
-        let at = |f: fn(&mut Mask) -> &mut Param| {
-            let id = id.clone();
-            path(move |c| c.masks.iter_mut().find(|m| m.id == id).map(f))
-        };
-        let zero = Param::default();
-        let s = |lo, hi, d| span(lo, hi).step(0.1).def(d);
-        prow(a, ui, c, "Feather", &m.feather, s(0.0, 400.0, if shape { 20.0 } else { 0.0 }), at(|m| &mut m.feather));
-        if m.kind != Linear {
-            let w = if m.kind == Magic || by_color { 48.0 } else { 200.0 };
-            prow(a, ui, c, "Expand", m.expand.as_ref().unwrap_or(&zero), s(-w, w, 0.0), at(|m| m.expand.get_or_insert_default()));
-        }
-        prow(a, ui, c, "Opacity", &m.opacity, s(0.0, 100.0, 100.0).unit("%"), at(|m| &mut m.opacity));
-        if m.kind == Rect {
-            prow(a, ui, c, "Round corners", m.radius.as_ref().unwrap_or(&zero), s(0.0, 100.0, 0.0).unit("%"), at(|m| m.radius.get_or_insert_default()));
-        }
-        if geo {
-            let (w, h) = if m.kind == Brush { (100.0, 100.0) } else { (40.0, 50.0) };
-            prow(a, ui, c, "Center X", &m.x, s(-50.0, 150.0, 50.0).unit("%"), at(|m| &mut m.x));
-            prow(a, ui, c, "Center Y", &m.y, s(-50.0, 150.0, 50.0).unit("%"), at(|m| &mut m.y));
+            let id = m.id.clone();
+            // Finds a setting of this mask again. Some are missing until they are first used.
+            let at = |f: fn(&mut Mask) -> &mut Param| {
+                let id = id.clone();
+                path(move |c| c.masks.iter_mut().find(|m| m.id == id).map(f))
+            };
+            let zero = Param::default();
+            let s = |lo, hi, d| span(lo, hi).step(0.1).def(d);
+            prow(a, ui, c, "Feather", &m.feather, s(0.0, 400.0, if shape { 20.0 } else { 0.0 }), at(|m| &mut m.feather));
             if m.kind != Linear {
-                prow(a, ui, c, "Width", &m.w, s(1.0, 200.0, w).unit("%"), at(|m| &mut m.w));
+                let w = if m.kind == Magic || by_color { 48.0 } else { 200.0 };
+                prow(a, ui, c, "Expand", m.expand.as_ref().unwrap_or(&zero), s(-w, w, 0.0), at(|m| m.expand.get_or_insert_default()));
             }
-            prow(a, ui, c, if m.kind == Linear { "Fade length" } else { "Height" }, &m.h, s(1.0, 200.0, h).unit("%"), at(|m| &mut m.h));
-            prow(a, ui, c, "Rotation", &m.rotation, s(-180.0, 180.0, 0.0).unit("°"), at(|m| &mut m.rotation));
-        }
-        if m.kind == Path {
-            if let Some(v) = row(ui, "Animate", |ui| toggle(ui, m.shapes.is_some(), "Change the shape over time")) {
-                a.animate_shape(&c.id, &m.id, v);
+            prow(a, ui, c, "Opacity", &m.opacity, s(0.0, 100.0, 100.0).unit("%"), at(|m| &mut m.opacity));
+            if m.kind == Rect {
+                prow(
+                    a,
+                    ui,
+                    c,
+                    "Round corners",
+                    m.radius.as_ref().unwrap_or(&zero),
+                    s(0.0, 100.0, 0.0).unit("%"),
+                    at(|m| m.radius.get_or_insert_default()),
+                );
             }
-            match &m.shapes {
-                Some(l) => {
-                    let n = l.len();
-                    note(ui, format!("{n} shape{} saved. Move the playhead, then drag the points. The shape changes smoothly in between.", if n > 1 { "s" } else { "" }));
-                    let f = (a.playhead() - c.start) as f64;
-                    if n > 1 && l.iter().any(|k| k.t == f) && link(ui, "Remove this one").clicked() {
-                        a.patch_mask("Remove shape", &c.id, &m.id, false, |m| m.shapes.as_mut().into_iter().for_each(|l| l.retain(|k| k.t != f)));
+            if geo {
+                let (w, h) = if m.kind == Brush { (100.0, 100.0) } else { (40.0, 50.0) };
+                prow(a, ui, c, "Center X", &m.x, s(-50.0, 150.0, 50.0).unit("%"), at(|m| &mut m.x));
+                prow(a, ui, c, "Center Y", &m.y, s(-50.0, 150.0, 50.0).unit("%"), at(|m| &mut m.y));
+                if m.kind != Linear {
+                    prow(a, ui, c, "Width", &m.w, s(1.0, 200.0, w).unit("%"), at(|m| &mut m.w));
+                }
+                prow(a, ui, c, if m.kind == Linear { "Fade length" } else { "Height" }, &m.h, s(1.0, 200.0, h).unit("%"), at(|m| &mut m.h));
+                prow(a, ui, c, "Rotation", &m.rotation, s(-180.0, 180.0, 0.0).unit("°"), at(|m| &mut m.rotation));
+            }
+            if m.kind == Path {
+                if let Some(v) = row(ui, "Animate", |ui| toggle(ui, m.shapes.is_some(), "Change the shape over time")) {
+                    a.animate_shape(&c.id, &m.id, v);
+                }
+                match &m.shapes {
+                    Some(l) => {
+                        let n = l.len();
+                        note(
+                            ui,
+                            format!(
+                                "{n} shape{} saved. Move the playhead, then drag the points. The shape changes smoothly in between.",
+                                if n > 1 { "s" } else { "" }
+                            ),
+                        );
+                        let f = (a.playhead() - c.start) as f64;
+                        if n > 1 && l.iter().any(|k| k.t == f) && link(ui, "Remove this one").clicked() {
+                            a.patch_mask("Remove shape", &c.id, &m.id, false, |m| {
+                                m.shapes.as_mut().into_iter().for_each(|l| l.retain(|k| k.t != f))
+                            });
+                        }
+                    }
+                    None => _ = note(ui, "Double-click an edge to add a point. Alt-click a point to remove it."),
+                }
+            }
+        },
+    );
+    if geo && film && c.kind == ClipKind::Media && m.kind != Linear {
+        section(
+            a,
+            ui,
+            "Motion tracking",
+            |_, _| (),
+            |a, ui| {
+                note(
+                    ui,
+                    "Follows a flat, detailed surface such as a sign or a screen. For people and objects that change shape, use Magic select.",
+                );
+                let id = egui::Id::unique("track size");
+                let size = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                buttons(ui, |ui| {
+                    if ui.button("Track backward").clicked() {
+                        a.track_mask(&c.id, &m.id, -1, size);
+                    }
+                    if primary(ui, true, "Track forward").clicked() {
+                        a.track_mask(&c.id, &m.id, 1, size);
+                    }
+                });
+                if let Some(v) = row(ui, "Follow size", |ui| toggle(ui, size, "Also track size changes")) {
+                    ui.data_mut(|d| d.insert_temp(id, v));
+                }
+                let s = a.seq().clone();
+                let mut l: Vec<(Option<Id>, String)> = vec![(None, "Choose a clip".into())];
+                for t in s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.locked) {
+                    for x in t.clips.iter().filter(|x| x.id != c.id && x.start < c.end() && x.end() > c.start) {
+                        let n = x.text.as_ref().and_then(|t| t.text.lines().next()).unwrap_or(&x.name);
+                        l.push((Some(x.id.clone()), n.to_string()));
                     }
                 }
-                None => _ = note(ui, "Double-click an edge to add a point. Alt-click a point to remove it."),
-            }
-        }
-    });
-    if geo && film && c.kind == ClipKind::Media && m.kind != Linear {
-        section(a, ui, "Motion tracking", |_, _| (), |a, ui| {
-            note(ui, "Follows a flat, detailed surface such as a sign or a screen. For people and objects that change shape, use Magic select.");
-            let id = egui::Id::unique("track size");
-            let size = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-            buttons(ui, |ui| {
-                if ui.button("Track backward").clicked() {
-                    a.track_mask(&c.id, &m.id, -1, size);
+                if m.x.animated()
+                    && l.len() > 1
+                    && let Some(Some(t)) = row(ui, "Make follow", |ui| choose(ui, "follow", &None, &l, 0.0))
+                {
+                    a.attach_to(&c.id, &m.id, &t);
                 }
-                if primary(ui, true, "Track forward").clicked() {
-                    a.track_mask(&c.id, &m.id, 1, size);
-                }
-            });
-            if let Some(v) = row(ui, "Follow size", |ui| toggle(ui, size, "Also track size changes")) {
-                ui.data_mut(|d| d.insert_temp(id, v));
-            }
-            let s = a.seq().clone();
-            let mut l: Vec<(Option<Id>, String)> = vec![(None, "Choose a clip".into())];
-            for t in s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.locked) {
-                for x in t.clips.iter().filter(|x| x.id != c.id && x.start < c.end() && x.end() > c.start) {
-                    let n = x.text.as_ref().and_then(|t| t.text.lines().next()).unwrap_or(&x.name);
-                    l.push((Some(x.id.clone()), n.to_string()));
-                }
-            }
-            if m.x.animated() && l.len() > 1 && let Some(Some(t)) = row(ui, "Make follow", |ui| choose(ui, "follow", &None, &l, 0.0)) {
-                a.attach_to(&c.id, &m.id, &t);
-            }
-        });
+            },
+        );
     }
 }
 fn magic(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, m: &Mask, md: &Arc<Media>) {
@@ -365,54 +435,65 @@ fn magic(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, m: &Mask, md: &Arc<Media>) {
     let here = a.prompt_here(c, md, m).cloned();
     let full = a.covers(m, c, md);
     let done = full && !s.stale;
-    section(a, ui, "Magic select", |_, _| (), |a, ui| {
-        let t = if matches!(a.ui.mask_tool, MaskTool::Magic | MaskTool::Box) { a.ui.mask_tool } else { MaskTool::Edit };
-        if let Some(v) = row(ui, "Select by", |ui| seg(ui, t, &[(MaskTool::Magic, "Clicking"), (MaskTool::Box, "Drawing a box"), (MaskTool::Edit, "Off")])) {
-            a.ui.mask_tool = v;
-        }
-        if s.prompts.is_empty() {
-            note(ui, "Click the thing you want in the picture. If it takes too much, Alt+click the part to leave out. If it takes too little, click the missing part.");
-        }
-        if let Some(h) = &here {
-            if h.pts.len() == 1 && h.pts[0].l == 1 {
-                let l = [(0, "Part"), (1, "Object"), (2, "Whole")];
-                if let Some(v) = row(ui, "Selected", |ui| seg(ui, h.level.unwrap_or(1.0) as i32, &l)) {
-                    a.magic_level(&c.id, &m.id, v as f64);
-                }
+    section(
+        a,
+        ui,
+        "Magic select",
+        |_, _| (),
+        |a, ui| {
+            let t = if matches!(a.ui.mask_tool, MaskTool::Magic | MaskTool::Box) { a.ui.mask_tool } else { MaskTool::Edit };
+            if let Some(v) = row(ui, "Select by", |ui| {
+                seg(ui, t, &[(MaskTool::Magic, "Clicking"), (MaskTool::Box, "Drawing a box"), (MaskTool::Edit, "Off")])
+            }) {
+                a.ui.mask_tool = v;
             }
+            if s.prompts.is_empty() {
+                note(
+                    ui,
+                    "Click the thing you want in the picture. If it takes too much, Alt+click the part to leave out. If it takes too little, click the missing part.",
+                );
+            }
+            if let Some(h) = &here {
+                if h.pts.len() == 1 && h.pts[0].l == 1 {
+                    let l = [(0, "Part"), (1, "Object"), (2, "Whole")];
+                    if let Some(v) = row(ui, "Selected", |ui| seg(ui, h.level.unwrap_or(1.0) as i32, &l)) {
+                        a.magic_level(&c.id, &m.id, v as f64);
+                    }
+                }
+                buttons(ui, |ui| {
+                    if little(ui, "Clear clicks on this frame") {
+                        a.magic_clear(&c.id, &m.id);
+                    }
+                });
+            }
+            if let Some(v) = sld(ui, "Snap to edges", s.snap.unwrap_or(0.0), span(0.0, 100.0).def(50.0).unit("%")) {
+                a.patch_mask("Snap to edges", &c.id, &m.id, true, |m| m.sel.as_mut().into_iter().for_each(|s| s.snap = Some(v)));
+            }
+            if md.kind != MediaKind::Video || s.prompts.is_empty() {
+                return;
+            }
+            let id = egui::Id::unique(("follow best", &m.id));
+            let best = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(s.quality == "best");
+            if let Some(v) = row(ui, "Follow", |ui| seg(ui, best, &[(false, "Fast"), (true, "Best")])) {
+                ui.data_mut(|d| d.insert_temp(id, v));
+            }
+            let t = if done {
+                "Done. If it goes wrong somewhere, stop on that frame, click to correct it, and follow again."
+            } else if s.stale {
+                "You changed the clicks. Follow again to update the rest of the clip."
+            } else {
+                "Only this frame is selected so far. Follow it to cover the whole clip."
+            };
+            note(ui, format!("{t}{}", if best { " Best takes about three times longer and gives finer edges." } else { "" }));
+            let busy = a.work.list.iter().any(|t| matches!(t.kind, "matte" | "follow" | "faces" | "erase") && t.media == c.media_id);
             buttons(ui, |ui| {
-                if little(ui, "Clear clicks on this frame") {
-                    a.magic_clear(&c.id, &m.id);
+                let b = if done { ui.add_enabled(!busy, Button::new("Follow again")) } else { primary(ui, !busy, "Follow through clip") };
+                if b.clicked() {
+                    a.follow_mask(&c.id, &m.id, best);
                 }
             });
-        }
-        if let Some(v) = sld(ui, "Snap to edges", s.snap.unwrap_or(0.0), span(0.0, 100.0).def(50.0).unit("%")) {
-            a.patch_mask("Snap to edges", &c.id, &m.id, true, |m| m.sel.as_mut().into_iter().for_each(|s| s.snap = Some(v)));
-        }
-        if md.kind != MediaKind::Video || s.prompts.is_empty() {
-            return;
-        }
-        let id = egui::Id::unique(("follow best", &m.id));
-        let best = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(s.quality == "best");
-        if let Some(v) = row(ui, "Follow", |ui| seg(ui, best, &[(false, "Fast"), (true, "Best")])) {
-            ui.data_mut(|d| d.insert_temp(id, v));
-        }
-        let t = if done {
-            "Done. If it goes wrong somewhere, stop on that frame, click to correct it, and follow again."
-        } else if s.stale {
-            "You changed the clicks. Follow again to update the rest of the clip."
-        } else {
-            "Only this frame is selected so far. Follow it to cover the whole clip."
-        };
-        note(ui, format!("{t}{}", if best { " Best takes about three times longer and gives finer edges." } else { "" }));
-        let busy = a.work.list.iter().any(|t| matches!(t.kind, "matte" | "follow" | "faces" | "erase") && t.media == c.media_id);
-        buttons(ui, |ui| {
-            let b = if done { ui.add_enabled(!busy, Button::new("Follow again")) } else { primary(ui, !busy, "Follow through clip") };
-            if b.clicked() {
-                a.follow_mask(&c.id, &m.id, best);
-            }
-        });
-    });
+        },
+    );
 }
 
 // ---- tools in the picture --------------------------------------------------------------
@@ -606,7 +687,9 @@ pub fn tools(a: &mut App, ui: &mut Ui, r: Rect, k: f64, resp: &Response, l: &Pla
                         d.pen.push(MaskPoint { x: pc[0], y: pc[1], ..Default::default() });
                         d.bending = true;
                     }
-                } else if d.bending && let Some(z) = d.pen.last_mut() {
+                } else if d.bending
+                    && let Some(z) = d.pen.last_mut()
+                {
                     let (x, y) = (pc[0] - z.x, pc[1] - z.y);
                     let (x, y) = if x.hypot(y) < 0.8 { (0.0, 0.0) } else { (x, y) };
                     (z.ox, z.oy, z.ix, z.iy) = (x, y, -x, -y);

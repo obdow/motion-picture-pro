@@ -17,13 +17,22 @@ pub fn to_url(p: &str) -> String {
     let u = p.replace('\\', "/");
     let part = |s: &str| {
         s.bytes().fold(String::new(), |mut o, b| {
-            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { o.push(b as char) } else { _ = write!(o, "%{b:02X}") }
+            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                o.push(b as char)
+            } else {
+                _ = write!(o, "%{b:02X}")
+            }
             o
         })
     };
     let drive = |s: &str| s.len() == 2 && s.ends_with(':') && s.as_bytes()[0].is_ascii_alphabetic();
-    let l: Vec<String> =
-        u.strip_prefix('/').unwrap_or(&u).split('/').enumerate().map(|(i, s)| if i == 0 && drive(s) { format!("{}%3a", &s[..1]) } else { part(s) }).collect();
+    let l: Vec<String> = u
+        .strip_prefix('/')
+        .unwrap_or(&u)
+        .split('/')
+        .enumerate()
+        .map(|(i, s)| if i == 0 && drive(s) { format!("{}%3a", &s[..1]) } else { part(s) })
+        .collect();
     format!("file://localhost/{}", l.join("/"))
 }
 pub fn from_url(u: &str) -> String {
@@ -83,10 +92,14 @@ struct Writer<'a> {
 }
 fn filter(id: &str, name: &str, cat: &str, kind: &str, params: &str) -> String {
     let media = if kind == "audiolevels" { "audio" } else { "video" };
-    format!("<filter><effect><name>{name}</name><effectid>{id}</effectid><effectcategory>{cat}</effectcategory><effecttype>{kind}</effecttype><mediatype>{media}</mediatype>{params}</effect></filter>")
+    format!(
+        "<filter><effect><name>{name}</name><effectid>{id}</effectid><effectcategory>{cat}</effectcategory><effecttype>{kind}</effecttype><mediatype>{media}</mediatype>{params}</effect></filter>"
+    )
 }
 fn param(id: &str, lo: f64, hi: f64, v: &str, keys: &str) -> String {
-    format!("<parameter><parameterid>{id}</parameterid><name>{id}</name><valuemin>{lo}</valuemin><valuemax>{hi}</valuemax><value>{v}</value>{keys}</parameter>")
+    format!(
+        "<parameter><parameterid>{id}</parameterid><name>{id}</name><valuemin>{lo}</valuemin><valuemax>{hi}</valuemax><value>{v}</value>{keys}</parameter>"
+    )
 }
 fn keyframes(v: &Param, f: impl Fn(f64) -> String, t0: i64) -> String {
     v.keys().iter().map(|k| format!("<keyframe><when>{}</when><value>{}</value></keyframe>", (k.t + t0 as f64).round(), f(k.v))).collect()
@@ -118,17 +131,24 @@ impl Writer<'_> {
         let len = (len * f.val()).round().max(1.0);
         let (r, name, url) = (rate(f), esc(file_name(&m.path)), esc(&to_url(&m.path)));
         let v = if m.width > 0.0 {
-            format!("<video><samplecharacteristics>{r}<width>{}</width><height>{}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></video>", m.width, m.height)
+            format!(
+                "<video><samplecharacteristics>{r}<width>{}</width><height>{}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></video>",
+                m.width, m.height
+            )
         } else {
             String::new()
         };
         let a = if m.has_audio {
             let n = if m.channels > 0.0 { m.channels.min(2.0) } else { 2.0 };
-            format!("<audio><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>{n}</channelcount></audio>")
+            format!(
+                "<audio><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>{n}</channelcount></audio>"
+            )
         } else {
             String::new()
         };
-        format!("<file id=\"{id}\"><name>{name}</name><pathurl>{url}</pathurl>{r}<duration>{len}</duration><timecode>{r}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode><media>{v}{a}</media></file>")
+        format!(
+            "<file id=\"{id}\"><name>{name}</name><pathurl>{url}</pathurl>{r}<duration>{len}</duration><timecode>{r}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode><media>{v}{a}</media></file>"
+        )
     }
     fn usable(&mut self, c: &Clip, video: bool, depth: u32) -> bool {
         if c.kind != ClipKind::Media {
@@ -184,7 +204,13 @@ impl Writer<'_> {
                 for c in l {
                     a += &self.item(s, t, c, Some(ch), &links, depth);
                 }
-                _ = write!(a, "<enabled>{}</enabled><locked>{}</locked><outputchannelindex>{}</outputchannelindex></track>", yes(!t.muted), yes(t.locked), ch + 1);
+                _ = write!(
+                    a,
+                    "<enabled>{}</enabled><locked>{}</locked><outputchannelindex>{}</outputchannelindex></track>",
+                    yes(!t.muted),
+                    yes(t.locked),
+                    ch + 1
+                );
             }
         }
         if s.tracks.iter().any(|t| t.kind == TrackKind::Caption && !t.clips.is_empty()) {
@@ -270,11 +296,18 @@ impl Writer<'_> {
             let mut ts: Vec<f64> = tf.x.keys().iter().chain(tf.y.keys()).map(|k| k.t).collect();
             ts.sort_by(f64::total_cmp);
             ts.dedup();
-            if (base - 1.0).abs() > 1e-3 || !tf.scale.is(100.0) || !ts.is_empty() || !tf.x.is(0.0) || !tf.y.is(0.0) || !tf.rotation.is(0.0) {
-                let keys: String = ts.iter().map(|q| format!("<keyframe><when>{}</when><value>{}</value></keyframe>", (q + a as f64).round(), center(*q))).collect();
+            if (base - 1.0).abs() > 1e-3 || !tf.scale.is(100.0) || !ts.is_empty() || !tf.x.is(0.0) || !tf.y.is(0.0) || !tf.rotation.is(0.0)
+            {
+                let keys: String = ts
+                    .iter()
+                    .map(|q| format!("<keyframe><when>{}</when><value>{}</value></keyframe>", (q + a as f64).round(), center(*q)))
+                    .collect();
                 let l = param("scale", 0.0, 1000.0, &n4(tf.scale.at(0.0) * base), &keyframes(&tf.scale, |v| n4(v * base), a))
                     + &param("rotation", -8640.0, 8640.0, &n4(tf.rotation.at(0.0)), &keyframes(&tf.rotation, n4, a))
-                    + &format!("<parameter><parameterid>center</parameterid><name>Center</name><value>{}</value>{keys}</parameter>", center(0.0));
+                    + &format!(
+                        "<parameter><parameterid>center</parameterid><name>Center</name><value>{}</value>{keys}</parameter>",
+                        center(0.0)
+                    );
                 fx += &filter("basic", "Basic Motion", "motion", "motion", &l);
             }
             if !tf.opacity.is(100.0) {
@@ -521,12 +554,23 @@ impl<'a, 'b> Reader<'a, 'b> {
         t.muted = has(&text(Some(te), "enabled"), "false");
         t.locked = has(&text(Some(te), "locked"), "true");
         let tag = |n: &Node| n.tag_name().name().to_lowercase();
-        let l: Vec<Node> = te.children().filter(|c| c.is_element() && matches!(&tag(c)[..], "clipitem" | "transitionitem" | "generatoritem")).collect();
+        let l: Vec<Node> =
+            te.children().filter(|c| c.is_element() && matches!(&tag(c)[..], "clipitem" | "transitionitem" | "generatoritem")).collect();
         // The cut inside a transition, with its start and end.
         let cut = |i: Option<usize>| {
             let q = l.get(i?).filter(|q| tag(q) == "transitionitem")?;
             let (a, b, al) = (num(Some(*q), "start"), num(Some(*q), "end"), text(Some(*q), "alignment"));
-            Some((a, b, if has(&al, "start") { a } else if has(&al, "end") { b } else { ((a + b) / 2.0).round() }))
+            Some((
+                a,
+                b,
+                if has(&al, "start") {
+                    a
+                } else if has(&al, "end") {
+                    b
+                } else {
+                    ((a + b) / 2.0).round()
+                },
+            ))
         };
         let (mut trans, mut clips) = (vec![], vec![]);
         for (i, x) in l.iter().enumerate() {
@@ -606,7 +650,15 @@ impl<'a, 'b> Reader<'a, 'b> {
                 let l = t.clips.iter().find(|c| (c.end() as f64 - mid).abs() <= (b - a) / 2.0 + 1.0);
                 let Some((l, r)) = l.and_then(|l| Some((l, t.clips.iter().find(|c| c.start == l.end())?))) else { continue };
                 let is = |w: &str| has(&name, w);
-                let kind = if is("dip") || is("black") { "dipblack" } else if is("wipe") { "wipe" } else if is("push") { "push" } else { "dissolve" };
+                let kind = if is("dip") || is("black") {
+                    "dipblack"
+                } else if is("wipe") {
+                    "wipe"
+                } else if is("push") {
+                    "push"
+                } else {
+                    "dissolve"
+                };
                 let x = Transition {
                     id: uid(),
                     kind: kind.into(),
@@ -795,19 +847,42 @@ mod tests {
     #[test]
     fn a_timeline_comes_back() {
         let mut p = Project::new("T");
-        let mut m = Media { width: 1280.0, height: 720.0, fps: FPS30, path: "C:\\a & b.mp4".into(), has_audio: true, ..(*crate::ops::tests::media("m", 20.0, MediaKind::Video)).clone() };
+        let mut m = Media {
+            width: 1280.0,
+            height: 720.0,
+            fps: FPS30,
+            path: "C:\\a & b.mp4".into(),
+            has_audio: true,
+            ..(*crate::ops::tests::media("m", 20.0, MediaKind::Video)).clone()
+        };
         m.channels = 2.0;
         p.media.insert(m.id.clone(), Arc::new(m.clone()));
         let s = p.seq_mut();
-        let clip = |start, dur, src: f64, k: Option<&str>| Clip { media_id: Some("m".into()), name: "A <1>".into(), src_in: src, link_id: k.map(|k| k.into()), ..Clip::new(ClipKind::Media, start, dur) };
+        let clip = |start, dur, src: f64, k: Option<&str>| Clip {
+            media_id: Some("m".into()),
+            name: "A <1>".into(),
+            src_in: src,
+            link_id: k.map(|k| k.into()),
+            ..Clip::new(ClipKind::Media, start, dur)
+        };
         let mut a = clip(0, 60, 1.0, Some("l"));
         a.tf.x = 128.0.into();
         a.tf.opacity = Param::Keys(Arc::new(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear }, Key { t: 20.0, v: 100.0, e: Ease::Linear }]));
         let mut b = clip(60, 45, 4.0, None);
         (b.speed, b.reverse) = (2.0.into(), true);
         let sound = Clip { audio: ClipAudio { gain: (-6.0).into(), ..Default::default() }, ..clip(0, 60, 1.0, Some("l")) };
-        let (vi, ai) = (s.tracks.iter().position(|t| t.kind == TrackKind::Video).unwrap(), s.tracks.iter().position(|t| t.kind == TrackKind::Audio).unwrap());
-        let x = Transition { id: uid(), kind: "wipe".into(), dur: 10, left: Some(a.id.clone()), right: Some(b.id.clone()), params: Default::default() };
+        let (vi, ai) = (
+            s.tracks.iter().position(|t| t.kind == TrackKind::Video).unwrap(),
+            s.tracks.iter().position(|t| t.kind == TrackKind::Audio).unwrap(),
+        );
+        let x = Transition {
+            id: uid(),
+            kind: "wipe".into(),
+            dur: 10,
+            left: Some(a.id.clone()),
+            right: Some(b.id.clone()),
+            params: Default::default(),
+        };
         let t = Arc::make_mut(&mut s.tracks[vi]);
         t.clips = vec![Arc::new(a), Arc::new(b)];
         t.transitions.push(x);

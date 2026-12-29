@@ -77,7 +77,11 @@ impl Mask {
             w: w.into(),
             h: h.into(),
             feather: if matches!(kind, Rect | Ellipse | Path) { 20.0 } else { 0.0 }.into(),
-            points: if kind == Path { vec![p(-0.5, 0.0, 0.0, -S), p(0.0, -0.5, S, 0.0), p(0.5, 0.0, 0.0, S), p(0.0, 0.5, -S, 0.0)] } else { vec![] },
+            points: if kind == Path {
+                vec![p(-0.5, 0.0, 0.0, -S), p(0.0, -0.5, S, 0.0), p(0.5, 0.0, 0.0, S), p(0.0, 0.5, -S, 0.0)]
+            } else {
+                vec![]
+            },
             strokes: (kind == Brush).then(Vec::new),
             range: match kind {
                 Color => Some(all),
@@ -556,7 +560,8 @@ mod tests {
     use super::*;
     #[test]
     fn a_lasso_becomes_a_shape_with_few_points() {
-        let l: Vec<[f64; 2]> = (0..200).map(|i| (i as f64 / 200.0 * 6.283).sin_cos()).map(|(s, c)| [50.0 + 20.0 * c, 50.0 + 30.0 * s]).collect();
+        let l: Vec<[f64; 2]> =
+            (0..200).map(|i| (i as f64 / 200.0 * 6.283).sin_cos()).map(|(s, c)| [50.0 + 20.0 * c, 50.0 + 30.0 * s]).collect();
         let m = from_lasso(&l);
         assert!(m.points.len() > 5 && m.points.len() < 40, "{}", m.points.len());
         assert!((m.w.at(0.0) - 40.0).abs() < 1.0 && (m.h.at(0.0) - 60.0).abs() < 1.0);

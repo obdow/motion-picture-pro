@@ -1,9 +1,10 @@
 [package]
 name = "motion-picture-pro"
-version = "2.0.0-trial.1"
+version = "2.0.0-beta.1"
 edition = "2024"
+build = "build.rs"
 license = "GPL-3.0-or-later"
-description = "Motion Picture Pro, rewritten in Rust. A trial for now."
+description = "Motion Picture Pro, rewritten in Rust"
 publish = false
 
 [[bin]]

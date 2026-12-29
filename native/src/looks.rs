@@ -57,7 +57,6 @@ pub struct EffectDef {
     pub cat: String,
     pub params: Vec<PDef>,
     pub passes: Vec<Pass>,
-    pub time: bool,
     /// Runs before the color correction, like keying.
     pub first: bool,
 }

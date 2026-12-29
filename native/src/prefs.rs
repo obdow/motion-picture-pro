@@ -90,7 +90,14 @@ impl Prefs {
             // The first start takes over what was set in version 1.
             let old = if env("MPP_DATA").is_some() { None } else { read(version1().join("settings.json")) };
             let old = old.unwrap_or_default();
-            Prefs { recent: old.recent, keys: old.keys, record_dir: old.record_dir, use_proxies: old.use_proxies, perf: old.perf, ..Default::default() }
+            Prefs {
+                recent: old.recent,
+                keys: old.keys,
+                record_dir: old.record_dir,
+                use_proxies: old.use_proxies,
+                perf: old.perf,
+                ..Default::default()
+            }
         })
     }
     pub fn save(&self) {

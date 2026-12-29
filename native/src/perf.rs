@@ -182,7 +182,11 @@ impl App {
         }
         self.perf.second = (now, shown);
         s.export = self.exports.speed();
-        if self.prefs.perf.memory && s.mem_total > 0.0 && s.mem / s.mem_total > 0.93 && self.perf.warned.is_none_or(|t| t.elapsed().as_secs() > 120) {
+        if self.prefs.perf.memory
+            && s.mem_total > 0.0
+            && s.mem / s.mem_total > 0.93
+            && self.perf.warned.is_none_or(|t| t.elapsed().as_secs() > 120)
+        {
             self.perf.warned = Some(now);
             self.thumbs.clear();
             self.say("Memory is almost full. Saved pictures were cleared to make room. Closing other apps would help.");
@@ -263,7 +267,11 @@ impl App {
         let q = self.prefs.preview as f64;
         let size = (((s.width as f64 * q) as u32).max(16), ((s.height as f64 * q) as u32).max(16));
         let feed = FeedOpts { hw: !self.prefs.no_hw, proxies: self.proxies.clone() };
-        let (progs, on, exists) = (self.progs.clone(), self.prefs.use_proxies, self.status.iter().filter(|x| x.1.proxy.is_some()).map(|x| x.0.clone()).collect::<HashSet<Id>>());
+        let (progs, on, exists) = (
+            self.progs.clone(),
+            self.prefs.use_proxies,
+            self.status.iter().filter(|x| x.1.proxy.is_some()).map(|x| x.0.clone()).collect::<HashSet<Id>>(),
+        );
         self.work.aside(
             move || find(progs, &p, &s, f, size, &feed, on, &exists),
             move |a, mut l| {
@@ -274,7 +282,10 @@ impl App {
                 }
                 if let Some(s) = a.perf.history.back() {
                     if s.mem / s.mem_total.max(1.0) > 0.9 {
-                        l.1.push(Finding { bad: true, ..Finding::new("Memory is almost full", "Closing other apps, especially browsers, gives the editor more room.") });
+                        l.1.push(Finding {
+                            bad: true,
+                            ..Finding::new("Memory is almost full", "Closing other apps, especially browsers, gives the editor more room.")
+                        });
                     }
                     if let Some(n) = s.free.filter(|n| *n < 5e9) {
                         let t = format!("{:.1} GB is left. Clear the media cache in Preferences or move it to another drive.", n / 1e9);
@@ -291,7 +302,9 @@ impl App {
     }
     pub fn fix(&mut self, f: &Fix) {
         match f {
-            Fix::EffectOff(c, e) => self.patch("Turn off effect", &[c.clone()], false, |c| c.effects.iter_mut().filter(|x| x.id == *e).for_each(|x| x.enabled = false)),
+            Fix::EffectOff(c, e) => self.patch("Turn off effect", &[c.clone()], false, |c| {
+                c.effects.iter_mut().filter(|x| x.id == *e).for_each(|x| x.enabled = false)
+            }),
             Fix::UseProxies => {
                 self.prefs.use_proxies = true;
                 self.prefs.save();
@@ -319,12 +332,24 @@ fn change(s: &Sequence, id: &Id, f: impl Fn(&mut Clip)) -> Sequence {
     s
 }
 #[allow(clippy::too_many_arguments)]
-fn find(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, (w, h): (u32, u32), feed: &FeedOpts, use_proxies: bool, has: &HashSet<Id>) -> (f64, Vec<Finding>) {
+fn find(
+    progs: Arc<Programs>,
+    p: &Project,
+    s: &Sequence,
+    f: i64,
+    (w, h): (u32, u32),
+    feed: &FeedOpts,
+    use_proxies: bool,
+    has: &HashSet<Id>,
+) -> (f64, Vec<Finding>) {
     let budget = budget(s.fps.val());
     let mut out = vec![];
     let gpu = progs.gpu.clone();
     if gpu.info.device_type == wgpu::DeviceType::Cpu {
-        let t = format!("Pictures are being drawn by the processor ({}). Installing the latest graphics driver from AMD, Intel or NVIDIA usually fixes this.", gpu.info.name);
+        let t = format!(
+            "Pictures are being drawn by the processor ({}). Installing the latest graphics driver from AMD, Intel or NVIDIA usually fixes this.",
+            gpu.info.name
+        );
         out.push(Finding { bad: true, ..Finding::new("The graphics chip is not being used", t) });
     }
     let mut c = Compositor::new(progs);
@@ -382,13 +407,18 @@ fn find(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, (w, h): (u32, u
         if c.masks.iter().any(|m| m.enabled) {
             let d = full - time(&change(s, &c.id, |c| c.masks.clear()));
             if d > budget * 0.15 {
-                out.push(Finding { ms: Some(d), ..Finding::new(format!("Masks on {name}"), "Masks that move are drawn again for every frame.") });
+                out.push(Finding {
+                    ms: Some(d),
+                    ..Finding::new(format!("Masks on {name}"), "Masks that move are drawn again for every frame.")
+                });
             }
         }
     }
     let mut seen = Ids::new();
     for c in &clips {
-        let Some(m) = p.media_of(c).filter(|m| m.kind == MediaKind::Video && m.sequence_id.is_none() && Path::new(&m.path).exists()) else { continue };
+        let Some(m) = p.media_of(c).filter(|m| m.kind == MediaKind::Video && m.sequence_id.is_none() && Path::new(&m.path).exists()) else {
+            continue;
+        };
         if !seen.insert(m.id.clone()) {
             continue;
         }
@@ -424,15 +454,26 @@ fn find(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, (w, h): (u32, u
         } else if made {
             ("It is slow even with its proxy.", None)
         } else {
-            ("A proxy is a smaller stand-in for editing. Exports still use the original.", Some(("Make a proxy", Fix::MakeProxy(m.id.clone()))))
+            (
+                "A proxy is a smaller stand-in for editing. Exports still use the original.",
+                Some(("Make a proxy", Fix::MakeProxy(m.id.clone()))),
+            )
         };
         out.push(Finding { ms: Some(ms), bad: true, fix, ..Finding::new(format!("Reading {}", m.name), format!("{why} {more}")) });
     }
     out.sort_by(|a, b| b.ms.unwrap_or(1e9).total_cmp(&a.ms.unwrap_or(1e9)));
     if full > budget * 0.8 {
         let fps = s.fps.val();
-        let t = format!("All the layers together take {full:.0} ms for each frame. At {} fps there are {budget:.0} ms.", (fps * 100.0).round() / 100.0);
-        out.push(Finding { ms: Some(full), bad: true, fix: Some(("Render this section", Fix::Render)), ..Finding::new("Drawing the picture", t) });
+        let t = format!(
+            "All the layers together take {full:.0} ms for each frame. At {} fps there are {budget:.0} ms.",
+            (fps * 100.0).round() / 100.0
+        );
+        out.push(Finding {
+            ms: Some(full),
+            bad: true,
+            fix: Some(("Render this section", Fix::Render)),
+            ..Finding::new("Drawing the picture", t)
+        });
     }
     (full, out)
 }
@@ -547,7 +588,9 @@ mod system {
         let mut n = size_of_val(&b) as u32;
         let (k, v) = (wide(key), wide(name));
         // SAFETY: the buffer and its size in bytes belong together, and the names end with zero.
-        let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, k.as_ptr(), v.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), b.as_mut_ptr().cast(), &mut n) };
+        let r = unsafe {
+            RegGetValueW(HKEY_LOCAL_MACHINE, k.as_ptr(), v.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), b.as_mut_ptr().cast(), &mut n)
+        };
         let t = String::from_utf16_lossy(&b[..(n as usize / 2).min(b.len())]);
         (r == ERROR_SUCCESS).then(|| t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
     }
@@ -717,7 +760,8 @@ mod system {
         String::from_utf8_lossy(&o.stdout).lines().nth(1)?.trim().parse().ok()
     }
     pub fn cpu() -> (f64, f64) {
-        let l: Vec<f64> = text("/proc/stat").lines().next().unwrap_or("").split_whitespace().skip(1).take(8).filter_map(|v| v.parse().ok()).collect();
+        let l: Vec<f64> =
+            text("/proc/stat").lines().next().unwrap_or("").split_whitespace().skip(1).take(8).filter_map(|v| v.parse().ok()).collect();
         let total: f64 = l.iter().sum::<f64>() / 100.0;
         (total - (l.get(3).unwrap_or(&0.0) + l.get(4).unwrap_or(&0.0)) / 100.0, total)
     }
@@ -751,7 +795,12 @@ mod tests {
     use super::*;
     #[test]
     fn graphics_engines_add_up_per_kind() {
-        let l = [("pid_10_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30.0), ("pid_20_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 25.0), ("pid_10_luid_0x0_0x1_phys_0_eng_3_engtype_VideoDecode", 12.0), ("nonsense", 99.0)];
+        let l = [
+            ("pid_10_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30.0),
+            ("pid_20_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 25.0),
+            ("pid_10_luid_0x0_0x1_phys_0_eng_3_engtype_VideoDecode", 12.0),
+            ("nonsense", 99.0),
+        ];
         let mut s = Sample::default();
         engines(&l.map(|(n, v)| (n.to_string(), v)), &[10], &mut s);
         assert_eq!((s.gpu, s.gpu_app, s.dec, s.enc), (Some(55.0), Some(30.0), Some(12.0), Some(0.0)));

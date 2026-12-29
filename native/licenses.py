@@ -1,6 +1,6 @@
 """Collects the license texts of every library that is part of the Windows program. Prints them, and fails on a license that has not been checked."""
 import glob, json, os, re, subprocess, sys
-ok = {'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', 'Unicode-3.0', 'CC0-1.0', 'Unlicense', 'BSL-1.0', '0BSD', 'OFL-1.1', 'Ubuntu-font-1.0', 'LicenseRef-UFL-1.0', 'MIT-0', 'MPL-2.0', 'Apache-2.0 WITH LLVM-exception'}
+ok = {'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', 'Unicode-3.0', 'CC0-1.0', 'Unlicense', 'BSL-1.0', '0BSD', 'OFL-1.1', 'Ubuntu-font-1.0', 'LicenseRef-UFL-1.0', 'MIT-0', 'MPL-2.0', 'bzip2-1.0.6', 'CDLA-Permissive-2.0', 'Apache-2.0 WITH LLVM-exception'}
 here = os.path.dirname(os.path.abspath(__file__))
 m = json.loads(subprocess.check_output(['cargo', 'metadata', '--format-version', '1', '--filter-platform', 'x86_64-pc-windows-gnu', '--manifest-path', here + '/Cargo.toml']))
 used = set(); todo = [m['resolve']['root']]; node = {n['id']: n for n in m['resolve']['nodes']}

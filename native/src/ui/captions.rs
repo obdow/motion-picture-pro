@@ -1,5 +1,4 @@
 //! The Captions workspace: footage edited like a document, the list of captions, and their style.
-use crate::work::Ask as _;
 use super::inspector::{little, little_if, progress, style_rows, tab_bar};
 use super::pre::*;
 use crate::ai::Helper;
@@ -7,6 +6,7 @@ use crate::captions::{Rules, Spoken, group, is_filler, name_speakers, parse_srt,
 use crate::looks::LOOKS;
 use crate::models::MODELS;
 use crate::smart::{plural, speaker_at};
+use crate::work::Ask as _;
 use crate::work::{Lane, Task};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -192,7 +192,9 @@ fn source(a: &mut App, ui: &mut Ui) {
     let ready = |id: &str| crate::ai::model(id).is_some();
     let l: Vec<(&str, String)> = MODELS
         .iter()
-        .map(|m| (m.id, if m.size == 0.0 || ready(m.id) { m.name.to_string() } else { format!("{} ({:.0} MB download)", m.name, m.size / 1e6) }))
+        .map(|m| {
+            (m.id, if m.size == 0.0 || ready(m.id) { m.name.to_string() } else { format!("{} ({:.0} MB download)", m.name, m.size / 1e6) })
+        })
         .collect();
     let w = (ui.available_width() - LABEL - 8.0).max(80.0);
     if let Some(v) = row(ui, "Language", |ui| choose(ui, "speech model", &m.id, &l, w)) {
@@ -300,13 +302,16 @@ fn transcript(a: &mut App, ui: &mut Ui) {
         let o = r.min.to_vec2();
         resp.widget_info(|| {
             let t: Vec<&str> = ws.iter().map(|w| w.w.as_str()).collect();
-            WidgetInfo::labeled(WidgetType::Label, true, format!("Transcript: {}", t.join(" ")))
+            WidgetInfo::labeled(Role::Label, true, format!("Transcript: {}", t.join(" ")))
         });
         let under = resp.hover_pos().and_then(|p| flow.at(p - o));
         // Dragging marks a range, also when the mouse is between two words.
         let near = resp.interact_pointer_pos().map(|p| p - o).and_then(|p| {
             let i = flow.parts.partition_point(|(_, r)| r.bottom() <= p.y || r.top() <= p.y && r.right() <= p.x);
-            flow.parts[i.min(flow.parts.len() - 1)..].iter().chain(flow.parts.last()).find_map(|x| if let Part::Word(i) = x.0 { Some(i) } else { None })
+            flow.parts[i.min(flow.parts.len() - 1)..]
+                .iter()
+                .chain(flow.parts.last())
+                .find_map(|x| if let Part::Word(i) = x.0 { Some(i) } else { None })
         });
         if ui.input(|i| i.pointer.any_pressed()) {
             a.ui.cap.active = resp.contains_pointer();
@@ -374,7 +379,13 @@ fn transcript(a: &mut App, ui: &mut Ui) {
                     } else if under == Some(*part) {
                         paint.rect_filled(box_, 2.0, RAISE);
                     }
-                    let c = if act == Some(i) { MARK } else if flow.fillers.contains(&i) { DIM } else { INK };
+                    let c = if act == Some(i) {
+                        MARK
+                    } else if flow.fillers.contains(&i) {
+                        DIM
+                    } else {
+                        INK
+                    };
                     paint.text(q.left_center() + vec2(2.5, 0.0), Align2::LEFT_CENTER, &ws[i].w, FontId::proportional(13.5), c);
                 }
             }
@@ -413,7 +424,8 @@ fn make(a: &mut App, ui: &mut Ui, flow: &Flow) {
     if primary(ui, true, "Create captions").clicked() {
         let p = a.doc.p.clone();
         let who = |w: &Spoken| p.media.get(&w.media).and_then(|m| speaker_at(m, w.t0, w.t1)).map_or(-1, |v| v as i64);
-        let name = |w: &Spoken| p.media[&w.media].speakers.as_ref().and_then(|s| s.names.get(who(w).max(0) as usize).cloned()).unwrap_or_default();
+        let name =
+            |w: &Spoken| p.media[&w.media].speakers.as_ref().and_then(|s| s.names.get(who(w).max(0) as usize).cloned()).unwrap_or_default();
         let o = Rules { chars: letters as usize, words: words as usize, gap: 0.7 };
         let mut g = group(&flow.words, s.fps.val(), o, if many { Some(&who) } else { None });
         if names {
@@ -427,7 +439,10 @@ fn make(a: &mut App, ui: &mut Ui, flow: &Flow) {
         match s.captions().map_or(0, |t| t.clips.len()) {
             0 => go(a),
             n => {
-                let t = format!("The {} on the timeline will be replaced, including edits you made to them. You can undo this.", plural(n, "caption"));
+                let t = format!(
+                    "The {} on the timeline will be replaced, including edits you made to them. You can undo this.",
+                    plural(n, "caption")
+                );
                 a.confirm("Replace existing captions?", &t, "Replace", go)
             }
         }
@@ -498,7 +513,12 @@ fn list(a: &mut App, ui: &mut Ui) {
             }
             let mut q = ui.new_child(UiBuilder::new().max_rect(at).id_salt(&c.id));
             fonts_for(ui.ctx(), &t);
-            let b = TextEdit::multiline(&mut t).id(id).desired_rows(1).desired_width(field).margin(Margin::symmetric(6, 3)).font(FontId::proportional(12.5));
+            let b = TextEdit::multiline(&mut t)
+                .id(id)
+                .desired_rows(1)
+                .desired_width(field)
+                .margin(Margin::symmetric(6, 3))
+                .font(FontId::proportional(12.5));
             let b = q.add(b);
             if b.gained_focus() || e.clicked() {
                 a.pick([c.id.clone()]);
@@ -507,7 +527,9 @@ fn list(a: &mut App, ui: &mut Ui) {
             if b.changed() {
                 a.tune_seq("Edit caption", |s| s.set_caption_text(&c.id, &t));
             }
-            let mut side = ui.new_child(UiBuilder::new().max_rect(r.with_min_x(r.right() - 42.0)).layout(Layout::right_to_left(Align::Min)).id_salt((&c.id, 1)));
+            let mut side = ui.new_child(
+                UiBuilder::new().max_rect(r.with_min_x(r.right() - 42.0)).layout(Layout::right_to_left(Align::Min)).id_salt((&c.id, 1)),
+            );
             side.spacing_mut().item_spacing.x = 0.0;
             if ib(&mut side, "trash", "Delete caption", false) {
                 a.edit_seq("Delete caption", |s| s.remove(&[c.id.clone()].into(), false));
@@ -575,7 +597,7 @@ pub fn style(a: &mut App, ui: &mut Ui) {
                         ui.painter().rect_filled(pic, 2.0, Color32::from_gray(0x44));
                         style_card(ui, pic, n, q);
                         ui.painter().text(pos2(r.center().x, r.bottom() - 9.5), Align2::CENTER_CENTER, n, FontId::proportional(11.5), INK);
-                        e.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Caption style: {n}")));
+                        e.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Caption style: {n}")));
                         if e.clicked() {
                             a.edit_seq("Caption style", |s| {
                                 let t = s.tracks.iter_mut().find(|t| t.kind == TrackKind::Caption);
@@ -590,29 +612,46 @@ pub fn style(a: &mut App, ui: &mut Ui) {
                 });
             }
             ui.add_space(4.0);
-            section(a, ui, "Placement", |_, _| (), |a, ui| {
-                if let Some(v) = sld(ui, "Height in frame", c.pos_y, span(3.0, 97.0).def(84.0).unit("%")) {
-                    set(a, "Caption position", &|x| x.pos_y = v);
-                }
-            });
-            section(a, ui, "Spoken word", |_, _| (), |a, ui| {
-                let l = [(Highlight::None, "None"), (Highlight::Color, "Change color"), (Highlight::Box, "Box behind"), (Highlight::Scale, "Color and grow")];
-                if let Some(v) = row(ui, "Highlight", |ui| choose(ui, "highlight", &c.highlight, &options(&l), 150.0)) {
-                    set(a, "Highlight", &|x| x.highlight = v);
-                }
-                if c.highlight != Highlight::None
-                    && let Some(v) = row(ui, "Highlight color", |ui| color(ui, &c.highlight_color))
-                {
-                    set(a, "Highlight color", &|x| x.highlight_color = v.clone());
-                }
-                if let Some(v) = row(ui, "Reveal", |ui| toggle(ui, c.word_by_word, "Show words as they are spoken")) {
-                    set(a, "Reveal", &|x| x.word_by_word = v);
-                }
-                let l = [(CaptionAnim::None, "None"), (CaptionAnim::Pop, "Pop"), (CaptionAnim::Fade, "Fade")];
-                if let Some(v) = row(ui, "Entrance", |ui| choose(ui, "entrance", &c.anim, &options(&l), 150.0)) {
-                    set(a, "Entrance", &|x| x.anim = v);
-                }
-            });
+            section(
+                a,
+                ui,
+                "Placement",
+                |_, _| (),
+                |a, ui| {
+                    if let Some(v) = sld(ui, "Height in frame", c.pos_y, span(3.0, 97.0).def(84.0).unit("%")) {
+                        set(a, "Caption position", &|x| x.pos_y = v);
+                    }
+                },
+            );
+            section(
+                a,
+                ui,
+                "Spoken word",
+                |_, _| (),
+                |a, ui| {
+                    let l = [
+                        (Highlight::None, "None"),
+                        (Highlight::Color, "Change color"),
+                        (Highlight::Box, "Box behind"),
+                        (Highlight::Scale, "Color and grow"),
+                    ];
+                    if let Some(v) = row(ui, "Highlight", |ui| choose(ui, "highlight", &c.highlight, &options(&l), 150.0)) {
+                        set(a, "Highlight", &|x| x.highlight = v);
+                    }
+                    if c.highlight != Highlight::None
+                        && let Some(v) = row(ui, "Highlight color", |ui| color(ui, &c.highlight_color))
+                    {
+                        set(a, "Highlight color", &|x| x.highlight_color = v.clone());
+                    }
+                    if let Some(v) = row(ui, "Reveal", |ui| toggle(ui, c.word_by_word, "Show words as they are spoken")) {
+                        set(a, "Reveal", &|x| x.word_by_word = v);
+                    }
+                    let l = [(CaptionAnim::None, "None"), (CaptionAnim::Pop, "Pop"), (CaptionAnim::Fade, "Fade")];
+                    if let Some(v) = row(ui, "Entrance", |ui| choose(ui, "entrance", &c.anim, &options(&l), 150.0)) {
+                        set(a, "Entrance", &|x| x.anim = v);
+                    }
+                },
+            );
             style_rows(a, ui, &c.text, true, &|a, n, f| set(a, n, &|x| f(&mut x.text)));
         });
     });
@@ -633,22 +672,30 @@ impl App {
             });
             let t = Task::new("asr", &format!("Transcribing {}", m.name), Some(id.clone()));
             let ai = self.ai.clone();
-            self.work.task(t, Lane::Heavy, move |t| ai.call::<Vec<Word>>(Helper::Speech, "asr", j, t, |_| ()), move |a, words| {
-                if words.is_empty() {
-                    a.say(format!("No speech was found in {}", m.name));
-                }
-                a.doc.fact(&id, |m| m.transcript = Some(Arc::new(Transcript { model: model.into(), words })));
-                a.doc.dirty = true;
-            });
+            self.work.task(
+                t,
+                Lane::Heavy,
+                move |t| ai.call::<Vec<Word>>(Helper::Speech, "asr", j, t, |_| ()),
+                move |a, words| {
+                    if words.is_empty() {
+                        a.say(format!("No speech was found in {}", m.name));
+                    }
+                    a.doc.fact(&id, |m| m.transcript = Some(Arc::new(Transcript { model: model.into(), words })));
+                    a.doc.dirty = true;
+                },
+            );
         }
     }
     pub fn import_captions(&mut self) {
         let pick = || rfd::FileDialog::new().set_title("Import captions").add_filter("Captions", &["srt", "vtt"]).ask_file();
-        self.work.aside(move || pick().map(|f| std::fs::read(f).map_err(|e| e.to_string())), |a, r| match r {
-            None => {}
-            Some(Err(e)) => a.error(format!("The captions could not be read: {e}")),
-            Some(Ok(b)) => a.take_captions(&String::from_utf8_lossy(&b)),
-        });
+        self.work.aside(
+            move || pick().map(|f| std::fs::read(f).map_err(|e| e.to_string())),
+            |a, r| match r {
+                None => {}
+                Some(Err(e)) => a.error(format!("The captions could not be read: {e}")),
+                Some(Ok(b)) => a.take_captions(&String::from_utf8_lossy(&b)),
+            },
+        );
     }
     pub fn take_captions(&mut self, t: &str) {
         let l = parse_srt(t);

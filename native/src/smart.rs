@@ -100,7 +100,8 @@ impl App {
         m.sel.as_ref()?.prompts.iter().find(|p| (p.t - t).abs() < e)
     }
     fn ask(&mut self, clip: &Id, mask: &Id, make: impl FnOnce(&mut App, Option<&Prompt>) -> Option<Prompt>) {
-        let found = self.picture_of(clip).and_then(|(c, m)| Some((c.masks.iter().find(|k| k.id == *mask && k.sel.is_some())?.clone(), c, m)));
+        let found =
+            self.picture_of(clip).and_then(|(c, m)| Some((c.masks.iter().find(|k| k.id == *mask && k.sel.is_some())?.clone(), c, m)));
         let Some((k, c, m)) = found else { return self.say("Magic select needs a video or image clip") };
         let dir = match need("select") {
             Ok(d) => d,
@@ -253,7 +254,13 @@ impl App {
 
     // ---- faces ---------------------------------------------------------------------------
     /// Order for finding faces and movement. The answers are kept, because they never change.
-    fn focus_job(&self, m: &Media, a: f64, b: f64, rate: f64) -> Result<impl FnOnce(&Task) -> Result<Vec<Focus>, String> + Send + 'static, String> {
+    fn focus_job(
+        &self,
+        m: &Media,
+        a: f64,
+        b: f64,
+        rate: f64,
+    ) -> Result<impl FnOnce(&Task) -> Result<Vec<Focus>, String> + Send + 'static, String> {
         let j = json!({ "file": m.path, "w": m.width, "h": m.height, "fps": m.fps, "a": a, "b": b, "rate": rate, "dir": need("faces")? });
         let to = self.prefs.cache().join(format!("{}_{}_fc.json", cache_key(&m.path, ""), mark(&j)));
         let ai = self.ai.clone();
@@ -268,7 +275,9 @@ impl App {
     }
     /// `how` is the effect that hides the faces, or none for masks only.
     pub fn hide_faces(&mut self, clip: Id, how: Option<&'static str>) {
-        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else { return self.say("Choose a video clip first") };
+        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else {
+            return self.say("Choose a video clip first");
+        };
         let (a, b) = self.reach(&c, &m);
         let job = match self.focus_job(&m, a, b, 10.0) {
             Ok(j) => j,
@@ -306,7 +315,9 @@ impl App {
 
     // ---- erasing ---------------------------------------------------------------------------
     pub fn erase_object(&mut self, clip: Id, masks: Vec<Id>, best: bool, grow: f64) {
-        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else { return self.say("Erase needs a video clip") };
+        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else {
+            return self.say("Erase needs a video clip");
+        };
         let l: Vec<Mask> = c.masks.iter().filter(|x| masks.contains(&x.id)).cloned().collect();
         if l.iter().any(|x| matches!(x.kind, MaskKind::Color | MaskKind::Luma)) {
             return self.error("Erase works with shapes, brushes and magic select, not with color ranges");
@@ -323,8 +334,12 @@ impl App {
         };
         let (a, b) = self.reach(&c, &m);
         let quality = if best { "best" } else { "fast" };
-        let films: Vec<Json> =
-            l.iter().filter(|x| x.kind == MaskKind::Magic).filter_map(|x| x.sel.as_ref()).map(|s| json!({ "path": s.path, "a": s.a })).collect();
+        let films: Vec<Json> = l
+            .iter()
+            .filter(|x| x.kind == MaskKind::Magic)
+            .filter_map(|x| x.sel.as_ref())
+            .map(|s| json!({ "path": s.path, "a": s.a }))
+            .collect();
         let shapes: Vec<Mask> = l
             .iter()
             .filter(|x| paint::drawable(x))
@@ -393,7 +408,9 @@ impl App {
 
     // ---- cutting out people ------------------------------------------------------------------
     pub fn make_matte(&mut self, clip: Id, fine: bool) {
-        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else { return self.say("Choose a video clip first") };
+        let Some((c, m)) = self.picture_of(&clip).filter(|x| x.1.kind == MediaKind::Video) else {
+            return self.say("Choose a video clip first");
+        };
         let dir = match need("matte") {
             Ok(d) => d,
             Err(e) => return self.error(e),
@@ -409,7 +426,9 @@ impl App {
         self.work.task_or(
             t,
             Lane::Heavy,
-            move |t| if std::path::Path::new(&there).exists() { Ok(json!({})) } else { ai.call::<Json>(Helper::Vision, "matte", j, t, |_| ()) },
+            move |t| {
+                if std::path::Path::new(&there).exists() { Ok(json!({})) } else { ai.call::<Json>(Helper::Vision, "matte", j, t, |_| ()) }
+            },
             move |app, _, r| {
                 if let Err(e) = r {
                     return app.failed("Background removal", &e);
@@ -441,7 +460,12 @@ impl App {
         let to = self.prefs.cache().join(format!("{}_sc.json", cache_key(&m.path, "")));
         let (q, id) = (m.clone(), m.id.clone());
         let t = Task::new("scenes", &format!("Finding shots in {}", m.name), Some(id.clone()));
-        self.work.task_or(t, Lane::Fast, move |t| crate::derive::scenes(&q, &to, t), move |a, _, r| _ = a.scenes.insert(id, r.map(Arc::new)));
+        self.work.task_or(
+            t,
+            Lane::Fast,
+            move |t| crate::derive::scenes(&q, &to, t),
+            move |a, _, r| _ = a.scenes.insert(id, r.map(Arc::new)),
+        );
     }
     pub fn apply_shots(&mut self, id: &Id, cuts: &[i64], split: bool) {
         if self.seq().clip(id).is_none() || cuts.is_empty() {
@@ -472,16 +496,21 @@ impl App {
         };
         let (id, name) = (id.clone(), m.name.clone());
         let t = Task::new("beats", &format!("Finding the beat in {name}"), Some(id.clone()));
-        self.work.task(t, Lane::Fast, move |t| crate::hear::beats_of(&m.path, m.audio_stream as usize, m.duration, t), move |a, (t, bpm)| {
-            if t.len() < 4 {
-                return a.say("No steady beat was found in this sound");
-            }
-            let n = t.len();
-            let b = Beats { t: t.iter().map(|t| (t * 1e3).round() / 1e3).collect(), bpm: (bpm * 10.0).round() / 10.0 };
-            a.doc.fact(&id, |m| m.beats = Some(Arc::new(b)));
-            a.doc.dirty = true;
-            a.done(format!("Found {n} beats at {} BPM. Edits now snap to them.", bpm.round()));
-        });
+        self.work.task(
+            t,
+            Lane::Fast,
+            move |t| crate::hear::beats_of(&m.path, m.audio_stream as usize, m.duration, t),
+            move |a, (t, bpm)| {
+                if t.len() < 4 {
+                    return a.say("No steady beat was found in this sound");
+                }
+                let n = t.len();
+                let b = Beats { t: t.iter().map(|t| (t * 1e3).round() / 1e3).collect(), bpm: (bpm * 10.0).round() / 10.0 };
+                a.doc.fact(&id, |m| m.beats = Some(Arc::new(b)));
+                a.doc.dirty = true;
+                a.done(format!("Found {n} beats at {} BPM. Edits now snap to them.", bpm.round()));
+            },
+        );
     }
     /// For music where the beat and the off-beat are easy to confuse.
     pub fn shift_beats(&mut self, id: &Id) {
@@ -535,25 +564,35 @@ impl App {
             segs: Vec<(f64, f64, f64)>,
             count: usize,
         }
-        self.work.task(t, Lane::Heavy, move |t| ai.call::<Found>(Helper::Speech, "speakers", j, t, |_| ()), move |a, r| {
-            let old = a.doc.p.media.get(&id).and_then(|m| m.speakers.clone());
-            let name = |i: usize| old.as_ref().and_then(|o| o.names.get(i).cloned()).unwrap_or_else(|| format!("Speaker {}", i + 1));
-            let s = Speakers { segs: r.segs, names: (0..r.count).map(name).collect() };
-            a.doc.fact(&id, |m| m.speakers = Some(Arc::new(s)));
-            a.doc.dirty = true;
-            if r.count == 0 {
-                a.say(format!("No speech was found in {}", m.name));
-            } else {
-                a.done(format!("Found {} in {}", plural(r.count, "speaker"), m.name));
-            }
-        });
+        self.work.task(
+            t,
+            Lane::Heavy,
+            move |t| ai.call::<Found>(Helper::Speech, "speakers", j, t, |_| ()),
+            move |a, r| {
+                let old = a.doc.p.media.get(&id).and_then(|m| m.speakers.clone());
+                let name = |i: usize| old.as_ref().and_then(|o| o.names.get(i).cloned()).unwrap_or_else(|| format!("Speaker {}", i + 1));
+                let s = Speakers { segs: r.segs, names: (0..r.count).map(name).collect() };
+                a.doc.fact(&id, |m| m.speakers = Some(Arc::new(s)));
+                a.doc.dirty = true;
+                if r.count == 0 {
+                    a.say(format!("No speech was found in {}", m.name));
+                } else {
+                    a.done(format!("Found {} in {}", plural(r.count, "speaker"), m.name));
+                }
+            },
+        );
     }
     /// The multicam clip under the playhead, or a selected one.
     pub fn multicam(&self) -> Option<Cameras> {
         let (s, f) = (self.seq(), self.playhead());
         let of = |c: &Clip| self.doc.p.media_of(c).filter(|m| m.kind == MediaKind::Multicam).cloned();
-        let l: Vec<&Arc<Clip>> =
-            s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.locked).flat_map(|t| &t.clips).filter(|c| of(c).is_some()).collect();
+        let l: Vec<&Arc<Clip>> = s
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Video && !t.locked)
+            .flat_map(|t| &t.clips)
+            .filter(|c| of(c).is_some())
+            .collect();
         // A cut leaves the part before it selected, so what is under the playhead comes first.
         let (sel, here) = (|c: &&&Arc<Clip>| self.ui.sel.contains(&c.id), |c: &&&Arc<Clip>| f >= c.start && f < c.end());
         let c = l.iter().find(|c| sel(c) && here(c)).or(l.iter().find(here)).or(l.iter().find(sel))?;
@@ -611,7 +650,9 @@ impl App {
         if ms.len() < 2 || ms.iter().any(|m| !m.has_audio || m.path.is_empty()) {
             return self.error("Every angle needs its own sound");
         }
-        let Some(first) = ms.iter().find(|m| m.kind == MediaKind::Video).cloned() else { return self.error("At least one angle needs a picture") };
+        let Some(first) = ms.iter().find(|m| m.kind == MediaKind::Video).cloned() else {
+            return self.error("At least one angle needs a picture");
+        };
         let (l, name) = (ms.clone(), name.to_string());
         let t = Task::new("sync", "Matching angles by sound", None);
         self.work.task(
@@ -674,7 +715,8 @@ impl App {
         let r = self.ui.match_ref.clone().and_then(|r| s.clip(&r).cloned()).filter(|c| c.kind == ClipKind::Media && c.media_id.is_some());
         let Some(r) = r else { return self.error("Choose a video clip as the reference") };
         let open = s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.locked).flat_map(|t| &t.clips);
-        let l: Vec<Arc<Clip>> = open.filter(|c| self.ui.sel.contains(&c.id) && c.id != r.id && c.kind == ClipKind::Media).cloned().collect();
+        let l: Vec<Arc<Clip>> =
+            open.filter(|c| self.ui.sel.contains(&c.id) && c.id != r.id && c.kind == ClipKind::Media).cloned().collect();
         if l.is_empty() {
             return self.say("Select the clips to change, not the reference itself");
         }
@@ -760,7 +802,9 @@ impl App {
         let (fps, sw, sh) = (n.fps.val(), n.width as f64, n.height as f64);
         let mut todo = vec![];
         for c in n.tracks.iter().filter(|t| t.kind == TrackKind::Video).flat_map(|t| &t.clips) {
-            let Some(m) = self.doc.p.media_of(c).filter(|m| m.kind == MediaKind::Video && !m.path.is_empty() && !self.offline(&m.id)).cloned() else {
+            let Some(m) =
+                self.doc.p.media_of(c).filter(|m| m.kind == MediaKind::Video && !m.path.is_empty() && !self.offline(&m.id)).cloned()
+            else {
                 continue;
             };
             if only.as_ref().is_some_and(|o| *o != c.id) || c.tf.scale.at(0.0) < 60.0 {
@@ -1051,7 +1095,12 @@ impl Walk {
             }
             // A clip that plays backward meets them in the opposite order.
             if o.len() == 1 && len > 1 {
-                o = self.t.iter().enumerate().map(|(i, x)| Key { t: c.frame_of(*x, fps).round() - c.start as f64, v: g(i), e: Ease::Linear }).collect();
+                o = self
+                    .t
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| Key { t: c.frame_of(*x, fps).round() - c.start as f64, v: g(i), e: Ease::Linear })
+                    .collect();
                 o.sort_by(|a, b| a.t.total_cmp(&b.t));
                 o.dedup_by(|a, b| a.t == b.t);
             }
@@ -1152,7 +1201,8 @@ fn camera(s: &[Focus], cuts: &[f64], win: [f64; 2], follow: Follow, pace: Pace) 
                         p = Some([(x0 + x1) / 2.0, f.iter().map(|f| f[1]).sum::<f64>() / f.len() as f64]);
                     } else {
                         // The largest face, but preferably the one from before.
-                        let w = |z: &[f64; 5]| z[2] * z[3] * z[4] * last.map_or(1.0, |l| 1.0 + 3.0 * (-((z[0] - l[0]) / 0.12).powi(2)).exp());
+                        let w =
+                            |z: &[f64; 5]| z[2] * z[3] * z[4] * last.map_or(1.0, |l| 1.0 + 3.0 * (-((z[0] - l[0]) / 0.12).powi(2)).exp());
                         let b = f.iter().copied().reduce(|a, f| if w(f) > w(a) { f } else { a }).unwrap();
                         p = Some([b[0], b[1] + b[3] * 0.6]);
                     }
@@ -1216,7 +1266,16 @@ fn thin(p: &[(f64, f64)], eps: f64) -> Vec<(f64, f64)> {
 }
 /// Keyframes for the position that keep the subject in the picture.
 #[allow(clippy::too_many_arguments)]
-fn follow_keys(c: &Clip, size: (f64, f64), to: (f64, f64), fps: f64, s: &[Focus], cuts: &[f64], follow: Follow, pace: Pace) -> (Param, Param) {
+fn follow_keys(
+    c: &Clip,
+    size: (f64, f64),
+    to: (f64, f64),
+    fps: f64,
+    s: &[Focus],
+    cuts: &[f64],
+    follow: Follow,
+    pace: Pace,
+) -> (Param, Param) {
     let z = c.tf.scale.at(0.0) / 100.0;
     let (w, h) = (size.0 * z, size.1 * z);
     let path = camera(s, cuts, [(to.0 / w).min(1.0), (to.1 / h).min(1.0)], follow, pace);

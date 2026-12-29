@@ -372,3 +372,60 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
     println!("Memory at most: {:.0} MB", memory().1);
     if bad > 0 { Err(format!("{bad} checks failed")) } else { Ok(()) }
 }
+
+/// Runs every AI tool once on a short piece of film and sound.
+pub fn ai(film: &str, voice: &str, dir: &std::path::Path) -> Res<()> {
+    use crate::ai::{Ai, Helper, need};
+    use serde_json::{Value as Json, json};
+    let dir = dir.join(format!("motion-picture-pro-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let to = |n: &str| dir.join(n).to_string_lossy().into_owned();
+    let (m, v) = (media::probe(film)?, media::probe(voice)?);
+    let base = json!({ "file": m.path, "w": m.width, "h": m.height, "fps": m.fps, "a": 0.0, "b": 1.0 });
+    let with = |more: Json| {
+        let mut j = base.clone();
+        j.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        j
+    };
+    let words = json!({ "file": v.path, "stream": v.audio_stream as u64, "from": 0.0, "to": v.duration });
+    let speak = |more: Json| {
+        let mut j = words.clone();
+        j.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        j
+    };
+    let vad = format!("{}/silero_vad.onnx", need("vad")?);
+    let (cut, asr) = (to("cut.mp4"), need("parakeet-en")?);
+    let ai = Ai::default();
+    let mut bad = 0;
+    let mut go = |name: &str, h: Helper, cmd: &str, j: Json, good: &dyn Fn(&Json) -> bool| {
+        let (t, task) = (Instant::now(), crate::work::Task::new("test", name, None));
+        let r = ai.call::<Json>(h, cmd, j, &task, |_| ());
+        let ok = r.as_ref().is_ok_and(good);
+        bad += !ok as i32;
+        let text: String = r.map_or_else(|e| e, |j| j.to_string()).chars().take(160).collect();
+        println!("{} {name}, {:.1} s: {text}", if ok { "ok  " } else { "FAIL" }, t.elapsed().as_secs_f64());
+    };
+    let some = |j: &Json| !j.is_null();
+    let click = json!([{ "x": 0.5, "y": 0.6, "l": 1 }]);
+    go(
+        "Select an object",
+        Helper::Click,
+        "segment",
+        with(json!({ "t": 0.5, "pts": click, "out": to("sel.mp4"), "dir": need("select")? })),
+        &some,
+    );
+    go("Find faces", Helper::Vision, "focus", with(json!({ "rate": 5, "dir": need("faces")? })), &some);
+    let j = with(json!({ "height": 540, "inner": 448, "out": cut, "dir": need("matte")? }));
+    go("Remove the background", Helper::Vision, "matte", j, &some);
+    let film = json!([{ "path": cut, "a": 0.0 }]);
+    let j =
+        with(json!({ "masks": film, "grow": 8, "quality": "fast", "out": to("fill.mp4"), "hole": to("hole.mp4"), "dir": need("fill")? }));
+    go("Erase an object", Helper::Vision, "erase", j, &some);
+    let j = speak(json!({ "dir": asr, "model": "parakeet-en", "language": "", "vad": vad }));
+    go("Write down speech", Helper::Speech, "asr", j, &|j| j.as_array().is_some_and(|l| !l.is_empty()));
+    go("Tell voices apart", Helper::Speech, "speakers", speak(json!({ "count": 0, "dir": need("speakers")? })), &some);
+    go("Isolate a voice", Helper::Speech, "clean", speak(json!({ "out": to("clean.wav"), "dir": need("denoise")? })), &some);
+    println!("The graphics chip made a helper crash: {}", ai.careful.load(std::sync::atomic::Ordering::Relaxed));
+    _ = std::fs::remove_dir_all(&dir);
+    if bad == 0 { Ok(()) } else { Err(format!("{bad} of the AI tools failed")) }
+}
