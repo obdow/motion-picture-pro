@@ -3,8 +3,8 @@
 name: Build
 on:
   # The new version in Rust has a workflow of its own, and must not replace the installer of a draft release.
-  push: { branches: [main], paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md'] }
-  pull_request: { paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md'] }
+  push: { branches: [main], paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md', 'THIRD-PARTY.md'] }
+  pull_request: { paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md', 'THIRD-PARTY.md'] }
   workflow_dispatch:
 permissions:
   contents: write

@@ -1,10 +1,10 @@
 # Version 2, in Rust (folder native). Builds the Windows program and its installer on Linux, which costs half the minutes,
-# then installs, tries and uninstalls it on real Windows (tests/native-windows.ps1).
+# then installs, tries and uninstalls it on real Windows (native/test-windows.ps1).
 # The installer is under "Artifacts" at the bottom of the run's page.
 name: Version 2
 on:
-  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml', 'tests/native-windows.ps1'] }
-  pull_request: { paths: ['native/**', '.github/workflows/native.yml', 'tests/native-windows.ps1'] }
+  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml'] }
+  pull_request: { paths: ['native/**', '.github/workflows/native.yml'] }
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,5 +46,5 @@ jobs:
         with: { name: Motion-Picture-Pro-2-Setup, path: setup }
       - run: node build/get-assets.mjs media
         shell: bash
-      - run: tests/native-windows.ps1
+      - run: native/test-windows.ps1
         shell: pwsh

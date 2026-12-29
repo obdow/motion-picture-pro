@@ -88,7 +88,7 @@ The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows on
 - `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
 - File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
 - The Windows version can be tried here with Wine, for everything without a window. That is a hint, not a proof.
-- `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`tests/native-windows.ps1`). The installer is an artifact of the run.
+- `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
 
 ## Name
 
