@@ -28,8 +28,9 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
       args: [
         ...(APP ? [APP] : []),
         '--no-sandbox',
-        // Test machines have no graphics card. RW_GL=auto lets Windows choose instead, as on a real PC.
-        ...(process.env.RW_GL === 'auto'
+        // Test machines have no graphics card. Linux needs to be told to draw in software. Windows has its own way, and
+        // forcing this one there makes the app too slow to test.
+        ...(process.platform === 'win32'
           ? ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
           : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']),
         '--use-fake-device-for-media-stream',
