@@ -236,6 +236,10 @@ mod tests {
                         bad += 1;
                         println!("{name} for Windows: {e}");
                     }
+                    // To see what Microsoft's compiler makes of them.
+                    if let Ok(d) = std::env::var("MPP_HLSL") {
+                        std::fs::write(format!("{d}/{name}.hlsl"), &out).unwrap();
+                    }
                 }
             }
         }

@@ -25,6 +25,7 @@ mod mixer;
 mod model;
 mod models;
 mod ops;
+mod pack;
 mod paint;
 mod perf;
 mod plan;

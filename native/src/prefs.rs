@@ -52,7 +52,6 @@ pub struct Prefs {
     /// The last export settings.
     pub export: Option<serde_json::Value>,
     pub export_dir: Option<String>,
-    pub presets: Vec<(String, serde_json::Value)>,
     pub window: Option<[f32; 4]>,
     pub maximized: bool,
     pub models: HashMap<String, String>,
@@ -77,7 +76,6 @@ impl Default for Prefs {
             scopes: [1, 2],
             export: None,
             export_dir: None,
-            presets: vec![],
             window: None,
             maximized: false,
             models: HashMap::new(),

@@ -20,22 +20,6 @@ pub struct Src {
     pub paired: u32,
     pub pad: [u32; 3],
 }
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Pk {
-    bg: [f32; 4],
-    w: u32,
-    h: u32,
-    stride: u32,
-    sx: u32,
-    sy: u32,
-    kind: u32,
-    bits: u32,
-    alpha: u32,
-    seed: u32,
-    map: u32,
-    pad: [u32; 2],
-}
 
 /// What to ask of the graphics chip. Works with everything from about 2012 on.
 pub fn device_descriptor(a: &Adapter) -> DeviceDescriptor<'static> {
@@ -79,14 +63,13 @@ pub struct Gpu {
 pub struct Pipes {
     pub source: [RenderPipeline; 2],
     pub plain: RenderPipeline,
-    pack: ComputePipeline,
     pub linear: Sampler,
 }
 impl Gpu {
     pub fn new(device: Device, queue: Queue, info: AdapterInfo) -> Self {
         let m = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("shaders"),
-            source: ShaderSource::Wgsl(include_str!("shaders.wgsl").into()),
+            source: ShaderSource::Wgsl(concat!(include_str!("common.wgsl"), include_str!("shaders.wgsl")).into()),
         });
         let draw = |entry: &str, format| {
             device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -109,14 +92,6 @@ impl Gpu {
         let p = Pipes {
             source: [draw("source", SCREEN), draw("source", WORK)],
             plain: draw("plain", WORK),
-            pack: device.create_compute_pipeline(&ComputePipelineDescriptor {
-                label: Some("pack"),
-                layout: None,
-                module: &m,
-                entry_point: Some("pack"),
-                compilation_options: Default::default(),
-                cache: None,
-            }),
             linear: device.create_sampler(&SamplerDescriptor {
                 mag_filter: FilterMode::Linear,
                 min_filter: FilterMode::Linear,
@@ -183,160 +158,5 @@ impl Gpu {
         self.device.poll(PollType::wait_indefinitely()).unwrap();
         let m = b.get_mapped_range(..).unwrap();
         (0..h).flat_map(|y| m[(y * row) as usize..][..(w * 4) as usize].to_vec()).collect()
-    }
-}
-
-/// How the encoder wants its pictures.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shape {
-    pub w: u32,
-    pub h: u32,
-    pub sub: [u32; 2],
-    pub kind: Planes,
-    /// 8, 10, 11 (10 bits at the upper end of 16) or 16.
-    pub bits: u32,
-    pub alpha: bool,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Planes {
-    Separate,
-    Paired,
-    Rgba,
-}
-impl Shape {
-    /// Samples per row. The graphics chip writes four bytes at a time.
-    pub fn stride(&self) -> u32 {
-        if self.kind == Planes::Rgba { self.w * 4 } else { self.w.next_multiple_of(64) }
-    }
-    pub fn sample(&self) -> usize {
-        if self.bits > 8 { 2 } else { 1 }
-    }
-    pub fn bytes(&self) -> u64 {
-        let y = self.stride() as u64 * self.h as u64;
-        let c = if self.kind == Planes::Rgba { 0 } else { 2 * y / (self.sub[0] * self.sub[1]) as u64 };
-        (y + c + if self.alpha && self.kind != Planes::Rgba { y } else { 0 }) * self.sample() as u64
-    }
-    /// Rows, bytes used per row, and bytes from row to row of each plane.
-    pub fn planes(&self) -> Vec<(usize, usize, usize)> {
-        let b = self.sample();
-        let (w, h, row) = (self.w as usize, self.h as usize, self.stride() as usize);
-        let (x, y) = (self.sub[0] as usize, self.sub[1] as usize);
-        let mut l = match self.kind {
-            Planes::Rgba => return vec![(h, w * 4 * b, row * b)],
-            Planes::Paired => vec![(h, w * b, row * b), (h / y, w / x * 2 * b, row * b)],
-            Planes::Separate => vec![(h, w * b, row * b), (h / y, w / x * b, row / x * b), (h / y, w / x * b, row / x * b)],
-        };
-        if self.alpha {
-            l.push(l[0]);
-        }
-        l
-    }
-}
-/// What happens to colors on the way to the file.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Tone {
-    pub bg: [f32; 3],
-    /// 0 as they are, 1 HLG to standard, 2 HLG, 3 HLG to PQ.
-    pub map: u32,
-}
-/// Turns finished frames into bytes for the encoder. Three are under way at a time, so nobody waits.
-pub struct Packer {
-    gpu: Gpu,
-    pub shape: Shape,
-    store: Buffer,
-    n: u32,
-}
-pub struct Packed {
-    pub buf: Buffer,
-    ready: crossbeam_channel::Receiver<bool>,
-    gpu: Gpu,
-}
-impl Packer {
-    pub fn new(gpu: Gpu, shape: Shape) -> Self {
-        let store = gpu.device.create_buffer(&BufferDescriptor {
-            label: Some("pack"),
-            size: shape.bytes(),
-            usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        Self { gpu, shape, store, n: 0 }
-    }
-    pub fn buffer(&self) -> Buffer {
-        self.gpu.device.create_buffer(&BufferDescriptor {
-            label: Some("readback"),
-            size: self.shape.bytes(),
-            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
-    }
-    pub fn pack(&mut self, frame: &Texture, tone: Tone, buf: Buffer) -> Packed {
-        let (g, s) = (&self.gpu, self.shape);
-        let u = g.uniform(&Pk {
-            bg: [tone.bg[0], tone.bg[1], tone.bg[2], 1.0],
-            w: s.w,
-            h: s.h,
-            stride: s.stride(),
-            sx: s.sub[0],
-            sy: s.sub[1],
-            kind: s.kind as u32,
-            bits: s.bits,
-            alpha: s.alpha as u32,
-            seed: self.n % 64,
-            map: tone.map,
-            pad: [0; 2],
-        });
-        self.n += 1;
-        let view = frame.create_view(&Default::default());
-        let r = [
-            u.as_entire_binding(),
-            BindingResource::Sampler(&g.p.linear),
-            BindingResource::TextureView(&view),
-            self.store.as_entire_binding(),
-        ];
-        let bg = g.device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &g.p.pack.get_bind_group_layout(0),
-            entries: &std::array::from_fn::<_, 4, _>(|i| BindGroupEntry { binding: i as u32, resource: r[i].clone() }),
-        });
-        let mut e = g.device.create_command_encoder(&Default::default());
-        {
-            let mut c = e.begin_compute_pass(&Default::default());
-            c.set_pipeline(&g.p.pack);
-            c.set_bind_group(0, &bg, &[]);
-            let words = s.stride() * s.sample() as u32 / 4;
-            let rows = (s.bytes() / 4).div_ceil(words as u64) as u32;
-            c.dispatch_workgroups(words.div_ceil(8), rows.div_ceil(8), 1);
-        }
-        e.copy_buffer_to_buffer(&self.store, 0, &buf, 0, s.bytes());
-        g.queue.submit([e.finish()]);
-        let (tx, ready) = crossbeam_channel::bounded(1);
-        buf.map_async(MapMode::Read, .., move |r| _ = tx.send(r.is_ok()));
-        Packed { buf, ready, gpu: g.clone() }
-    }
-}
-impl Packed {
-    /// Waits for the graphics chip, then lends the bytes.
-    pub fn with<T>(self, f: impl FnOnce(&[u8]) -> T) -> Res<(T, Buffer)> {
-        loop {
-            match self.ready.try_recv() {
-                Ok(true) => break,
-                Ok(false) => return Err("The graphics driver stopped during the export".into()),
-                Err(crossbeam_channel::TryRecvError::Disconnected) => return Err("The graphics driver stopped".into()),
-                Err(_) => {
-                    if self.gpu.device.poll(PollType::Poll).is_err() {
-                        return Err("The graphics driver stopped".into());
-                    }
-                    if let Ok(ok) = self.ready.recv_timeout(std::time::Duration::from_micros(300)) {
-                        if ok { break } else { return Err("The graphics driver stopped during the export".into()) }
-                    }
-                }
-            }
-        }
-        let r = {
-            let m = self.buf.get_mapped_range(..).map_err(|e| e.to_string())?;
-            f(&m)
-        };
-        self.buf.unmap();
-        Ok((r, self.buf))
     }
 }

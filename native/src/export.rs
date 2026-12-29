@@ -3,10 +3,10 @@
 use crate::compose::{Compositor, Opts, Programs, sdr_to_hlg};
 use crate::dsp::{Limiter, Loudness, Proc, db, to_db};
 use crate::feed::{FeedOpts, Feeder};
-use crate::gpu::{Packed, Packer, Planes, Shape, Tone};
 use crate::media::{EAGAIN_, Frame, RATE, ReadStats, Res, check, cstr};
 use crate::mixer::{BLOCK, Ctx, Mixer};
 use crate::model::*;
+use crate::pack::{Packed, Packer, Planes, Shape, Tone, WRONG};
 use crate::settings::*;
 use crate::time::sample_of;
 use crossbeam_channel::bounded;
@@ -116,7 +116,14 @@ pub fn run(progs: &Arc<Programs>, o: &Order, job: &Job) -> Res<Report> {
     for (i, name) in names.iter().enumerate() {
         job.done.store(0, Relaxed);
         *job.note.lock().unwrap() = if s.vc == Vc::None { "Writing file".into() } else { format!("Encoding with {}", plain_name(name)) };
-        match attempt(progs, o, &q, &s, &part, job, name, sound.again()) {
+        let mut r = attempt(progs, o, &q, &s, &part, job, name, sound.again());
+        if let Err(Fail::Packing) = r {
+            refused.push(format!("graphics chip for preparing pictures: {WRONG}"));
+            ON_PROCESSOR.store(true, Relaxed);
+            job.done.store(0, Relaxed);
+            r = attempt(progs, o, &q, &s, &part, job, name, sound.again());
+        }
+        match r {
             Ok(mut r) => {
                 if !s.images() {
                     std::fs::rename(&part, &o.out).map_err(|e| friendly(format!("The finished file could not be saved: {e}")))?;
@@ -137,6 +144,7 @@ pub fn run(progs: &Arc<Programs>, o: &Order, job: &Job) -> Res<Report> {
                 match e {
                     Fail::Encoder(e) if i + 1 < names.len() => refused.push(format!("{name}: {e}")),
                     Fail::Encoder(e) | Fail::Other(e) => return Err(friendly(e)),
+                    Fail::Packing => return Err(WRONG.into()),
                 }
             }
         }
@@ -144,7 +152,10 @@ pub fn run(progs: &Arc<Programs>, o: &Order, job: &Job) -> Res<Report> {
     Err("The encoder stopped".into())
 }
 
+/// Set when the graphics chip returned wrong pictures once. From then on the processor prepares them for the encoder.
+static ON_PROCESSOR: AtomicBool = AtomicBool::new(false);
 enum Fail {
+    Packing,
     Encoder(String),
     Other(String),
 }
@@ -661,13 +672,13 @@ fn attempt(
         });
         let draw = sc.spawn(move || -> Res<f64> {
             let mut c = Compositor::new(progs.clone());
-            let mut k = Packer::new(gpu, shape);
+            let mut k = Packer::new(gpu, shape, tone, !ON_PROCESSOR.load(Relaxed));
             for _ in 0..4 {
                 _ = bt.send(k.buffer());
             }
             drop(bt);
             let opt = Opts { no_captions: !s.captions, hq: s.effort != Effort::Fast, ..Default::default() };
-            let mut busy = 0.0;
+            let (mut busy, mut n) = (0.0, 0);
             while let Ok((f, get)) = dr.recv() {
                 let Ok(buf) = br.recv() else { break };
                 let start = Instant::now();
@@ -676,7 +687,8 @@ fn attempt(
                 if let Some(e) = c.trouble.take() {
                     return Err(e);
                 }
-                let x = k.pack(&pic.tex, tone, buf);
+                let x = k.pack(&pic.tex, buf, n < 3 || n % 250 == 0);
+                n += 1;
                 busy += start.elapsed().as_secs_f64();
                 if pt.send(x).is_err() {
                     break;
@@ -703,7 +715,7 @@ fn attempt(
                         busy += t.elapsed().as_secs_f64();
                         r
                     })
-                    .map_err(other)?;
+                    .map_err(|e| if e == WRONG { Fail::Packing } else { other(e) })?;
                 r?;
                 _ = back.send(buf);
                 n += 1;

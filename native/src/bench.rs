@@ -131,9 +131,11 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
     let progs = Programs::new(gpu.clone());
     let p = project(m);
     let blurred = with_blur(&p, 40.0);
-    say(format!("Drawing the preview: {:.0} fps, with blur {:.0} fps", draw(&progs, &p)?, draw(&progs, &blurred)?));
+    let (plain, heavy) = (draw(&progs, &p)?, draw(&progs, &blurred)?);
+    say(format!("Drawing the preview: {plain:.0} fps, with blur {heavy:.0} fps"));
     let p = Arc::new(with_blur(&p, 10.0));
-    let n = p.seq().duration().min((p.seq().fps.val() * 8.0) as i64);
+    // Slow machines export less, so that this ends within a minute or two.
+    let n = p.seq().duration().min((p.seq().fps.val() * 8.0) as i64).min((heavy * 4.0) as i64 + 10);
     let out = dir.join("motion-picture-pro-speed-test.mp4").to_string_lossy().into_owned();
     let mut hw_worked = false;
     for (encoder, vc) in [(Encoder::Auto, Vc::H264), (Encoder::Auto, Vc::Hevc), (Encoder::Cpu, Vc::H264)] {
@@ -223,6 +225,9 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
         bad += !ok as i32;
     };
     println!("Graphics: {} ({:?}) {}", gpu.info.name, gpu.info.backend, gpu.info.driver_info);
+    if quick {
+        crate::pack::check(gpu, &mut |n, ok, more| check(&n, ok, more));
+    }
     let progs = Programs::new(gpu.clone());
     let m = media::probe(footage)?;
     println!("Decoding with the {}", VideoReader::open(footage, true)?.how());

@@ -1,6 +1,6 @@
 //! What an exported file can look like, and the presets.
-use crate::gpu::{Planes, Shape};
 use crate::model::{Fps, names};
+use crate::pack::{Planes, Shape};
 use serde::{Deserialize, Deserializer, Serialize};
 
 names!(Vc {
