@@ -28,10 +28,10 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
       args: [
         ...(APP ? [APP] : []),
         '--no-sandbox',
-        '--use-gl=angle',
-        '--use-angle=swiftshader',
-        '--enable-unsafe-swiftshader',
-        '--ignore-gpu-blocklist',
+        // Test machines have no graphics card. RW_GL=auto lets Windows choose instead, as on a real PC.
+        ...(process.env.RW_GL === 'auto'
+          ? ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+          : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']),
         '--use-fake-device-for-media-stream',
       ],
       env: { ...process.env, RW_TEST: '1', RW_USERDATA: ud, NODE_OPTIONS: '' },

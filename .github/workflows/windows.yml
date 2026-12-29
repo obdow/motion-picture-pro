@@ -31,6 +31,10 @@ jobs:
           $line = (git log -1 --format=%B) -match '^suites: ' | Select-Object -First 1
           $suites = if ($line) { ($line -replace '^suites: ', '').Trim() -split ' ' } else { @('smoke') }
           node tests/run.mjs @suites
+          if ($LASTEXITCODE) { $bad = 1 }
+          $env:RW_GL = 'auto'
+          node tests/run.mjs idle
+          exit $bad
       - if: always()
         name: What is still running
         shell: pwsh
