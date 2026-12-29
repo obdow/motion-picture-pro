@@ -2,8 +2,9 @@
 # A new version number in package.json on main becomes a draft release with the installer. You publish it on GitHub.
 name: Build
 on:
-  push: { branches: [main] }
-  pull_request:
+  # The new version in Rust has a workflow of its own, and must not replace the installer of a draft release.
+  push: { branches: [main], paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md'] }
+  pull_request: { paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md'] }
   workflow_dispatch:
 permissions:
   contents: write
@@ -46,7 +47,14 @@ jobs:
         env: { MINUTES: 20 }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: linux-test-output, path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots", include-hidden-files: true, retention-days: 7, if-no-files-found: ignore }
+        with:
+          {
+            name: linux-test-output,
+            path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots",
+            include-hidden-files: true,
+            retention-days: 7,
+            if-no-files-found: ignore,
+          }
 
   windows:
     name: Build and try it (Windows)
@@ -81,7 +89,14 @@ jobs:
         env: { MINUTES: 20 }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: windows-test-output, path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots", include-hidden-files: true, retention-days: 7, if-no-files-found: ignore }
+        with:
+          {
+            name: windows-test-output,
+            path: "${{ github.workspace }}/.test/logs\n${{ github.workspace }}/.test/shots",
+            include-hidden-files: true,
+            retention-days: 7,
+            if-no-files-found: ignore,
+          }
       # Compressing the installer takes a while, so changes under review skip it.
       - if: github.event_name != 'pull_request'
         run: npm run dist:installer
@@ -91,7 +106,13 @@ jobs:
         run: ./tests/windows-installer.ps1
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
-        with: { name: Motion-Picture-Pro-Setup, path: release/Motion-Picture-Pro-Setup-*.exe, compression-level: 0, retention-days: 14 }
+        with:
+          {
+            name: Motion-Picture-Pro-Setup,
+            path: release/Motion-Picture-Pro-Setup-*.exe,
+            compression-level: 0,
+            retention-days: 14,
+          }
 
   release:
     name: Draft release

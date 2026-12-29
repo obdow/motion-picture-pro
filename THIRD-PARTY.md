@@ -25,4 +25,6 @@ Motion Picture Pro is licensed under GPL-3.0-or-later. It ships with, or is buil
 | Archivo, IBM Plex, Anton, Cormorant Garamond, Caveat, Bebas Neue, Playfair Display, Oswald, Poppins | Fonts | SIL Open Font License 1.1 |
 | Roboto Slab, Permanent Marker | Fonts | Apache-2.0 |
 
+The trial of version 2 (`native/`) uses FFmpeg and Rust libraries, mainly egui, wgpu, cpal and rusty_ffmpeg, all under MIT, Apache-2.0 or similar licenses. `native/licenses.py` checks them and collects their texts into `LICENSES.txt` beside the program.
+
 H.264, H.265 and AAC are covered by patents in some countries. If you distribute Motion Picture Pro widely or commercially, check whether you need a license there.

@@ -8,6 +8,8 @@ public/help/
 .test/
 .assets/
 tests/.out.*
+native/target/
+native/dist/
 __pycache__/
 .DS_Store
 .claude/settings.local.json

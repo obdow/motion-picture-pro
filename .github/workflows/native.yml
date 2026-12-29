@@ -1,0 +1,58 @@
+# The new version in Rust (folder native). Builds the Windows program on Linux, which costs half the minutes, and tries it on real Windows.
+# The program is under "Artifacts" at the bottom of the run's page.
+name: Version 2 trial
+on:
+  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml'] }
+  pull_request: { paths: ['native/**', '.github/workflows/native.yml'] }
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64 libclang-dev libasound2-dev
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add x86_64-pc-windows-gnu && rustup component add rustfmt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target
+          key: native-${{ hashFiles('native/Cargo.lock') }}
+      - run: cd native && cargo fmt --check
+      - run: cd native && . ./env.sh linux && cargo test --locked
+      - run: bash native/package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: Motion-Picture-Pro-2-trial, path: native/dist, retention-days: 30 }
+  windows:
+    name: Try it (Windows)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Motion-Picture-Pro-2-trial, path: app }
+      - run: node build/get-assets.mjs media
+      # These machines have no graphics card and no sound device. So this shows that it works, not how fast it is.
+      - name: Edit, export and check every frame
+        run: |
+          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --selftest .test/m/camA.mp4 | tee out.txt
+          grep -q "^ok " out.txt && ! grep -q "^FAIL" out.txt
+      - name: Play in the real window
+        if: always()
+        run: |
+          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --probe probe.txt .test/m/camA.mp4 .test/m/camB.mp4 || true
+          cat probe.txt && grep -q "^OK" probe.txt
+      - name: Measure
+        if: always()
+        run: |
+          "app/Motion Picture Pro 2 trial/Motion Picture Pro 2.exe" --measure .test/m/camA.mp4 | cat

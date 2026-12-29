@@ -58,6 +58,26 @@ Read results with `gh run list` and `gh run view <id> --log-failed`. If GitHub's
 
 Cloud sessions can push branches but not tags, which is why releases follow the version number.
 
+## Version 2, in Rust
+
+The owner decided on 2026-12-29 to rewrite the app in Rust, for Windows only. It lives in `native/`, beside the current app, which gets no new features meanwhile. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from the current app must open and look the same.
+
+Steps: 1. a small trial that the owner compares with 1.4.0 on their PC, and the rewrite stops there if it isn't clearly better; 2. the engine (project files, edits, effects, sound, export), with frames compared to the current app's; 3. interface, AI tools and recording; 4. the switch.
+
+| | |
+| --- | --- |
+| `. native/env.sh linux` | Fetches FFmpeg's libraries and sets the variables that cargo needs. Do this first |
+| `cd native && cargo test` | Unit tests with 60,000 random edits |
+| `motion-picture-pro --selftest .test/m/camA.mp4` | Edits, exports, and checks every frame and the sound. About a minute, no window. Needs a Vulkan driver, for example `mesa-vulkan-drivers` |
+| `motion-picture-pro --probe out.txt files…` | Plays in the real window (use `xvfb-run`) and writes down how it went |
+| `motion-picture-pro --measure file` | Speeds, for comparing PCs |
+| `bash native/package.sh` | The Windows version, in `native/dist`. Needs `gcc-mingw-w64-x86-64`, `libclang-dev` and the target `x86_64-pc-windows-gnu` |
+
+- Sound is the clock. Pictures that come too late are skipped, never the sound.
+- `src/shaders.wgsl` uses the formulas of `src/render/glsl.ts` and `src/render/effects.ts`. Keep them equal.
+- Decoded pictures are copied to normal memory and up again. That works on every chip. Keeping them on the chip would be faster, and can only be tested on the owner's PC.
+- `.github/workflows/native.yml` builds and tests it on Windows. The program is an artifact of the run.
+
 ## Name
 
 The app was called Reelwright until 1.1. The code still says `rw` in places (`window.__rw`, `RW_TEST`, `.rwproj`). Old projects and settings must keep working, so leave those names alone.

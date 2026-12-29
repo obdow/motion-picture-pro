@@ -1,0 +1,39 @@
+[package]
+name = "motion-picture-pro"
+version = "2.0.0-trial.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Motion Picture Pro, rewritten in Rust. A trial for now."
+publish = false
+
+[[bin]]
+name = "motion-picture-pro"
+path = "src/main.rs"
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+cpal = "0.18"
+crossbeam-channel = "0.5"
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "wgpu", "x11"] }
+pollster = "1.0"
+rfd = "0.18"
+rtrb = "0.3"
+rusty_ffmpeg = { version = "0.17", features = ["ffmpeg8"] }
+serde = { version = "1", features = ["derive", "rc"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "wgpu"] }
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Foundation"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.release]
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = "debuginfo"
