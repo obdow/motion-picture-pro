@@ -194,6 +194,16 @@ pub fn translate(src: &str) -> Program {
     Program { source: s, slots, size: at.next_multiple_of(16), textures }
 }
 
+/// The language that the graphics library reads.
+pub fn to_wgsl(source: &str) -> Result<String, String> {
+    let mut f = naga::front::glsl::Frontend::default();
+    let m = f.parse(&naga::front::glsl::Options::from(naga::ShaderStage::Fragment), source).map_err(|e| e.emit_to_string(source))?;
+    let i = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+        .validate(&m)
+        .map_err(|e| e.emit_to_string(source))?;
+    naga::back::wgsl::write_string(&m, &i, naga::back::wgsl::WriterFlags::empty()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 pub type Res<T> = Result<T, String>;
 pub const RATE: i32 = 48000;
+pub const RGBA: AVPixelFormat = AV_PIX_FMT_RGBA;
+pub const YUV444: AVPixelFormat = AV_PIX_FMT_YUV444P;
 pub const EAGAIN_: i32 = -(EAGAIN as i32);
 const NOPTS: i64 = i64::MIN;
 
@@ -241,6 +243,8 @@ pub struct VideoReader {
     next: Option<(f64, Frame)>,
     /// The picture handed out last, so that asking again costs nothing.
     last: Option<(f64, Arc<Frame>)>,
+    /// The same for the picture after it.
+    ahead: Option<(f64, Arc<Frame>)>,
     pkt: Packet,
     eof: bool,
     draining: bool,
@@ -318,12 +322,15 @@ impl VideoReader {
             rot = rotation(s);
             codec = c;
             hw = fmt;
+            // Small videos without a note about their colors are usually old. Studio formats never are.
+            let studio =
+                matches!(p.codec_id, AV_CODEC_ID_PRORES | AV_CODEC_ID_DNXHD | AV_CODEC_ID_CFHD | AV_CODEC_ID_FFV1 | AV_CODEC_ID_QTRLE);
             color = Color {
                 full_range: p.color_range == AVCOL_RANGE_JPEG,
                 k: match p.color_space {
                     AVCOL_SPC_BT2020_NCL | AVCOL_SPC_BT2020_CL => [0.2627, 0.0593],
                     AVCOL_SPC_SMPTE170M | AVCOL_SPC_BT470BG => [0.299, 0.114],
-                    AVCOL_SPC_UNSPECIFIED if p.height < 720 && p.width < 1280 => [0.299, 0.114],
+                    AVCOL_SPC_UNSPECIFIED if p.height < 720 && p.width < 1280 && !studio => [0.299, 0.114],
                     _ => [0.2126, 0.0722],
                 },
                 hdr: match p.color_trc {
@@ -346,6 +353,7 @@ impl VideoReader {
             cur: None,
             next: None,
             last: None,
+            ahead: None,
             pkt: Packet(unsafe { av_packet_alloc() }),
             eof: false,
             draining: false,
@@ -437,7 +445,7 @@ impl VideoReader {
     }
     /// The picture that is on screen at `t` seconds.
     pub fn at(&mut self, t: f64) -> Res<Arc<Frame>> {
-        let t = t + self.frame_time * 0.25; // files round their times, so a frame may start a little late
+        let t = t + (self.frame_time * 0.25).min(0.0015); // files round their times, so a frame may start a little late
         let here = self.cur.as_ref().or(self.next.as_ref()).map(|c| c.0);
         // Reading on is quicker than seeking for short jumps.
         let far = here.is_none_or(|h| t < h || t > h + 1.5);
@@ -461,15 +469,70 @@ impl VideoReader {
             return Ok(a.clone());
         }
         let started = std::time::Instant::now();
-        let out = Arc::new(usable(f)?);
+        let out = match self.ahead.take() {
+            Some((l, a)) if l == *ts => a,
+            _ => Arc::new(usable(f, &self.color)?),
+        };
         self.stats.copy += started.elapsed().as_secs_f64();
         self.last = Some((*ts, out.clone()));
         Ok(out)
     }
+    /// The picture at a moment. With `next`, also the one after it and how much of that to mix in.
+    pub fn got(&mut self, t: f64, next: bool) -> Res<crate::compose::Got> {
+        let a = self.at(t)?;
+        let b = match (&self.cur, &self.next) {
+            (Some(c), Some(n)) if next => {
+                let mix = ((t - c.0) / (n.0 - c.0).max(1e-6)).clamp(0.0, 1.0);
+                Some((self.after()?, mix))
+            }
+            _ => None,
+        };
+        Ok(crate::compose::Got { a, b, color: self.color, rotation: self.rotation })
+    }
+    fn after(&mut self) -> Res<Arc<Frame>> {
+        let (ts, f) = self.next.as_ref().ok_or("There is no next picture")?;
+        if let Some((l, a)) = &self.ahead
+            && l == ts
+        {
+            return Ok(a.clone());
+        }
+        let out = Arc::new(usable(f, &self.color)?);
+        self.ahead = Some((*ts, out.clone()));
+        Ok(out)
+    }
+}
+
+/// The same picture in another format or size.
+pub fn convert(f: &Frame, w: u32, h: u32, to: AVPixelFormat, m: Option<&Color>) -> Res<Frame> {
+    let n = Frame::new();
+    unsafe {
+        let g = f.get();
+        ((*n.0).width, (*n.0).height, (*n.0).format) = (w as i32, h as i32, to as i32);
+        check(av_frame_get_buffer(n.0, 0), "Out of memory")?;
+        let s =
+            sws_getContext(g.width, g.height, g.format as _, w as i32, h as i32, to, SWS_BICUBIC as i32, null_mut(), null_mut(), null());
+        if s.is_null() {
+            return Err("This kind of picture is not supported".into());
+        }
+        if let Some(m) = m {
+            let k = if m.k[0] > 0.28 {
+                SWS_CS_ITU601
+            } else if m.k[0] > 0.24 {
+                SWS_CS_BT2020
+            } else {
+                SWS_CS_ITU709
+            };
+            let k = sws_getCoefficients(k as i32);
+            sws_setColorspaceDetails(s, k, m.full_range as i32, k, m.full_range as i32, 0, 1 << 16, 1 << 16);
+        }
+        sws_scale(s, g.data.as_ptr() as _, g.linesize.as_ptr(), 0, g.height, (*n.0).data.as_ptr(), (*n.0).linesize.as_ptr());
+        sws_freeContext(s);
+    }
+    Ok(n)
 }
 
 /// Makes sure the picture is in normal memory and in a layout the renderer knows.
-fn usable(f: &Frame) -> Res<Frame> {
+fn usable(f: &Frame, m: &Color) -> Res<Frame> {
     let mut o = Frame::new();
     unsafe {
         if !f.get().hw_frames_ctx.is_null() {
@@ -479,18 +542,16 @@ fn usable(f: &Frame) -> Res<Frame> {
         }
         if Layout::of(o.get().format as _).is_none() {
             let d = &*av_pix_fmt_desc_get(o.get().format as _);
-            let to = if d.comp[0].depth > 8 { AV_PIX_FMT_YUV422P10LE } else { AV_PIX_FMT_YUV444P };
-            let n = Frame::new();
-            let (w, h) = (o.get().width, o.get().height);
-            ((*n.0).width, (*n.0).height, (*n.0).format) = (w, h, to as i32);
-            check(av_frame_get_buffer(n.0, 0), "Out of memory")?;
-            let s = sws_getContext(w, h, o.get().format as _, w, h, to, SWS_BICUBIC as i32, null_mut(), null_mut(), null());
-            if s.is_null() {
-                return Err("This kind of picture is not supported".into());
-            }
-            sws_scale(s, o.get().data.as_ptr() as _, o.get().linesize.as_ptr(), 0, h, (*n.0).data.as_ptr(), (*n.0).linesize.as_ptr());
-            sws_freeContext(s);
-            o = n;
+            let deep = d.comp[0].depth > 8;
+            // Pictures with transparency or without separate color stay red, green and blue.
+            let to = if d.flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL) as u64 != 0 {
+                if deep { AV_PIX_FMT_RGBA64LE } else { AV_PIX_FMT_RGBA }
+            } else if deep {
+                AV_PIX_FMT_YUV422P10LE
+            } else {
+                AV_PIX_FMT_YUV444P
+            };
+            o = convert(&o, o.width(), o.height(), to, Some(m))?;
         }
     }
     Ok(o)
@@ -506,10 +567,13 @@ pub struct Layout {
     pub sub: [u32; 2],
     /// Multiply by this to get numbers from 0 to 1 that fill the range.
     pub scale: u32,
+    /// Red, green, blue and transparency side by side in one plane.
+    pub rgba: bool,
 }
 impl Layout {
     pub fn of(f: AVPixelFormat) -> Option<Self> {
-        let l = |wide, paired, x, y, scale| Some(Self { wide, paired, sub: [x, y], scale });
+        let l = |wide, paired, x, y, scale| Some(Self { wide, paired, sub: [x, y], scale, rgba: false });
+        let rgba = |wide| Some(Self { wide, paired: false, sub: [1, 1], scale: 1, rgba: true });
         match f {
             AV_PIX_FMT_NV12 => l(false, true, 2, 2, 1),
             AV_PIX_FMT_P010LE => l(true, true, 2, 2, 1),
@@ -519,6 +583,8 @@ impl Layout {
             AV_PIX_FMT_YUV420P10LE => l(true, false, 2, 2, 64),
             AV_PIX_FMT_YUV422P10LE => l(true, false, 2, 1, 64),
             AV_PIX_FMT_YUV444P10LE => l(true, false, 1, 1, 64),
+            AV_PIX_FMT_RGBA => rgba(false),
+            AV_PIX_FMT_RGBA64LE => rgba(true),
             _ => None,
         }
     }

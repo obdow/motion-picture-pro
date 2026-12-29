@@ -8,17 +8,17 @@ pub const SCREEN: TextureFormat = TextureFormat::Rgba8Unorm;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Src {
-    size: [f32; 2],
-    sub: [f32; 2],
-    k: [f32; 2],
-    foot: [f32; 2],
-    unit: f32,
-    full: f32,
-    rot: u32,
-    hdr: u32,
-    paired: u32,
-    pad: [u32; 3],
+pub struct Src {
+    pub size: [f32; 2],
+    pub sub: [f32; 2],
+    pub k: [f32; 2],
+    pub foot: [f32; 2],
+    pub unit: f32,
+    pub full: f32,
+    pub rot: u32,
+    pub hdr: u32,
+    pub paired: u32,
+    pub pad: [u32; 3],
 }
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -76,14 +76,15 @@ pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
     pub info: AdapterInfo,
-    p: Arc<Pipes>,
+    pub p: Arc<Pipes>,
 }
-struct Pipes {
-    source: [RenderPipeline; 2],
+pub struct Pipes {
+    pub source: [RenderPipeline; 2],
+    pub plain: RenderPipeline,
     blur: RenderPipeline,
     copy: [RenderPipeline; 2],
     pack: ComputePipeline,
-    linear: Sampler,
+    pub linear: Sampler,
 }
 impl Gpu {
     pub fn new(device: Device, queue: Queue, info: AdapterInfo) -> Self {
@@ -111,6 +112,7 @@ impl Gpu {
         };
         let p = Pipes {
             source: [draw("source", SCREEN), draw("source", WORK)],
+            plain: draw("plain", WORK),
             blur: draw("blur", WORK),
             copy: [draw("copy", SCREEN), draw("copy", WORK)],
             pack: device.create_compute_pipeline(&ComputePipelineDescriptor {
@@ -155,7 +157,7 @@ impl Gpu {
             view_formats: &[],
         })
     }
-    fn uniform<T: bytemuck::Pod>(&self, v: &T) -> Buffer {
+    pub fn uniform<T: bytemuck::Pod>(&self, v: &T) -> Buffer {
         let b = self.device.create_buffer(&BufferDescriptor {
             label: None,
             size: size_of::<T>() as u64,

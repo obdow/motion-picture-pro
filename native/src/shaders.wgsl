@@ -78,6 +78,23 @@ fn to_sdr(c0: vec3f) -> vec3f {
   return vec4f(rgb, 1.);
 }
 
+/// A picture that already has red, green, blue and transparency.
+@fragment fn plain(i: V) -> @location(0) vec4f {
+  var q = i.uv;
+  if (s.rot == 90u) { q = vec2f(i.uv.y, 1. - i.uv.x); }
+  else if (s.rot == 180u) { q = 1. - i.uv; }
+  else if (s.rot == 270u) { q = vec2f(1. - i.uv.y, i.uv.x); }
+  let p = q * s.size;
+  let n = vec2i(clamp(ceil(s.foot * .75), vec2f(1.), vec2f(8.)));
+  var c = vec4f(0.);
+  for (var b = 0; b < n.y; b++) { for (var a = 0; a < n.x; a++) {
+    let o = ((vec2f(f32(a), f32(b)) + .5) / vec2f(n) - .5) * s.foot;
+    let t = textureSampleLevel(ty, smp, (p + o) / s.size, 0.);
+    c += vec4f(t.rgb * t.a, t.a);
+  } }
+  return c / f32(n.x * n.y);
+}
+
 // ---- effects ----
 struct Fx { dir: vec2f, sigma: f32, pad: f32 }
 @group(0) @binding(0) var<uniform> fx: Fx;

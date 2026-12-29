@@ -1,15 +1,21 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(dead_code)]
 mod bench;
+mod compose;
 mod dsp;
 mod export;
+mod feed;
+mod fonts;
+mod frames;
 mod glsl;
 mod gpu;
 mod looks;
+mod lut;
 mod media;
 mod mixer;
 mod model;
 mod ops;
+mod paint;
 mod plan;
 mod player;
 mod time;
@@ -47,6 +53,8 @@ fn main() {
     let r = match args.first().map(String::as_str) {
         Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp)),
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
+        // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
+        Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
         // --probe results.txt files...
         Some("--probe") => ui::run(args[2..].to_vec(), started, Some(ui::Probe::new(args[1].clone(), 6.0))),
         _ => ui::run(args.clone(), started, None),

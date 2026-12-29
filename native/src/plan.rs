@@ -51,6 +51,7 @@ pub struct Need {
     pub next: bool,
     /// A black and white helper picture instead of footage.
     pub side: bool,
+    pub reverse: bool,
 }
 impl Project {
     pub fn source_second(&self, c: &Clip, m: &Media, local: f64, fps: f64) -> f64 {
@@ -95,7 +96,15 @@ impl Project {
                 let last = 0.5 / if m.fps.val() > 0.0 { m.fps.val() } else { 30.0 };
                 let mut side = |k: &str, path: &str, a: f64, b: f64| {
                     let t = (time.min(b - last).max(a) - a).max(0.0);
-                    out.push(Need { key: format!("{key}{k}"), media: m.clone(), path: path.into(), t, next: false, side: true });
+                    out.push(Need {
+                        key: format!("{key}{k}"),
+                        media: m.clone(),
+                        path: path.into(),
+                        t,
+                        next: false,
+                        side: true,
+                        reverse: c.reverse,
+                    });
                 };
                 if let Some(q) = self.matte_at(&c, m, time) {
                     side("#matte", &q.path, q.a, f64::INFINITY);
@@ -111,7 +120,15 @@ impl Project {
                     side("#fill", &e.path, e.a, e.b);
                     side("#hole", &e.hole, e.a, e.b);
                 }
-                out.push(Need { key, media: m.clone(), path: m.path.clone(), t: time, next: c.frame_blend, side: false });
+                out.push(Need {
+                    key,
+                    media: m.clone(),
+                    path: m.path.clone(),
+                    t: time,
+                    next: c.frame_blend,
+                    side: false,
+                    reverse: c.reverse,
+                });
             }
         }
     }
