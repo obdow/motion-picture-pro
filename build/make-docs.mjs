@@ -57,7 +57,11 @@ const read = (d) =>
     fs
       .readdirSync(P(d), { withFileTypes: true })
       .flatMap((e) =>
-        e.isDirectory() ? read(`${d}/${e.name}`) : /\.(tsx?|rs|json)$/.test(e.name) ? [fs.readFileSync(P(d, e.name), 'utf8')] : [],
+        e.isDirectory()
+          ? read(`${d}/${e.name}`)
+          : /\.(tsx?|rs|json)$/.test(e.name)
+            ? [fs.readFileSync(P(d, e.name), 'utf8')]
+            : [],
       ),
   // line breaks and trailing commas from the formatter don't matter here
   flat = (l) =>
@@ -198,7 +202,15 @@ const ids = nav.flatMap((g) => g.pages),
   pages = {};
 for (const f of fs.readdirSync(P('docs/pages'))) if (!ids.includes(f.replace('.md', ''))) bad(`${f} is not in docs/nav.json`);
 for (const id of ids) {
-  let md = fs.readFileSync(P('docs/pages', id + '.md'), 'utf8');
+  const own = P('native/guide', id + '.md');
+  let md = fs.readFileSync(native && fs.existsSync(own) ? own : P('docs/pages', id + '.md'), 'utf8');
+  if (native)
+    md = md
+      .replace(/%APPDATA%\\Motion Picture Pro(?=[\\`])/g, id === 'install' ? '$&' : '$& 2')
+      .replace(
+        '"This computer does not offer WebGL 2", or the picture stays black.',
+        "The app doesn't start, or the picture stays black.",
+      );
   const title = /^# (.+)/.exec(md)[1];
   md = md.replace(/^# .+\n/, '');
   md = md

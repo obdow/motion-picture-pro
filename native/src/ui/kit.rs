@@ -250,7 +250,7 @@ pub fn choose<T: PartialEq + Clone>(
     let mut out = None;
     let now = l.iter().find(|x| x.0 == *v).map_or("", |x| &x.1);
     let b = ComboBox::from_id_salt(id).selected_text(now).height(420.0);
-    let b = if width > 0.0 { b.width(width) } else { b };
+    let b = if width > 0.0 { b.width(width).truncate() } else { b };
     b.show_ui(ui, |ui| {
         for (k, t) in l {
             if ui.selectable_label(k == v, t).clicked() && k != v {
@@ -390,13 +390,10 @@ pub fn slider(ui: &mut Ui, v: f64, s: Span, width: f32, label: &str) -> Option<f
 }
 pub const LABEL: f32 = 94.0;
 pub fn label(ui: &mut Ui, l: &str, width: f32) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
-    let g = WidgetText::from(RichText::new(l).size(12.5).color(Color32::from_gray(0xbc))).into_galley(
-        ui,
-        Some(TextWrapMode::Truncate),
-        width,
-        TextStyle::Body,
-    );
+    // A long name may take a third more, so it is rarely cut off.
+    let text = WidgetText::from(RichText::new(l).size(12.5).color(Color32::from_gray(0xbc)));
+    let g = text.into_galley(ui, Some(TextWrapMode::Truncate), width * 1.34, TextStyle::Body);
+    let (r, resp) = ui.allocate_exact_size(vec2(width.max(g.size().x), 20.0), Sense::click());
     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g.clone(), INK);
     if g.elided { resp.on_hover_text(l) } else { resp }
 }

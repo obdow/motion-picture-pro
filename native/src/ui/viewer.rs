@@ -802,6 +802,11 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
                     a.snapshot();
                 }
                 ui.separator();
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label("Volume");
+                    volume(a, ui, 90.0);
+                });
                 note(ui, format!("{} long", timecode(dur, fps)));
             });
             return;
@@ -818,20 +823,24 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
         if ib(ui, "loop", a.hint("Loop", "loop"), a.ui.looped) {
             a.ui.looped ^= true;
         }
-        if ui.available_width() > 60.0 {
-            let v = a.prefs.volume as f64;
-            let t = format!("Monitor volume {:.0}%", v * 100.0);
-            let n = ui.scope(|ui| slider(ui, v, span(0.0, 1.5).step(0.01).def(1.0), 64.0, "Monitor volume"));
-            if let Some(v) = n.inner {
-                a.prefs.volume = v as f32;
-                a.program.set_volume(v as f32);
-                if let Some(s) = &a.source {
-                    s.player.set_volume(v as f32);
-                }
-            }
-            n.response.on_hover_text(t);
+        let w = ui.available_width() - 8.0;
+        if w > 36.0 {
+            volume(a, ui, w.min(64.0));
         }
     });
+}
+fn volume(a: &mut App, ui: &mut Ui, width: f32) {
+    let v = a.prefs.volume as f64;
+    let t = format!("Monitor volume {:.0}%", v * 100.0);
+    let n = ui.scope(|ui| slider(ui, v, span(0.0, 1.5).step(0.01).def(1.0), width, "Monitor volume"));
+    if let Some(v) = n.inner {
+        a.prefs.volume = v as f32;
+        a.program.set_volume(v as f32);
+        if let Some(s) = &a.source {
+            s.player.set_volume(v as f32);
+        }
+    }
+    n.response.on_hover_text(t);
 }
 impl App {
     /// Saves the picture at the playhead in full quality.

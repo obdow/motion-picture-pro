@@ -11,9 +11,10 @@ fn env(k: &str) -> Option<PathBuf> {
 fn roaming() -> PathBuf {
     env("APPDATA").or_else(|| env("XDG_CONFIG_HOME")).or_else(|| Some(env("HOME")?.join(".config"))).unwrap_or_else(std::env::temp_dir)
 }
-/// Where version 1 keeps its settings.
+/// Where version 1 keeps its settings. Electron names the folder after one of two names of the app.
 pub fn version1() -> PathBuf {
-    roaming().join("motion-picture-pro")
+    let [a, b] = ["Motion Picture Pro", "motion-picture-pro"].map(|n| roaming().join(n));
+    if !a.join("settings.json").exists() && b.join("settings.json").exists() { b } else { a }
 }
 /// The app's own folder. Version 1 has another one, so both can be used side by side.
 pub fn data() -> &'static Path {

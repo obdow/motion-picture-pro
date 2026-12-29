@@ -60,23 +60,35 @@ Cloud sessions can push branches but not tags, which is why releases follow the 
 
 ## Version 2, in Rust
 
-The owner decided on 2026-12-29 to rewrite the app in Rust, for Windows only. It lives in `native/`, beside the current app, which gets no new features meanwhile. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from the current app must open and look the same.
-
-Steps: 1. a small trial that the owner compares with 1.4.0 on their PC, and the rewrite stops there if it isn't clearly better; 2. the engine (project files, edits, effects, sound, export), with frames compared to the current app's; 3. interface, AI tools and recording; 4. the switch.
+The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows only, on the branch `claude/version-2-rust`, so that the working version stays separate. It lives in `native/`, beside the current app, which gets no new features meanwhile. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from the current app must open and look the same. Nothing is merged into `main` without asking.
 
 | | |
 | --- | --- |
-| `. native/env.sh linux` | Fetches FFmpeg's libraries and sets the variables that cargo needs. Do this first |
+| `. native/env.sh linux` | Fetches FFmpeg's libraries and sets the variables that cargo needs. Do this first, in every new shell |
 | `cd native && cargo test` | Unit tests with 60,000 random edits |
-| `motion-picture-pro --selftest .test/m/camA.mp4` | Edits, exports, and checks every frame and the sound. About a minute, no window. Needs a Vulkan driver, for example `mesa-vulkan-drivers` |
-| `motion-picture-pro --probe out.txt files…` | Plays in the real window (use `xvfb-run`) and writes down how it went |
-| `motion-picture-pro --measure file` | Speeds, for comparing PCs |
-| `bash native/package.sh` | The Windows version, in `native/dist`. Needs `gcc-mingw-w64-x86-64`, `libclang-dev` and the target `x86_64-pc-windows-gnu` |
+| `motion-picture-pro files…` | The app. Works on Linux with `xvfb-run` and a Vulkan driver, for example `mesa-vulkan-drivers` |
+| `--selftest .test/m/camA.mp4` | Edits, exports, and checks every frame and the sound. About a minute, no window |
+| `--formats .test/m/camA.mp4` | Exports in every format and reads the files again |
+| `--ai .test/m/person.mp4 .test/m/voice10.wav` | Runs every AI tool once |
+| `--record folder` | Records two seconds of the screen in every way there is |
+| `--probe out.txt files…` | Plays in the real window and writes down how it went |
+| `--measure file` | Speeds, for comparing PCs |
+| `node native/compare.mjs` | Draws the same projects with both versions and compares the pictures |
+| `node build/make-docs.mjs native` | The guide for version 2. Checks its labels and shortcuts against `native/src` |
+| `bash native/package.sh` | The Windows version in `native/dist/app` and the installer. `bash native/package.sh app` skips the installer. Needs `gcc-mingw-w64-x86-64`, `libclang-dev`, `nsis` and `npm ci` |
 
+- The engine (`model`, `ops`, `plan`, `compose`, `player`, `export`, `mixer`) does not know the interface (`ui/`). Keep it that way: egui, the interface library, is the youngest part and may have to be replaced one day.
 - Sound is the clock. Pictures that come too late are skipped, never the sound.
-- `src/shaders.wgsl` uses the formulas of `src/render/glsl.ts` and `src/render/effects.ts`. Keep them equal.
+- `src/shaders.wgsl` uses the formulas of `src/render/glsl.ts`. The effects are translated from `src/render/effects.ts` by `port-effects.mjs`. Keep them equal, and run `compare.mjs` after changes.
 - Decoded pictures are copied to normal memory and up again. That works on every chip. Keeping them on the chip would be faster, and can only be tested on the owner's PC.
-- `.github/workflows/native.yml` builds and tests it on Windows. The program is an artifact of the run.
+- The window redraws only when something changes. Anything that asks for a redraw all the time costs weak PCs a lot, so look at the processor use of the idle app after changes.
+- The compiler is pinned in `rust-toolchain.toml`: version 1.101.0 with the MinGW linker makes programs that crash at the start on real Windows. `check-exe.py` finds that fault. Run it before trusting a newer compiler.
+- AI models run in helper processes (`--helper`), so that a crash there never takes the editor along. `MPP_MODELS` and `MPP_AI` name the folders of models and engines when they are not beside the program.
+- Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
+- `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
+- File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
+- The Windows version can be tried here with Wine, for everything without a window. That is a hint, not a proof.
+- `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`tests/native-windows.ps1`). The installer is an artifact of the run.
 
 ## Name
 

@@ -182,13 +182,13 @@ mod tests {
         d.begin("Move");
         d.live(|p| p.seq_mut().bg = "#111111".into());
         d.live(|p| p.seq_mut().width = 640);
-        assert_eq!(d.seq().bg, "#000000");
+        assert_eq!(d.p.seq().bg, "#000000");
         d.commit();
-        assert_eq!((d.past.len(), d.seq().width), (n + 1, 640));
+        assert_eq!((d.past.len(), d.p.seq().width), (n + 1, 640));
         d.begin("Move");
         d.live(|p| p.seq_mut().width = 100);
         d.cancel();
-        assert_eq!((d.past.len(), d.seq().width), (n + 1, 640));
+        assert_eq!((d.past.len(), d.p.seq().width), (n + 1, 640));
         // Quick changes of one kind are one step. Nothing changed is no step.
         (1..5).for_each(|i| d.edit("Volume", true, |p| p.seq_mut().master_gain = i as f64));
         d.edit("Nothing", false, |_| ());

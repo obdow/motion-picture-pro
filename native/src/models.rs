@@ -57,10 +57,12 @@ fn unpack(r: impl Read, id: &str, to: &Path) -> std::io::Result<usize> {
         let mut f = f?;
         let Some(name) = f.path()?.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
         let onnx = name.ends_with(".onnx");
+        // Large models keep most of their numbers in a file of their own.
+        let more = [".txt", ".weights", ".data", ".bin"].iter().any(|e| name.ends_with(e));
         // The larger version of the same model is not used.
         if !f.header().entry_type().is_file()
-            || !(onnx || name.ends_with(".txt"))
-            || id == "whisper-small" && onnx && !name.contains("int8")
+            || !(onnx || more)
+            || id == "whisper-small" && !name.contains("int8") && !name.ends_with(".txt")
         {
             continue;
         }
