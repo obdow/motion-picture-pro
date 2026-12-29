@@ -91,7 +91,7 @@ fn main() {
         Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
         // --probe result.txt files: plays them in the real window and writes down how it went.
         Some("--probe") => {
-            let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![], busy: 0.0, drawn: 0 };
+            let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![], busy: 0.0, window: 0.0, drawn: 0 };
             app::run(args[2..].to_vec(), started, Some(p))
         }
         _ => {

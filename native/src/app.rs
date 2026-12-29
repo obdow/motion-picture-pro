@@ -731,12 +731,13 @@ pub struct Probe {
     pub step: u32,
     pub lines: Vec<String>,
     pub busy: f64,
+    pub window: f64,
     pub drawn: u64,
 }
 impl App {
     fn run_probe(&mut self) {
         let Some(mut p) = self.probe.take() else { return };
-        self.ctx.request_repaint_after_secs(if p.step == 4 { 6.0 } else { 0.05 });
+        self.ctx.request_repaint_after_secs(if p.step == 5 { 6.0 } else { 0.05 });
         let t = *p.since.get_or_insert_with(Instant::now);
         let secs = t.elapsed().as_secs_f64();
         let next = |p: &mut Probe| (p.step, p.since) = (p.step + 1, None);
@@ -762,7 +763,8 @@ impl App {
                     s.shown, s.skipped, s.decode, s.copy, s.draw
                 ));
                 let slow = self.progs.gpu.info.device_type == eframe::wgpu::DeviceType::Cpu;
-                if (f as f64) < want * 0.75 || s.shown < 5 {
+                // Drawn by the processor alone, this can take seconds per picture. The sound has to go on anyway.
+                if (f as f64) < want * 0.75 || s.shown < if slow { 1 } else { 5 } {
                     p.lines.push("FAILED: playback".into());
                 } else if late > 15 {
                     p.lines.push(if slow { "Slow, because there is no graphics chip" } else { "FAILED: the picture is late" }.into());
@@ -795,14 +797,25 @@ impl App {
                         "{}: the picture on screen is number {got:?} of 100",
                         if got == Some(100) { "OK" } else { "FAILED" }
                     ));
-                    (p.busy, p.drawn) = (crate::perf::own_time(), self.ctx.cumulative_frame_nr());
                     next(&mut p);
                 }
             }
-            // Nothing happens now, so the app should not have much to do.
+            // The sound meter falls for a few seconds. After that nothing happens, so the app should have nothing to draw.
             4 if secs > 6.0 => {
+                (p.busy, p.window, p.drawn) = (crate::perf::own_time(), crate::perf::thread_time(), self.ctx.cumulative_frame_nr());
+                next(&mut p);
+            }
+            5 if secs > 6.0 => {
                 let (busy, drawn) = (crate::perf::own_time() - p.busy, self.ctx.cumulative_frame_nr() - p.drawn);
-                p.lines.push(format!("Doing nothing: {:.0} % of one core, drawn {drawn} times in {secs:.0} s", busy / secs * 100.0));
+                let window = crate::perf::thread_time() - p.window;
+                p.lines.push(format!(
+                    "Doing nothing: {:.0} % of one core, the window alone {:.0} %, drawn {drawn} times in {secs:.0} s",
+                    busy / secs * 100.0,
+                    window / secs * 100.0
+                ));
+                if drawn > 10 {
+                    p.lines.push("FAILED: the app draws although nothing happens".into());
+                }
                 p.step = 9;
             }
             9 => {

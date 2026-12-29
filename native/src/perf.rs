@@ -478,6 +478,13 @@ fn find(
     (full, out)
 }
 
+pub fn cpu_name() -> String {
+    system::cpu_name()
+}
+/// Seconds that the processor has worked for the thread that calls this.
+pub fn thread_time() -> f64 {
+    system::thread_time()
+}
 /// Seconds that the processor has worked for this app.
 pub fn own_time() -> f64 {
     system::family().iter().find(|p| p.id == std::process::id()).map_or(0.0, |p| p.time)
@@ -598,6 +605,14 @@ mod system {
         };
         let t = String::from_utf16_lossy(&b[..(n as usize / 2).min(b.len())]);
         (r == ERROR_SUCCESS).then(|| t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
+    }
+    pub fn thread_time() -> f64 {
+        // SAFETY: plain values that the call fills in.
+        unsafe {
+            let (mut a, mut b, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) = std::mem::zeroed();
+            GetThreadTimes(GetCurrentThread(), &mut a, &mut b, &mut k, &mut u);
+            secs(k) + secs(u)
+        }
     }
     pub fn cpu_name() -> String {
         registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or_else(|| "Unknown".into())
@@ -753,6 +768,12 @@ mod system {
     }
     fn after(f: &str, k: &str) -> Option<String> {
         text(f).lines().find(|l| l.starts_with(k)).and_then(|l| Some(l.split_once([':', '='])?.1.trim().trim_matches('"').to_string()))
+    }
+    /// The kernel counts in hundredths of a second.
+    pub fn thread_time() -> f64 {
+        let t = text("/proc/thread-self/stat");
+        let v: Vec<f64> = t.rsplit(')').next().unwrap_or("").split_whitespace().skip(11).take(2).filter_map(|x| x.parse().ok()).collect();
+        v.iter().sum::<f64>() / 100.0
     }
     pub fn cpu_name() -> String {
         after("/proc/cpuinfo", "model name").unwrap_or_default()

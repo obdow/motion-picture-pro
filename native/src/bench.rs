@@ -114,6 +114,7 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
     say(format!("Motion Picture Pro {}", env!("CARGO_PKG_VERSION")));
     say(format!("Graphics: {} ({:?}, {:?}) {} {}", i.name, i.backend, i.device_type, i.driver, i.driver_info));
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    say(format!("Processor: {}", crate::perf::cpu_name()));
     say(format!("Processor threads: {cores}. Memory: {:.0} GB", memory().2 / 1024.0));
     if m.kind != MediaKind::Video {
         return Err("Choose a video".into());
@@ -258,13 +259,14 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
     println!("Timeline: {:?}", s0.tracks.iter().filter(|t| !t.clips.is_empty()).map(|t| show(t)).collect::<Vec<_>>());
     let pictures = s0.tracks.iter().find(|t| t.kind == TrackKind::Video && !t.clips.is_empty()).ok_or("no clips")?.clone();
     let sounds = s0.tracks.iter().find(|t| t.kind == TrackKind::Audio && !t.clips.is_empty()).ok_or("no sound")?.clone();
-    let mut test = |id: &str, s: Settings| -> Res<()> {
+    // Tells whether a graphics chip did the encoding.
+    let mut test = |id: &str, s: Settings| -> Res<bool> {
         let out = dir.join(format!("selftest.{}", s.ext)).to_string_lossy().into_owned();
         let r = match export::run(&progs, &order(&p, s.clone(), &out, len), &Job::default()) {
             Ok(r) => r,
             Err(e) => {
                 check(&format!("{id}: exports"), false, e);
-                return Ok(());
+                return Ok(false);
             }
         };
         let name = format!("{id} with {}", r.encoder);
@@ -274,7 +276,7 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
             let o = media::probe(&at(7).to_string_lossy())?;
             check(&format!("{name}: pictures"), at(len - 1).exists() && !at(len).exists() && o.kind == MediaKind::Image, o.pix_fmt);
             (0..len).for_each(|n| _ = std::fs::remove_file(at(n)));
-            return Ok(());
+            return Ok(false);
         }
         let mut o = media::probe(&out)?;
         let fps = s.fps.unwrap_or(s0.fps);
@@ -349,15 +351,17 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
             );
         }
         _ = std::fs::remove_file(&out);
-        Ok(())
+        Ok(is_hw(&r.encoder))
     };
     // Without a graphics chip everything is drawn by the processor, so the pictures are smaller.
     let height = if gpu.info.device_type == eframe::wgpu::DeviceType::Cpu { 270 } else { 540 };
     let d = || Settings { height, ..Default::default() };
     let wanted = |id: &str| only.is_none_or(|l| l == "all" || l.split(',').any(|x| x == id));
     if quick {
-        test("H.264", d())?;
-        test("H.264", Settings { encoder: Encoder::Cpu, ..d() })?;
+        // Without a graphics encoder the first export already used the processor.
+        if test("H.264", d())? {
+            test("H.264", Settings { encoder: Encoder::Cpu, ..d() })?;
+        }
         test("H.265 10-bit", Settings { vc: Vc::Hevc, ten_bit: true, ..d() })?;
     } else {
         for x in presets().into_iter().filter(|x| wanted(x.id)) {
