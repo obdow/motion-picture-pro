@@ -1,9 +1,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![allow(dead_code)]
 mod bench;
+mod dsp;
 mod export;
+mod glsl;
 mod gpu;
+mod looks;
 mod media;
+mod mixer;
+mod model;
+mod ops;
+mod plan;
 mod player;
+mod time;
 mod timeline;
 mod ui;
 

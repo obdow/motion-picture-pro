@@ -1,0 +1,6 @@
+# Fixed on purpose. With 1.101.0, the MinGW linker marks thread storage offsets as movable, and Windows then
+# breaks them when it loads the program: it crashes before it starts. check-exe.py finds that after a build.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt"]
+targets = ["x86_64-pc-windows-gnu"]

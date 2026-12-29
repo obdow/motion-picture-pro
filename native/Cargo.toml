@@ -19,14 +19,15 @@ pollster = "1.0"
 rfd = "0.18"
 rtrb = "0.3"
 rusty_ffmpeg = { version = "0.17", features = ["ffmpeg8"] }
+indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+naga = { version = "30", features = ["glsl-in", "hlsl-out", "wgsl-out"] }
 
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "wgpu"] }
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Foundation"] }
 
-[dev-dependencies]
-serde_json = "1"
 
 [profile.dev]
 opt-level = 1

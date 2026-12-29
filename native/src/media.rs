@@ -96,6 +96,13 @@ impl Input {
         let s = unsafe { &**(*self.0).streams.add(i as usize) };
         (s.disposition & AV_DISPOSITION_ATTACHED_PIC as i32 == 0).then_some((i as usize, s))
     }
+    /// The sound tracks of the file, in order.
+    fn sounds(&self) -> impl Iterator<Item = (usize, &AVStream)> {
+        let n = unsafe { (*self.0).nb_streams as usize };
+        (0..n)
+            .map(|i| (i, unsafe { &**(*self.0).streams.add(i) }))
+            .filter(|(_, s)| unsafe { (*s.codecpar).codec_type == AVMEDIA_TYPE_AUDIO })
+    }
     /// Only hand out packets of one stream, so that the others are not read into memory.
     fn only(&self, keep: usize) {
         unsafe {
@@ -542,10 +549,15 @@ impl Drop for AudioReader {
 }
 impl AudioReader {
     pub fn open(path: &str) -> Res<Self> {
+        Self::open_stream(path, 0)
+    }
+    /// Some recordings have several sound tracks. `n` counts them from 0.
+    pub fn open_stream(path: &str, n: usize) -> Res<Self> {
         let input = Input::open(path)?;
         let (stream, tb, start, codec);
         {
-            let (i, s) = input.best(AVMEDIA_TYPE_AUDIO).ok_or("There is no sound in this file")?;
+            let pick = if n == 0 { None } else { input.sounds().nth(n) };
+            let (i, s) = pick.or_else(|| input.best(AVMEDIA_TYPE_AUDIO)).ok_or("There is no sound in this file")?;
             unsafe {
                 let dec = avcodec_find_decoder((*s.codecpar).codec_id);
                 if dec.is_null() {

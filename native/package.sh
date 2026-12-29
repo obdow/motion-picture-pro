@@ -1,10 +1,11 @@
 #!/bin/bash
 # Builds the Windows version on Linux and puts it in native/dist, ready to zip.   bash native/package.sh
-# Needs: gcc-mingw-w64-x86-64 libclang-dev, and rustup target add x86_64-pc-windows-gnu
+# Needs: gcc-mingw-w64-x86-64 libclang-dev
 set -e
 cd "$(dirname "$0")"
 . ./env.sh windows
 cargo build --release --locked --target-dir target/w
+python3 check-exe.py target/w/x86_64-pc-windows-gnu/release/motion-picture-pro.exe
 out="dist/Motion Picture Pro 2 trial"
 rm -rf dist
 mkdir -p "$out"
