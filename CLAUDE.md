@@ -90,7 +90,7 @@ The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows on
 - Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
 - `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
 - File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
-- `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ.
+- `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ. The window also keeps half a core busy under Wine, even an empty one. On real Windows it rests at 0 %, which `--probe` measures.
 - `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
 
 ## Name
