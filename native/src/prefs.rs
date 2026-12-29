@@ -11,6 +11,10 @@ fn env(k: &str) -> Option<PathBuf> {
 fn roaming() -> PathBuf {
     env("APPDATA").or_else(|| env("XDG_CONFIG_HOME")).or_else(|| Some(env("HOME")?.join(".config"))).unwrap_or_else(std::env::temp_dir)
 }
+/// Where version 1 keeps its settings.
+pub fn version1() -> PathBuf {
+    roaming().join("motion-picture-pro")
+}
 /// The app's own folder. Version 1 has another one, so both can be used side by side.
 pub fn data() -> &'static Path {
     static D: OnceLock<PathBuf> = OnceLock::new();
@@ -41,8 +45,8 @@ pub struct Prefs {
     pub closed: Vec<String>,
     pub preview: f32,
     pub volume: f32,
-    /// What the performance readout shows.
-    pub readout: Vec<String>,
+    pub perf: crate::perf::Rules,
+    pub record: crate::record::Choice,
     pub scopes: [u8; 2],
     /// The last export settings.
     pub export: Option<serde_json::Value>,
@@ -67,7 +71,8 @@ impl Default for Prefs {
             closed: vec![],
             preview: 0.5,
             volume: 1.0,
-            readout: vec![],
+            perf: Default::default(),
+            record: Default::default(),
             scopes: [1, 2],
             export: None,
             export_dir: None,
@@ -83,9 +88,9 @@ impl Prefs {
         let read = |f: PathBuf| serde_json::from_str::<Prefs>(&std::fs::read_to_string(f).ok()?).ok();
         read(data().join("settings.json")).unwrap_or_else(|| {
             // The first start takes over what was set in version 1.
-            let old = if env("MPP_DATA").is_some() { None } else { read(roaming().join("motion-picture-pro/settings.json")) };
+            let old = if env("MPP_DATA").is_some() { None } else { read(version1().join("settings.json")) };
             let old = old.unwrap_or_default();
-            Prefs { recent: old.recent, keys: old.keys, record_dir: old.record_dir, use_proxies: old.use_proxies, ..Default::default() }
+            Prefs { recent: old.recent, keys: old.keys, record_dir: old.record_dir, use_proxies: old.use_proxies, perf: old.perf, ..Default::default() }
         })
     }
     pub fn save(&self) {

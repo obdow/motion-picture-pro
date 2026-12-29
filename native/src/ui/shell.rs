@@ -112,6 +112,7 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
         a.prefs.panels[if w == Workspace::Color { 3 } else { 2 }] = (bottom - db).clamp(160.0, room);
     }
     drops(a, ui);
+    super::perf::window(a, ui.ctx());
     super::dialogs::show(a, ui.ctx());
     toast(a, ui.ctx());
     if !ui.input(|i| i.pointer.any_down()) {
@@ -237,7 +238,18 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.open_relink();
         }
         ui.separator();
+        if plain(ui, "Import timeline from Premiere or Resolve…", true) {
+            a.import_xml();
+        }
+        cmd(a, ui, "record", "Record…", true, false);
+        ui.separator();
         cmd(a, ui, "export", "Export…", true, false);
+        if plain(ui, "Export timeline for Premiere or Resolve…", true) {
+            a.export_xml();
+        }
+        if plain(ui, "Collect project files…", true) {
+            a.ui.dialog = Some(Dialog::Collect { used: true });
+        }
         ui.separator();
         if plain(ui, "Preferences…", true) {
             a.ui.dialog = Some(Dialog::Prefs { cache: None });
@@ -378,6 +390,9 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.prefs.save();
             a.update_proxies();
         }
+        if item(ui, "Performance…", "", true, a.perf.open) {
+            a.perf.open ^= true;
+        }
         if item(ui, "Safe margins", "", true, a.ui.safe) {
             a.ui.safe ^= true;
         }
@@ -441,12 +456,15 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
         }
     });
     let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
-    ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| tasks(a, ui));
+    ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
+        super::perf::readout(a, ui);
+        tasks(a, ui)
+    });
 }
 /// A button that is also a progress bar.
 pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
-    ui.painter().rect_filled(r, 3.0, RAISE);
+    ui.painter().rect_filled(r, 3.0, BG);
     ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * p.clamp(0.0, 1.0)), 3.0, Color32::from_rgb(0x5c, 0x4e, 0x22));
     let g = WidgetText::from(RichText::new(t).size(12.0)).into_galley(ui, Some(egui::TextWrapMode::Truncate), width - 14.0, Font::Body);
     ui.painter().galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, INK);
@@ -532,6 +550,9 @@ fn tool_bar(a: &mut App, ui: &mut Ui) {
         if ib(ui, "cams", "Multicam angles", a.ui.multiview) {
             a.ui.multiview ^= true;
             a.ui.workspace = Workspace::Edit;
+        }
+        if ib(ui, "mic", "Record a voice-over from the playhead", a.recorder.voice.is_some()) {
+            if a.recorder.voice.is_some() { a.stop_recording() } else { a.start_voice_over() }
         }
         gap(ui);
         if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {

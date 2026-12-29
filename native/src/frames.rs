@@ -12,7 +12,13 @@ pub fn png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Res<()> {
 /// `deep` means 16 bits per color, high byte first.
 pub fn png_deep(path: &str, w: u32, h: u32, rgba: &[u8], deep: bool) -> Res<()> {
     let f = std::fs::File::create(path).map_err(|e| format!("The picture could not be saved: {e}"))?;
-    let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+    write_png(std::io::BufWriter::new(f), w, h, rgba, deep)
+}
+pub fn png_to(to: &mut Vec<u8>, w: u32, h: u32, rgba: &[u8]) -> Res<()> {
+    write_png(to, w, h, rgba, false)
+}
+fn write_png(to: impl std::io::Write, w: u32, h: u32, rgba: &[u8], deep: bool) -> Res<()> {
+    let mut e = png::Encoder::new(to, w, h);
     e.set_color(png::ColorType::Rgba);
     e.set_depth(if deep { png::BitDepth::Sixteen } else { png::BitDepth::Eight });
     e.set_compression(png::Compression::Fast);

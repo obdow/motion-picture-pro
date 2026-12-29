@@ -27,17 +27,21 @@ mod model;
 mod models;
 mod ops;
 mod paint;
+mod perf;
 mod plan;
 mod player;
 mod prefs;
 mod previews;
+mod record;
 mod settings;
+mod share;
 mod sherpa;
 mod smart;
 mod speech;
 mod time;
 mod ui;
 mod vision;
+mod xmeml;
 mod work;
 
 /// A mistake in the app is written down and shown, so that it can be reported.

@@ -10,13 +10,13 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     if let Some(t) = tabs(ui, a.ui.shelf, &l) {
         a.ui.shelf = t;
     }
-    match a.ui.shelf {
-        Shelf::Media => bin(a, ui),
+    Frame::new().inner_margin(Margin { left: 8, right: 6, top: 0, bottom: 0 }).show(ui, |ui| match a.ui.shelf {
+        Shelf::Media => bin_in(a, ui),
         Shelf::Effects => effects(a, ui),
         Shelf::Transitions => transitions(a, ui),
         Shelf::Titles => titles(a, ui),
-        Shelf::Templates => empty(ui, "Templates are still being rebuilt for version 2."),
-    }
+        Shelf::Templates => templates(a, ui),
+    });
 }
 /// Names in a row, with a line under the chosen one.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, v: T, l: &[(T, &str)]) -> Option<T> {
@@ -608,6 +608,64 @@ fn titles(a: &mut App, ui: &mut Ui) {
             });
         }
     });
+}
+fn templates(a: &mut App, ui: &mut Ui) {
+    use crate::share::Part;
+    ui.add_space(2.0);
+    if primary(ui, !a.ui.sel.is_empty(), "Save selection…").clicked() {
+        a.ui.dialog = Some(Dialog::Template { name: "My template".into(), kind: Part::Clips });
+    }
+    if a.templates.list.is_empty() {
+        return empty(ui, "Save intros, titles, caption styles or effects here and use them in any project.\n\nSelect clips on the timeline to start.");
+    }
+    let l = a.templates.list.clone();
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+        let w = ui.available_width();
+        let n = ((w + 6.0) / 122.0).floor().max(1.0) as usize;
+        let cw = (w - 6.0 * (n as f32 - 1.0)) / n as f32;
+        for (k, name) in [(Part::Clips, "Clips"), (Part::Effects, "Effects and color"), (Part::Captions, "Caption styles")] {
+            let l: Vec<_> = l.iter().filter(|t| t.0.kind == k).collect();
+            if l.is_empty() {
+                continue;
+            }
+            heading(ui, name);
+            for line in l.chunks(n) {
+                ui.horizontal(|ui| line.iter().for_each(|(t, m)| template(a, ui, cw, t, m.as_ref())));
+            }
+        }
+    });
+}
+fn template(a: &mut App, ui: &mut Ui, w: f32, t: &crate::share::Template, m: Option<&Arc<Media>>) {
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 86.0), Sense::click());
+    if ui.is_rect_visible(r) {
+        ui.painter().rect_filled(r, 3.0, if resp.hovered() || resp.has_focus() { RAISE2 } else { RAISE });
+        let pic = r.with_max_y(r.bottom() - 19.0).shrink(3.0);
+        ui.painter().rect_filled(pic, 2.0, Color32::from_gray(0x14));
+        if let Some((id, size)) = m.and_then(|m| a.thumbs.get(m, None, 1.0, 0.0, 1e6)) {
+            let k = (pic.width() / size.x).min(pic.height() / size.y);
+            ui.painter().image(id, Rect::from_center_size(pic.center(), size * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        let g = WidgetText::from(RichText::new(&t.name).size(11.5)).into_galley(ui, Some(egui::TextWrapMode::Truncate), w - 8.0, Font::Body);
+        ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 9.5 - g.size().y / 2.0), g, INK);
+    }
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &t.name));
+    let clips = t.kind == crate::share::Part::Clips;
+    let resp = resp.on_hover_text(if clips { "Click to add at the playhead" } else { "Click to apply to the selected clips" });
+    let mut go = resp.clicked();
+    resp.context_menu(|ui| {
+        go |= plain(ui, "Use", true);
+        let id = t.id.clone();
+        if plain(ui, "Rename…", true) {
+            a.rename("Rename template", &t.name, move |a, n| a.rename_template(&id, n));
+        }
+        if plain(ui, "Delete", true) {
+            a.remove_template(&t.id);
+        }
+    });
+    if go {
+        a.use_template(&t.id);
+    }
 }
 fn shape(k: ShapeKind) -> ShapeProps {
     let line = matches!(k, ShapeKind::Arrow | ShapeKind::Line);

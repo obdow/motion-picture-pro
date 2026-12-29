@@ -8,6 +8,8 @@ pub mod inspector;
 pub mod kit;
 pub mod library;
 pub mod masks;
+pub mod perf;
+pub mod record;
 pub mod shell;
 pub mod sound;
 pub mod timeline;

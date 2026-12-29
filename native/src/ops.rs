@@ -995,7 +995,7 @@ pub fn reframe(s: &Sequence, w: u32, h: u32, name: &str) -> Sequence {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     struct Dice(u64);
     impl Dice {

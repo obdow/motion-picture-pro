@@ -710,7 +710,13 @@ fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
     }
     let low = r.with_min_y(r.top() + 18.0).shrink2(vec2(10.0, 2.0));
     let digits = |t: String, c: Color32| RichText::new(t).size(13.0).color(c);
-    ui.scope_builder(UiBuilder::new().max_rect(low).layout(Layout::left_to_right(Align::Center)).id_salt("l"), |ui| ui.label(digits(timecode(f, fps), MARK)));
+    ui.scope_builder(UiBuilder::new().max_rect(low).layout(Layout::left_to_right(Align::Center)).id_salt("l"), |ui| {
+        ui.label(digits(timecode(f, fps), MARK));
+        if !src {
+            ui.add_space(6.0);
+            super::perf::note_under(a, ui);
+        }
+    });
     let run = |a: &mut App, id: &str| {
         a.ui.focus = focus;
         (crate::cmd::command(id).run)(a);

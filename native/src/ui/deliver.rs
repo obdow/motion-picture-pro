@@ -26,12 +26,16 @@ pub struct Exports {
     list: Vec<Export>,
     preset: Option<String>,
     s: Option<Settings>,
-    encoders: Arc<OnceLock<Vec<String>>>,
+    pub encoders: Arc<OnceLock<Vec<String>>>,
     asked: bool,
 }
 impl Exports {
     pub fn busy(&self) -> bool {
         self.list.iter().any(|x| matches!(x.now, Now::Waiting | Now::Running(..)))
+    }
+    /// Frames per second of the export that runs now.
+    pub fn speed(&self) -> Option<f64> {
+        self.list.iter().find_map(|x| if let Now::Running(j, t) = &x.now { Some(j.done.load(Relaxed) as f64 / t.elapsed().as_secs_f64().max(0.1)) } else { None })
     }
     pub fn stop(&mut self) {
         for x in &mut self.list {
@@ -57,7 +61,8 @@ const RATES: [(u32, u32, &str); 11] = [
     (120, 1, "120"),
     (15, 1, "15"),
 ];
-pub fn settings(a: &mut App, ui: &mut Ui) {
+/// Trying the encoders takes a moment, so it happens beside the window.
+pub fn ask_encoders(a: &mut App) {
     if !a.exports.asked {
         a.exports.asked = true;
         let (l, ctx) = (a.exports.encoders.clone(), a.ctx.clone());
@@ -66,6 +71,9 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
             ctx.request_repaint();
         });
     }
+}
+pub fn settings(a: &mut App, ui: &mut Ui) {
+    ask_encoders(a);
     let q = a.seq().clone();
     let list = presets();
     if a.exports.s.is_none() {

@@ -67,6 +67,8 @@ pub enum Dialog {
     Silence { id: Id, limit: f64, min: f64, pad: f64, auto: bool, found: Result<Vec<(i64, i64)>, String>, stale: bool },
     Stabilize { id: Id, smooth: f64, zoom: bool },
     Attrs(Attrs),
+    Template { name: String, kind: crate::share::Part },
+    Collect { used: bool },
     Shots { id: Id, sens: f64, min: f64 },
     Reframe { id: Option<Id>, shape: usize, follow: Follow, pace: Pace },
     Faces { id: Id, how: Option<&'static str> },
@@ -84,6 +86,8 @@ pub enum Dialog {
     Prefs { cache: Option<u64> },
     History,
     About,
+    Record,
+    VoiceOver,
 }
 /// Everything about the window that is not part of the project.
 pub struct Ui {
@@ -131,6 +135,8 @@ pub struct Ui {
     pub lane: f32,
     pub graph: Option<Graph>,
     /// Ranges that a dialog shows in red on the timeline.
+    /// How often to draw again after a dialog closed.
+    pub behind: u8,
     pub red: Vec<(i64, i64)>,
     pub dnd: Option<Dnd>,
     /// Displayed size of the monitors, in pixels of the screen.
@@ -176,6 +182,7 @@ impl Default for Ui {
             list: false,
             lane: 800.0,
             graph: None,
+            behind: 0,
             red: vec![],
             dnd: None,
             monitor: [960.0, 540.0],
@@ -220,6 +227,9 @@ pub struct App {
     pub thumbs: Thumbs,
     pub proxies: Arc<HashMap<Id, String>>,
     pub previews: Previews,
+    pub perf: crate::perf::Perf,
+    pub templates: crate::share::Templates,
+    pub recorder: crate::record::Recorder,
     pub program: Player,
     pub source: Option<Source>,
     /// All cameras of a multicam clip side by side.
@@ -266,6 +276,9 @@ impl App {
             thumbs: Thumbs::new(&ctx),
             proxies: Default::default(),
             previews: Previews::default(),
+            perf: Default::default(),
+            templates: Default::default(),
+            recorder: Default::default(),
             program,
             source: None,
             angles: None,
@@ -290,6 +303,7 @@ impl App {
             ctx,
         };
         a.load_previews();
+        a.load_templates();
         // The graphics programs are prepared ahead of time, so that the first use of an effect does not stutter.
         std::thread::spawn(move || progs.warm_all());
         a.begin(files);
@@ -407,9 +421,6 @@ impl App {
         self.ui.dialog =
             Some(Dialog::Silence { id, limit: -40.0, min: 0.5, pad: 0.12, auto: true, found: Ok(vec![]), stale: true });
     }
-    pub fn open_recorder(&mut self) {
-        self.say("Recording is not in this version yet");
-    }
     /// The guide is a set of pages next to the app. They open in the browser.
     pub fn open_guide(&mut self, page: &str) {
         let page = if page.is_empty() { "index" } else { page };
@@ -442,7 +453,7 @@ impl App {
         }
         let bare = self.ui.compare || self.doc.dragging();
         self.program.set_view(View {
-            size: Self::size_of(p.seq(), self.prefs.preview as f64, self.ui.monitor),
+            size: Self::size_of(p.seq(), self.live_quality(), self.ui.monitor),
             seq: p.seq().clone(),
             project: p.clone(),
             opts,
@@ -559,6 +570,9 @@ impl App {
         );
     }
     pub fn quit(&mut self) {
+        if self.recorder.busy() {
+            return self.error("Stop the recording first, so that its files are saved");
+        }
         if self.exports.busy() {
             let t = "An export is still running. If you close the app now, that file will not be finished.";
             return self.confirm("Stop the export?", t, "Stop and close", |a| {
@@ -582,7 +596,7 @@ impl App {
             (v.close_requested(), v.maximized.unwrap_or(false), v.inner_rect)
         });
         if close && !self.closing {
-            if (self.doc.dirty || self.exports.busy()) && self.probe.is_none() {
+            if (self.doc.dirty || self.exports.busy() || self.recorder.busy()) && self.probe.is_none() {
                 self.ctx.send_viewport_cmd(ViewportCommand::CancelClose);
                 self.quit();
             } else {
@@ -623,9 +637,11 @@ impl eframe::App for App {
         self.watch_previews();
         self.idle_previews();
         self.hold.store(self.playing(), Relaxed);
-        self.ai.hold(self.playing());
+        self.ai.hold(self.playing() && self.prefs.perf.hold);
         self.ai.tidy();
         self.watch_exports();
+        self.watch_perf();
+        self.watch_recorder();
         self.thumbs.update(ctx);
         self.show_monitors();
         self.show_angles();

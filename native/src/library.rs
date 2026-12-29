@@ -488,6 +488,10 @@ impl Thumbs {
         self.got.retain(|k, _| *k.0 != *id);
         self.used.retain(|k, _| *k.0 != *id);
     }
+    pub fn clear(&mut self) {
+        self.got.clear();
+        self.used.clear();
+    }
     /// Once per screen refresh.
     pub fn update(&mut self, ctx: &egui::Context) {
         self.turn += 1;
@@ -521,7 +525,7 @@ impl Thumbs {
         let key = (m.id.clone(), i, step.to_bits());
         self.used.insert(key.clone(), self.turn);
         match self.got.get(&key) {
-            Some(Some(x)) => return Some((x.id(), x.size_vec2())),
+            Some(Some(x)) => return Some((x.id(), x.resolution_vec2())),
             Some(None) => {}
             None => {
                 self.got.insert(key.clone(), None);
@@ -533,7 +537,7 @@ impl Thumbs {
         }
         (1..40).flat_map(|d| [i - d, i + d]).find_map(|j| {
             let x = self.got.get(&(key.0.clone(), j, key.2))?.as_ref()?;
-            Some((x.id(), x.size_vec2()))
+            Some((x.id(), x.resolution_vec2()))
         })
     }
 }

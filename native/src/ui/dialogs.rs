@@ -13,24 +13,24 @@ use std::path::{Path as File, PathBuf};
 
 /// What the buttons at the bottom say. Without `ok` there is only the one that closes.
 #[derive(Default)]
-struct Foot<'a> {
-    ok: Option<&'a str>,
-    off: bool,
-    cancel: Option<&'a str>,
-    extra: Option<&'a str>,
+pub struct Foot<'a> {
+    pub ok: Option<&'a str>,
+    pub off: bool,
+    pub cancel: Option<&'a str>,
+    pub extra: Option<&'a str>,
     /// The extra button throws something away.
-    danger: bool,
+    pub danger: bool,
 }
 #[derive(Default)]
-struct Out {
-    ok: bool,
-    close: bool,
-    extra: bool,
+pub struct Out {
+    pub ok: bool,
+    pub close: bool,
+    pub extra: bool,
 }
-fn foot<'a>(ok: &'a str) -> Foot<'a> {
+pub fn foot<'a>(ok: &'a str) -> Foot<'a> {
     Foot { ok: Some(ok), cancel: Some("Cancel"), ..Default::default() }
 }
-fn shut<'a>() -> Foot<'a> {
+pub fn shut<'a>() -> Foot<'a> {
     Foot { cancel: Some("Close"), ..Default::default() }
 }
 fn fresh_id() -> egui::Id {
@@ -49,7 +49,7 @@ fn first(r: Response) -> Response {
     r
 }
 /// `quiet` leaves the app behind it usable and visible.
-fn boxed(ctx: &Context, title: &str, w: f32, quiet: bool, f: Foot, body: impl FnOnce(&mut Ui)) -> Out {
+pub fn boxed(ctx: &Context, title: &str, w: f32, quiet: bool, f: Foot, body: impl FnOnce(&mut Ui)) -> Out {
     let id = egui::Id::unique("dialog");
     let now = ctx.cumulative_frame_nr();
     let last = ctx.data(|d| d.get_temp::<(String, u64)>(id));
@@ -99,15 +99,24 @@ fn boxed(ctx: &Context, title: &str, w: f32, quiet: bool, f: Foot, body: impl Fn
 pub fn show(a: &mut App, ctx: &Context) {
     let Some(d) = a.ui.dialog.take() else {
         a.ui.red.clear();
+        // What is behind a dialog reacts to clicks only after it was drawn twice without it.
+        if a.ui.behind > 0 {
+            a.ui.behind -= 1;
+            ctx.request_repaint();
+        }
         return;
     };
     if !matches!(d, Dialog::Silence { .. } | Dialog::Shots { .. }) {
         a.ui.red.clear();
     }
+    a.ui.behind = 2;
     let back = draw(a, ctx, d);
     // The dialog may have opened another one.
     if a.ui.dialog.is_none() {
         a.ui.dialog = back;
+    }
+    if a.ui.dialog.is_none() {
+        ctx.request_repaint();
     }
 }
 fn para(ui: &mut Ui, t: impl Into<RichText>) {
@@ -586,6 +595,44 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             });
             return (!o.close).then_some(Dialog::Details(id));
         }
+        Dialog::Template { mut name, mut kind } => {
+            use crate::share::Part;
+            let f = Foot { off: name.trim().is_empty(), ..foot("Save template") };
+            let has = a.seq().captions().is_some();
+            let o = boxed(ctx, "Save as template", 460.0, false, f, |ui| {
+                row(ui, "Name", |ui| first(field(ui, &mut name, "")));
+                let mut l = vec![(Part::Clips, "The selected clips, with their timing"), (Part::Effects, "Only the effects, color and audio settings")];
+                if has {
+                    l.push((Part::Captions, "The caption style"));
+                }
+                row(ui, "Save", |ui| {
+                    if let Some(k) = choose(ui, "template kind", &kind, &options(&l), 300.0) {
+                        kind = k;
+                    }
+                });
+                note(ui, "Templates are available in every project on this computer. Clips made from footage still need the original files.");
+            });
+            if o.ok {
+                a.save_template(name.trim(), kind);
+                return None;
+            }
+            return (!o.close).then_some(Dialog::Template { name, kind });
+        }
+        Dialog::Collect { mut used } => {
+            let o = boxed(ctx, "Collect project files", 460.0, false, foot("Choose folder…"), |ui| {
+                row(ui, "Include", |ui| {
+                    if let Some(v) = choose(ui, "collect", &used, &options(&[(true, "Media used in sequences"), (false, "Everything imported")]), 240.0) {
+                        used = v;
+                    }
+                });
+                note(ui, "Copies this project and its footage into one folder, for backup or to move to another computer. Your originals stay where they are.");
+            });
+            if o.ok {
+                a.collect(used);
+                return None;
+            }
+            return (!o.close).then_some(Dialog::Collect { used });
+        }
         Dialog::Report { title, lines, skip_title, skip, show } => {
             let f = Foot { extra: show.is_some().then_some("Show in folder"), ..shut() };
             let o = boxed(ctx, &title, 480.0, false, f, |ui| {
@@ -625,6 +672,8 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             }
             return (!o.close).then_some(Dialog::History);
         }
+        Dialog::Record => return super::record::draw(a, ctx),
+        Dialog::VoiceOver => return super::record::voice(a, ctx),
         Dialog::About => {
             let o = boxed(ctx, "Motion Picture Pro", 420.0, false, shut(), |ui| {
                 para(ui, format!("Version {VERSION}. A free, open source video editor, licensed under GPL 3.0."));
@@ -1009,6 +1058,8 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
         count(a);
     }
     let o = boxed(ctx, "Preferences", 520.0, false, shut(), |ui| {
+        let tall = (ctx.content_rect().height() - 170.0).max(200.0);
+        ScrollArea::vertical().max_height(tall).show(ui, |ui| {
         let mut set = |a: &mut App, ui: &mut Ui, l: &str, t: &str, f: fn(&mut crate::prefs::Prefs) -> &mut bool| {
             let v = *f(&mut a.prefs);
             if let Some(v) = toggle(ui, v, l) {
@@ -1020,7 +1071,6 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
         };
         ui.label(bold("Playback"));
         set(a, ui, "Play smooth stand-ins for heavy clips", "Makes a smaller copy of clips that are hard to play. Exports always use the original.", |p| &mut p.use_proxies);
-        set(a, ui, "Render heavy sections when idle", "Prepares demanding parts of the timeline after a few quiet seconds.", |p| &mut p.auto_previews);
         set(a, ui, "Decode with the processor only", "Try this if the picture flickers or stays black.", |p| &mut p.no_hw);
         ui.add_space(6.0);
         ui.label(bold("Media cache"));
@@ -1070,6 +1120,10 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
             None => "Checking the graphics chip…".into(),
             Some(l) if l.is_empty() => "No hardware encoder found; exports use the processor".into(),
             Some(l) => l.join(", "),
+        });
+        ui.add_space(6.0);
+        ui.label(bold("Performance"));
+        super::perf::rules(a, ui);
         });
     });
     (!o.close).then_some(Dialog::Prefs { cache })
