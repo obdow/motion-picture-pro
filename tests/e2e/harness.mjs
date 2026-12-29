@@ -9,7 +9,8 @@ export async function launch({ w = 1680, h = 1000, fresh = true } = {}) {
   const ud = process.env.UD || TEST + 'ud';
   if (process.env.KEEP) fresh = false;
   if (fresh)
-    for (const f of ['settings.json', 'autosave', 'Local Storage']) fs.rmSync(path.join(ud, f), { recursive: true, force: true });
+    for (const f of ['settings.json', 'autosave', 'Local Storage'])
+      fs.rmSync(path.join(ud, f), { recursive: true, force: true, maxRetries: 20, retryDelay: 300 });
   fs.mkdirSync(ud, { recursive: true });
   if (!process.env.KEEP)
     fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ bounds: { x: 0, y: 0, width: w, height: h } }));
