@@ -48,7 +48,7 @@ jobs:
         name: Test footage
         run: |
           EDGETAM=$PWD/edgetam python tests/media/make.py
-          tar -cf test-media.tar -C .test --exclude=./downloads --exclude=./out .
+          tar -cf test-media.tar -C .test --exclude=./downloads --exclude=./out --exclude=./edgetam .
           ls -l *.tar
       - if: steps.look.outputs.make == 'yes'
         name: Publish them

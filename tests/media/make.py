@@ -122,10 +122,4 @@ if any(need('v', n + '.mp4') for n in CLIPS):
         sh('git', 'init', '-q', d); sh('git', '-C', d, 'fetch', '-q', '--depth', '1', 'https://github.com/facebookresearch/EdgeTAM', EDGETAM); sh('git', '-C', d, 'checkout', '-q', 'FETCH_HEAD')
     for n, (f, sec) in CLIPS.items(): ff('-i', os.path.join(d, 'examples', f + '.mp4'), '-t', sec, '-c:v', 'libx264', '-crf', '12', at('v', n + '.mp4'))
 
-# What version 1.1 (then called Reelwright) left behind on a real computer, for the upgrade test.
-if need('from-1.1', 'settings.json'):
-    for d, _, fs in os.walk(sample('from-1.1')):
-        t = at('from-1.1', os.path.relpath(d, sample('from-1.1'))); os.makedirs(t, exist_ok=True)
-        for f in fs:
-            b = open(os.path.join(d, f), 'rb').read(); open(os.path.join(t, f), 'wb').write(b if f.endswith('.mp4') else b.replace(b'{TEST}', OUT.replace('\\', '/').encode()))
 print('Test media is ready in', OUT)

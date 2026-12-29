@@ -1,14 +1,19 @@
 // Step "old" runs the packaged 1.1 (Reelwright) and leaves real data behind; step "new" checks that this version picks it all up.
-import { TEST } from '../env.mjs';
+import { ROOT, TEST } from '../env.mjs';
 import { launch, imp, jobsDone } from './harness.mjs';
 import fs from 'node:fs';
+import path from 'node:path';
 const step = process.argv[2] || 'new',
   P = TEST + 'out/old project.rwproj';
 if (step === 'new') {
-  // tests/media/samples/from-1.1 is what the real 1.1 left behind.
-  const ud = TEST + 'ud-upgrade';
-  fs.rmSync(ud, { recursive: true, force: true });
-  fs.copyFileSync(TEST + 'from-1.1/old project.rwproj', P);
+  // tests/media/samples/from-1.1 is what the real 1.1 left behind, with {TEST} where its folder was.
+  const ud = TEST + 'ud-upgrade',
+    old = TEST + 'from-1.1';
+  for (const d of [ud, old]) fs.rmSync(d, { recursive: true, force: true });
+  fs.cpSync(ROOT + '/tests/media/samples/from-1.1', old, { recursive: true });
+  for (const f of fs.readdirSync(old, { recursive: true }).map((n) => path.join(old, n)))
+    if (/\.(json|rwproj)$/.test(f)) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('{TEST}', TEST.slice(0, -1)));
+  fs.copyFileSync(old + '/old project.rwproj', P);
   Object.assign(process.env, { UD: ud, RW_USERDATA_OLD: TEST + 'from-1.1', KEEP: '1' });
 }
 const { app, page, errs } = await launch();
