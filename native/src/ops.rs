@@ -14,6 +14,14 @@ pub fn linked(s: &Sequence, ids: &Ids) -> Ids {
 }
 impl Clip {
     /// Every value that can have keyframes.
+    /// Position, size and the other settings of the picture.
+    pub fn tf_params(&self) -> [&Param; 15] {
+        let t = &self.tf;
+        [
+            &t.x, &t.y, &t.scale, &t.scale_x, &t.scale_y, &t.rotation, &t.tilt_x, &t.tilt_y, &t.anchor_x, &t.anchor_y, &t.opacity, &t.crop_l,
+            &t.crop_t, &t.crop_r, &t.crop_b,
+        ]
+    }
     pub fn params_mut(&mut self) -> Vec<&mut Param> {
         let t = &mut self.tf;
         let mut v = vec![
@@ -317,6 +325,26 @@ pub struct Pair {
 
 impl Sequence {
     /// Drops transitions whose clips are gone or no longer touch, and shortens those that are too long.
+    /// For another frame rate: everything stays at its moment, so the numbers of all frames change.
+    pub fn stretch(&mut self, k: f64) {
+        let r = |v: i64| (v as f64 * k).round() as i64;
+        for t in &mut self.tracks {
+            let t = Arc::make_mut(t);
+            let mut end = 0;
+            for c in &mut t.clips {
+                let c = Arc::make_mut(c);
+                let a = r(c.start).max(end);
+                end = r(c.start + c.dur).max(a + 1);
+                c.scale_keys(k);
+                (c.start, c.dur) = (a, end - a);
+                (c.audio.fade_in, c.audio.fade_out) = ((c.audio.fade_in * k).round(), (c.audio.fade_out * k).round());
+            }
+            t.transitions.iter_mut().for_each(|x| x.dur = r(x.dur).max(2));
+        }
+        self.markers.iter_mut().for_each(|m| m.t = r(m.t));
+        (self.mark_in, self.mark_out) = (self.mark_in.map(r), self.mark_out.map(r));
+        self.tidy();
+    }
     pub fn tidy(&mut self) {
         for t in &mut self.tracks {
             if !t.transitions.is_empty() {

@@ -3,7 +3,8 @@ use crate::compose::{Compositor, Opts, Programs};
 use crate::feed::{FeedOpts, Feeder};
 use crate::gpu::{Gpu, SCREEN};
 use crate::media::Res;
-use crate::model::Project;
+use crate::model::{Project, Sequence};
+use std::sync::Arc;
 
 pub fn png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Res<()> {
     png_deep(path, w, h, rgba, false)
@@ -44,4 +45,19 @@ pub fn run(gpu: &Gpu, project: &str, out: &str, step: i64) -> Res<()> {
         png(&format!("{out}/{i:06}.png"), s.width, s.height, &gpu.read(&to))?;
     }
     Ok(())
+}
+/// One frame in full quality.
+pub fn still(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, to: &str) -> Res<()> {
+    let gpu = progs.gpu.clone();
+    let mut c = Compositor::new(progs);
+    let mut feed = Feeder::new(8);
+    let get = feed.get(&p.needs(s, f, None), &FeedOpts::default());
+    let pic = c.frame(p, s, f, s.width, s.height, &get, &Opts { hq: true, ..Default::default() }, None);
+    let t = gpu.target(s.width, s.height, SCREEN);
+    c.finish(&pic, &t, &s.bg, s.hdr, false);
+    c.submit();
+    if let Some(e) = c.trouble.take() {
+        return Err(e);
+    }
+    png(to, s.width, s.height, &gpu.read(&t))
 }

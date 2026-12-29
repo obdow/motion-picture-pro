@@ -294,9 +294,9 @@ mod tests {
     #[test]
     fn subtitles_survive_a_round_trip() {
         let l = parse_srt(
-            "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\nHello <i>there</i>\r\nyou\r\n\r\n2\r\n01:00:04,000 --> 01:00:05,250\r\nBye\r\n",
+            "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\nHello <i>there</i>\r\nyou\r\n\r\n2\r\n01:00:04,000 --> 01:00:05,200\r\nBye\r\n",
         );
-        assert_eq!(l, vec![(1.5, 3.0, "Hello there\nyou".into()), (3604.0, 3605.25, "Bye".into())]);
+        assert_eq!(l, vec![(1.5, 3.0, "Hello there\nyou".into()), (3604.0, 3605.2, "Bye".into())]);
         let mut s = Sequence::default();
         s.import_captions(&l);
         assert_eq!(parse_srt(&to_srt(&s, false, 0)), l);

@@ -304,7 +304,9 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
                 let at = ((n as f64 * f / fps.val() + 1e-6) as i64).min(len - 1);
                 // A gap is black, which reads as 0.
                 let want = pictures.clip_at(at).map_or(0, |c| (c.src_in * f).round() as i64 + at - c.start);
-                if got != Some(want) {
+                // Its pictures start up to half a hundredth of a second late.
+                let late = s.vc == Vc::Gif && got == Some(want - 2);
+                if got != Some(want) && !late {
                     wrong.push(format!("{n} showed {got:?}, not {want}"));
                 }
             }

@@ -1,8 +1,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![allow(dead_code)]
+mod app;
 mod bench;
 mod captions;
+mod cmd;
 mod compose;
+mod derive;
+mod doc;
 mod dsp;
 mod export;
 mod feed;
@@ -10,6 +14,7 @@ mod fonts;
 mod frames;
 mod glsl;
 mod gpu;
+mod library;
 mod looks;
 mod lut;
 mod media;
@@ -19,8 +24,12 @@ mod ops;
 mod paint;
 mod plan;
 mod player;
+mod prefs;
+mod previews;
 mod settings;
 mod time;
+mod ui;
+mod work;
 
 /// A mistake in the app is written down and shown, so that it can be reported.
 fn note_mistakes() {
@@ -38,7 +47,7 @@ fn note_mistakes() {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
                 .set_title("Motion Picture Pro 2")
-                .set_description(format!("Something went wrong in the trial. Close it and start it again.\n\nThe details are in this file. Please send it along when you report this:\n{}", f.display()))
+                .set_description(format!("Something went wrong. Save your project under another name, then start the app again.\n\nThe details are in this file. Please send it along when you report this:\n{}", f.display()))
                 .show();
         }
     }));
@@ -58,7 +67,12 @@ fn main() {
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
         Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
-        _ => Err("The window is being rebuilt".into()),
+        // --probe result.txt files: plays them in the real window and writes down how it went.
+        Some("--probe") => {
+            let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![] };
+            app::run(args[2..].to_vec(), started, Some(p))
+        }
+        _ => app::run(args.clone(), started, None),
     };
     if let Err(e) = r {
         if args.first().is_none_or(|a| !a.starts_with("--")) {

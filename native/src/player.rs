@@ -378,6 +378,10 @@ impl Player {
     pub fn shown_frame(&self) -> Option<i64> {
         self.shown.as_ref().map(|s| s.frame)
     }
+    /// The project that is shown at the moment.
+    pub fn project(&self) -> Option<Arc<Project>> {
+        Some(self.s.want.lock().unwrap().view.project.clone())
+    }
     pub fn stats(&self) -> Stats {
         self.s.stats.lock().unwrap().clone()
     }

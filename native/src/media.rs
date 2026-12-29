@@ -533,6 +533,12 @@ impl VideoReader {
         (self.cur, self.next, self.eof, self.draining) = (None, None, false, false);
         self.advance()
     }
+    /// The nearest picture before `t` that can be shown without decoding others. Quick, for small previews.
+    pub fn key(&mut self, t: f64) -> Res<Arc<Frame>> {
+        self.seek(t)?;
+        let (_, f) = self.next.as_ref().or(self.cur.as_ref()).ok_or("There is no picture at this position")?;
+        Ok(Arc::new(usable(f, &self.color)?))
+    }
     /// The picture that is on screen at `t` seconds.
     pub fn at(&mut self, t: f64) -> Res<Arc<Frame>> {
         let t = t + (self.frame_time * 0.25).min(0.0015); // files round their times, so a frame may start a little late

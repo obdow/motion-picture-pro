@@ -1,0 +1,740 @@
+//! The monitors, with the handles in the picture.
+use super::pre::*;
+use super::shell::small;
+use crate::compose::{M3, clip_matrix, content_size, inv3};
+use crate::paint::{mask_path, mask_transform, outline_at, title_box};
+use eframe::egui_wgpu::RenderState;
+
+/// Takes a point through a matrix.
+pub fn ap(m: &M3, x: f64, y: f64) -> [f64; 2] {
+    let z = m[6] * x + m[7] * y + m[8];
+    [(m[0] * x + m[1] * y + m[2]) / z, (m[3] * x + m[4] * y + m[5]) / z]
+}
+/// The part of a clip that shows something, from 0 to 1. For titles and shapes that is less than the whole frame.
+fn bounds(c: &Clip, s: &Sequence, f: f64) -> [f64; 4] {
+    let (w, h) = (s.width as f64, s.height as f64);
+    if let Some(t) = c.text.as_ref().filter(|_| c.kind == ClipKind::Text) {
+        let [x, y, bw, bh] = title_box(t, w, h);
+        let p = 10.0;
+        return [(x - p) / w, (y - p) / h, (x + bw + p) / w, (y + bh + p) / h];
+    }
+    if let Some(q) = c.shape.as_ref().filter(|_| c.kind == ClipKind::Shape) {
+        let (x, y) = (q.w / w / 2.0, q.h / h / 2.0);
+        return [0.5 - x, 0.5 - y, 0.5 + x, 0.5 + y];
+    }
+    let t = &c.tf;
+    [t.crop_l.at(f) / 100.0, t.crop_t.at(f) / 100.0, 1.0 - t.crop_r.at(f) / 100.0, 1.0 - t.crop_b.at(f) / 100.0]
+}
+/// Where a clip is in the picture right now.
+pub struct Place2 {
+    pub c: Arc<Clip>,
+    pub m: M3,
+    pub f: f64,
+    b: [f64; 4],
+}
+impl Place2 {
+    fn of(a: &App, c: &Arc<Clip>) -> Self {
+        let s = a.seq();
+        let (w, h) = (s.width as f64, s.height as f64);
+        let f = (a.playhead() - c.start) as f64;
+        let (cw, ch) = content_size(c, a.doc.p.media_of(c).map(|m| &**m), &a.doc.p, w, h);
+        Place2 { c: c.clone(), m: clip_matrix(c, f, cw, ch, w, h), f, b: bounds(c, s, f) }
+    }
+    fn corners(&self) -> [[f64; 2]; 4] {
+        let b = self.b;
+        [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])].map(|(x, y)| ap(&self.m, x, y))
+    }
+    fn has(&self, x: f64, y: f64) -> bool {
+        let p = self.corners();
+        let mut inside = false;
+        for i in 0..4 {
+            let (a, b) = (p[i], p[(i + 3) % 4]);
+            if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+    /// A distance in the picture as a distance in the clip, in percent.
+    fn inner(&self, dx: f64, dy: f64) -> (f64, f64) {
+        let i = inv3([self.m[0], self.m[1], 0.0, self.m[3], self.m[4], 0.0, 0.0, 0.0, 1.0]);
+        ((i[0] * dx + i[1] * dy) * 100.0, (i[3] * dx + i[4] * dy) * 100.0)
+    }
+}
+/// The outline of a mask at this frame, ready to be changed. An animated one gets a new version here.
+pub fn edit_shape(m: &mut Mask, f: f64) -> &mut Vec<MaskPoint> {
+    let at = f.round();
+    let now = outline_at(m, at);
+    match &mut m.shapes {
+        Some(l) if !l.is_empty() => {
+            let i = l.iter().position(|k| k.t == at).unwrap_or_else(|| {
+                let i = l.partition_point(|k| k.t < at);
+                l.insert(i, ShapeKey { t: at, p: now });
+                i
+            });
+            &mut l[i].p
+        }
+        _ => &mut m.points,
+    }
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Grip {
+    Move,
+    /// A corner or side: its place in the clip, and which size it changes.
+    Scale(f64, f64, u8),
+    Rotate,
+    Crop(usize),
+    MaskMove,
+    MaskSize(f64, f64),
+    Point(usize),
+    /// The handle before or after a point.
+    Bend(usize, bool),
+}
+#[derive(Clone)]
+struct Hold {
+    grip: Grip,
+    from: Pos2,
+    place: Arc<Place2>,
+}
+fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
+    let s = a.seq().clone();
+    let p = ui.painter().with_clip_rect(r.expand(30.0).intersect(ui.clip_rect()));
+    let edge = Stroke::new(1.0, Color32::from_white_alpha(80));
+    if a.ui.safe {
+        for m in [0.05, 0.1] {
+            p.rect_stroke(r.shrink2(r.size() * m), 0.0, edge, StrokeKind::Middle);
+        }
+        let c = r.center();
+        p.line_segment([c - vec2(10.0, 0.0), c + vec2(10.0, 0.0)], edge);
+        p.line_segment([c - vec2(0.0, 10.0), c + vec2(0.0, 10.0)], edge);
+        if s.height > s.width {
+            // Where phone apps put their buttons and text.
+            let q = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(r.min + r.size() * vec2(x, y), r.size() * vec2(w, h));
+            for b in [q(0.84, 0.42, 0.16, 0.42), q(0.0, 0.82, 1.0, 0.18)] {
+                p.rect_filled(b, 0.0, Color32::from_rgba_unmultiplied(214, 72, 60, 40));
+            }
+        }
+    }
+    let id = ui.scope_id().with("overlay");
+    let resp = ui.interact(r.expand(26.0).intersect(ui.clip_rect()), id, Sense::click_and_drag());
+    let mouse = ui.input(|i| i.pointer.latest_pos());
+    let on = |q: [f64; 2]| r.min + vec2((q[0] * k) as f32, (q[1] * k) as f32);
+    let back = |q: Pos2| [((q.x - r.left()) as f64) / k, ((q.y - r.top()) as f64) / k];
+    if let Some(f) = a.ui.picking.clone() {
+        ui.ctx().set_cursor_icon(if resp.hovered() { CursorIcon::Crosshair } else { CursorIcon::Default });
+        if resp.clicked()
+            && let (Some(q), Some(x)) = (mouse.filter(|q| r.contains(*q)), a.program.sample())
+        {
+            // The mean of nine pixels, because single ones are noisy.
+            let (u, v) = ((q.x - r.left()) / r.width(), (q.y - r.top()) / r.height());
+            let at = |v: f32, n: u32| ((v * n as f32) as i64 - 1).clamp(0, n as i64 - 3) as u32;
+            let (x0, y0) = (at(u, x.w), at(v, x.h));
+            let mut sum = [0u32; 3];
+            for i in 0..9 {
+                let o = (((y0 + i / 3) * x.w + x0 + i % 3) * 4) as usize;
+                (0..3).for_each(|c| sum[c] += x.rgba[o + c] as u32);
+            }
+            a.ui.picking = None;
+            f(a, back(q), sum.map(|v| (v / 9) as u8));
+        }
+        return;
+    }
+    let f = a.playhead();
+    let usable = |c: &Arc<Clip>| {
+        let locked = s.find(&c.id).is_none_or(|(t, _)| s.tracks[t].locked);
+        f >= c.start && f < c.end() && !locked && (c.kind != ClipKind::Adjustment || a.ui.overlay == Overlay::Mask)
+    };
+    let clip = a.first(Some(TrackKind::Video)).filter(usable);
+    let mut hold: Option<Hold> = ui.data(|d| d.get_temp(id));
+    let mut guide = [false; 2];
+    if let Some(h) = &hold {
+        if ui.input(|i| i.key_pressed(Press::Escape)) {
+            a.doc.cancel();
+            hold = None;
+        } else if !ui.input(|i| i.pointer.primary_down()) {
+            a.doc.commit();
+            hold = None;
+        } else if let Some(q) = mouse {
+            pull(a, h, q, k, r, ui.input(|i| i.modifiers), &mut guide);
+        }
+    }
+    // Everything below shows the state after the change.
+    let place = clip.and_then(|c| a.seq().clip(&c.id).cloned()).map(|c| Place2::of(a, &c));
+    let mut grips: Vec<(Grip, Pos2, f32, bool)> = vec![];
+    let gold = Stroke::new(1.5, MARK);
+    if let Some(l) = place.as_ref().filter(|_| !a.program.playing) {
+        let q = l.corners().map(on);
+        let mid = |i: usize, j: usize| q[i] + (q[j] - q[i]) / 2.0;
+        let outline = |c: Stroke| p.add(Shape::closed_line(q.to_vec(), c));
+        match a.ui.overlay {
+            Overlay::Transform => {
+                outline(gold);
+                let (top, c) = (mid(0, 1), on(ap(&l.m, (l.b[0] + l.b[2]) / 2.0, (l.b[1] + l.b[3]) / 2.0)));
+                let up = (top - c).normalized();
+                let turn = top + if up == Vec2::ZERO { vec2(0.0, -24.0) } else { up * 24.0 };
+                p.line_segment([top, turn], gold);
+                grips.push((Grip::Rotate, turn, 5.5, true));
+                let b = l.b;
+                let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+                if l.c.kind == ClipKind::Media {
+                    for (i, j, x, y, n) in [(1, 2, b[2], cy, 1), (3, 0, b[0], cy, 1), (0, 1, cx, b[1], 2), (2, 3, cx, b[3], 2)] {
+                        grips.push((Grip::Scale(x, y, n), mid(i, j), 3.5, false));
+                    }
+                }
+                for (i, x, y) in [(0, b[0], b[1]), (1, b[2], b[1]), (2, b[2], b[3]), (3, b[0], b[3])] {
+                    grips.push((Grip::Scale(x, y, 0), q[i], 5.0, false));
+                }
+            }
+            Overlay::Crop => {
+                outline(Stroke::new(1.0, MARK));
+                for (n, (i, j)) in [(3, 0), (0, 1), (1, 2), (2, 3)].into_iter().enumerate() {
+                    let (m, d) = (mid(i, j), (q[j] - q[i]).normalized() * 14.0);
+                    p.line_segment([m - d, m + d], Stroke::new(5.0, MARK));
+                    grips.push((Grip::Crop(n), m, 9.0, true));
+                }
+            }
+            Overlay::Mask => {
+                if let Some(m) = l.c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref()).filter(|m| matches!(m.kind, MaskKind::Rect | MaskKind::Ellipse | MaskKind::Path)) {
+                    if let Some(o) = mask_path(m, l.f, 1000.0, 1000.0) {
+                        let line = flat(&o).into_iter().map(|(x, y)| on(ap(&l.m, x as f64 / 1000.0, y as f64 / 1000.0))).collect();
+                        p.add(Shape::closed_line(line, gold));
+                    }
+                    let t = mask_transform(m, l.f, 1.0, 1.0);
+                    let at = |x: f64, y: f64| {
+                        let (x, y) = (x as f32, y as f32);
+                        on(ap(&l.m, (t.sx * x + t.kx * y + t.tx) as f64, (t.ky * x + t.sy * y + t.ty) as f64))
+                    };
+                    if m.kind == MaskKind::Path {
+                        for (i, q) in outline_at(m, l.f).iter().enumerate() {
+                            let c = at(q.x, q.y);
+                            if q.ix != 0.0 || q.iy != 0.0 || q.ox != 0.0 || q.oy != 0.0 {
+                                for (h, after) in [(at(q.x + q.ix, q.y + q.iy), false), (at(q.x + q.ox, q.y + q.oy), true)] {
+                                    p.line_segment([c, h], Stroke::new(1.0, MARK));
+                                    grips.push((Grip::Bend(i, after), h, 4.0, true));
+                                }
+                            }
+                            grips.push((Grip::Point(i), c, 4.5, false));
+                        }
+                    } else {
+                        for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                            grips.push((Grip::MaskSize(x, y), at(x, y), 5.0, false));
+                        }
+                    }
+                    let c = at(0.0, 0.0);
+                    p.circle_stroke(c, 4.0, gold);
+                }
+            }
+            Overlay::None => {}
+        }
+        for (g, c, n, round) in &grips {
+            if matches!(g, Grip::Crop(_)) {
+                continue;
+            }
+            if *round {
+                p.circle(*c, *n, Color32::WHITE, Stroke::new(1.0, DARK));
+            } else {
+                p.rect(Rect::from_center_size(*c, Vec2::splat(n * 2.0)), 0.0, Color32::WHITE, Stroke::new(1.0, DARK), StrokeKind::Middle);
+            }
+        }
+    }
+    for (i, g) in guide.into_iter().enumerate().filter(|g| g.1) {
+        let _ = g;
+        let l = Stroke::new(1.0, Color32::from_rgb(0x5a, 0xd0, 0xe0));
+        if i == 0 { p.vline(r.center().x, r.y_range(), l) } else { p.hline(r.x_range(), r.center().y, l) };
+    }
+    // What the mouse would take hold of. Later handles lie on top.
+    let under = mouse.filter(|_| resp.hovered() || resp.is_pointer_button_down_on()).and_then(|q| {
+        let hit = grips.iter().rev().find(|g| (g.1 - q).length() < g.2.max(5.0) + 4.0).map(|g| g.0);
+        let l = place.as_ref()?;
+        let b = back(q);
+        hit.or_else(|| match a.ui.overlay {
+            Overlay::Transform if l.has(b[0], b[1]) => Some(Grip::Move),
+            Overlay::Mask if !grips.is_empty() => {
+                let m = l.c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref())?;
+                let o = flat(&mask_path(m, l.f, 1000.0, 1000.0)?);
+                let i = ap(&inv3(l.m), b[0], b[1]);
+                inside(&o, i[0] as f32 * 1000.0, i[1] as f32 * 1000.0).then_some(Grip::MaskMove)
+            }
+            _ => None,
+        })
+    });
+    if hold.is_none() && resp.hovered() && !a.program.playing {
+        ui.ctx().set_cursor_icon(match under {
+            Some(Grip::Move | Grip::MaskMove) => CursorIcon::Move,
+            Some(Grip::Rotate) => CursorIcon::Alias,
+            Some(Grip::Scale(_, _, 1)) => CursorIcon::ResizeHorizontal,
+            Some(Grip::Scale(_, _, 2)) => CursorIcon::ResizeVertical,
+            Some(Grip::Crop(n)) => if n % 2 == 0 { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical },
+            Some(_) => CursorIcon::PointingHand,
+            None => CursorIcon::Default,
+        });
+    }
+    let m = ui.input(|i| i.modifiers);
+    if resp.contains_pointer()
+        && ui.input(|i| i.pointer.primary_pressed())
+        && let (Some(q), None) = (mouse, &hold)
+    {
+        a.ui.focus = Focus::Timeline;
+        match (under, place) {
+            _ if a.program.playing => a.pause(),
+            (Some(Grip::Point(i)), Some(l)) if m.alt => remove_point(a, &l, i),
+            (Some(g), Some(l)) => {
+                a.doc.begin(match g {
+                    Grip::Move => "Move in frame",
+                    Grip::Scale(..) => "Scale",
+                    Grip::Rotate => "Rotate",
+                    Grip::Crop(_) => "Crop",
+                    _ => "Edit mask",
+                });
+                hold = Some(Hold { grip: g, from: q, place: Arc::new(l) });
+            }
+            _ if r.contains(q) => {
+                let b = back(q);
+                let hit = |t: &&Arc<Track>| t.kind == TrackKind::Video && !t.muted && !t.locked;
+                let l = s.tracks.iter().rev().filter(hit).filter_map(|t| t.clip_at(f));
+                let l = l.filter(|c| c.enabled && !matches!(c.kind, ClipKind::Adjustment | ClipKind::Solid));
+                match l.cloned().find(|c| Place2::of(a, c).has(b[0], b[1])) {
+                    Some(c) => a.pick([c.id.clone()]),
+                    None => a.set_sel([]),
+                }
+            }
+            _ => {}
+        }
+    } else if resp.double_clicked()
+        && let Some(l) = a.first(Some(TrackKind::Video)).map(|c| Place2::of(a, &c))
+    {
+        if l.c.kind == ClipKind::Text && a.ui.overlay == Overlay::Transform {
+            a.ui.tab = Tab::Text;
+        } else if let Some(q) = mouse.filter(|_| a.ui.overlay == Overlay::Mask) {
+            add_point(a, &l, back(q));
+        }
+    }
+    ui.data_mut(|d| match hold {
+        Some(h) => _ = d.insert_temp(id, h),
+        None => d.remove::<Hold>(id),
+    });
+}
+fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, guide: &mut [bool; 2]) {
+    let l = &h.place;
+    let (c0, f) = (&l.c, l.f);
+    let (dx, dy) = ((q.x - h.from.x) as f64 / k, (q.y - h.from.y) as f64 / k);
+    let tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let id = c0.id.clone();
+    let mask = a.ui.sel_mask.clone();
+    let mut set = |g: &mut dyn FnMut(&mut Clip)| {
+        a.doc.live(|p| {
+            if let Some(c) = p.seq_mut().clip_mut(&id) {
+                g(c);
+            }
+        })
+    };
+    // Along and across the mask, in units of its size.
+    let around = |m0: &Mask| {
+        let (x, y) = l.inner(dx, dy);
+        let (s, c) = m0.rotation.at(f).to_radians().sin_cos();
+        (x * c + y * s, -x * s + y * c)
+    };
+    let of = |c: &Clip| c.masks.iter().find(|m| Some(&m.id) == mask.as_ref()).cloned();
+    let find = |c: &mut Clip| c.masks.iter().position(|m| Some(&m.id) == mask.as_ref());
+    match h.grip {
+        Grip::Move => {
+            let (x0, y0) = (c0.tf.x.at(f), c0.tf.y.at(f));
+            let (mut x, mut y) = (x0 + dx, y0 + dy);
+            if m.shift {
+                if dx.abs() > dy.abs() { y = y0 } else { x = x0 }
+            }
+            if !m.command {
+                for (v, g) in [(&mut x, 0), (&mut y, 1)] {
+                    if v.abs() * k < 6.0 {
+                        (*v, guide[g]) = (0.0, true);
+                    }
+                }
+            }
+            set(&mut |c| {
+                c.tf.x.put(f, tenth(x));
+                c.tf.y.put(f, tenth(y));
+            });
+        }
+        Grip::Scale(x, y, which) => {
+            let (p0, c) = (ap(&l.m, x, y), ap(&l.m, 0.5, 0.5));
+            let v = [p0[0] - c[0], p0[1] - c[1]];
+            let d = (v[0] * v[0] + v[1] * v[1]).max(1.0);
+            let by = ((v[0] + dx) * v[0] + (v[1] + dy) * v[1]) / d;
+            let old = [&c0.tf.scale, &c0.tf.scale_x, &c0.tf.scale_y][which as usize].at(f);
+            let mut n = (old * by).max(1.0);
+            if which == 0 && !m.command && (n - 100.0).abs() < 1.5 {
+                n = 100.0;
+            }
+            set(&mut |c| [&mut c.tf.scale, &mut c.tf.scale_x, &mut c.tf.scale_y][which as usize].put(f, tenth(n)));
+        }
+        Grip::Rotate => {
+            let c = ap(&l.m, 0.5, 0.5);
+            let c = r.min + vec2((c[0] * k) as f32, (c[1] * k) as f32);
+            let by = ((q - c).angle() - (h.from - c).angle()).to_degrees() as f64;
+            let mut v = c0.tf.rotation.at(f) + if by > 180.0 { by - 360.0 } else if by < -180.0 { by + 360.0 } else { by };
+            let near = (v / 45.0).round() * 45.0;
+            if m.shift {
+                v = (v / 15.0).round() * 15.0;
+            } else if (v - near).abs() < 2.0 {
+                v = near;
+            }
+            set(&mut |c| c.tf.rotation.put(f, tenth(v)));
+        }
+        Grip::Crop(n) => {
+            let (o, e) = (ap(&l.m, 0.0, 0.0), if n % 2 == 0 { ap(&l.m, 1.0, 0.0) } else { ap(&l.m, 0.0, 1.0) });
+            let u = [e[0] - o[0], e[1] - o[1]];
+            let d = (dx * u[0] + dy * u[1]) / (u[0] * u[0] + u[1] * u[1]).max(1e-6) * 100.0;
+            let old = [&c0.tf.crop_l, &c0.tf.crop_t, &c0.tf.crop_r, &c0.tf.crop_b][n].at(f);
+            let v = tenth(old + if n < 2 { d } else { -d }).clamp(0.0, 99.0);
+            set(&mut |c| [&mut c.tf.crop_l, &mut c.tf.crop_t, &mut c.tf.crop_r, &mut c.tf.crop_b][n].put(f, v));
+        }
+        Grip::MaskMove => {
+            let Some(m0) = of(c0) else { return };
+            let (x, y) = l.inner(dx, dy);
+            set(&mut |c| {
+                if let Some(i) = find(c) {
+                    c.masks[i].x.put(f, m0.x.at(f) + x);
+                    c.masks[i].y.put(f, m0.y.at(f) + y);
+                }
+            });
+        }
+        Grip::MaskSize(sx, sy) => {
+            let Some(m0) = of(c0) else { return };
+            let (u, v) = around(&m0);
+            set(&mut |c| {
+                if let Some(i) = find(c) {
+                    c.masks[i].w.put(f, (m0.w.at(f) + u * sx.signum() * 2.0).max(1.0));
+                    c.masks[i].h.put(f, (m0.h.at(f) + v * sy.signum() * 2.0).max(1.0));
+                }
+            });
+        }
+        Grip::Point(n) | Grip::Bend(n, _) => {
+            let Some(m0) = of(c0) else { return };
+            let (u, v) = around(&m0);
+            let (u, v) = (u / m0.w.at(f), v / m0.h.at(f));
+            let Some(p0) = outline_at(&m0, f).get(n).copied() else { return };
+            set(&mut |c| {
+                let Some(i) = find(c) else { return };
+                let Some(p) = edit_shape(&mut c.masks[i], f).get_mut(n) else { return };
+                match h.grip {
+                    Grip::Bend(_, true) => {
+                        (p.ox, p.oy) = (p0.ox + u, p0.oy + v);
+                        (p.ix, p.iy) = (-p.ox, -p.oy);
+                    }
+                    Grip::Bend(..) => {
+                        (p.ix, p.iy) = (p0.ix + u, p0.iy + v);
+                        (p.ox, p.oy) = (-p.ix, -p.iy);
+                    }
+                    _ => (p.x, p.y) = (p0.x + u, p0.y + v),
+                }
+            });
+        }
+    }
+}
+/// Every version of the outline keeps the same number of points.
+fn outlines(m: &mut Mask) -> Vec<&mut Vec<MaskPoint>> {
+    match &mut m.shapes {
+        Some(l) if !l.is_empty() => l.iter_mut().map(|k| &mut k.p).collect(),
+        _ => vec![&mut m.points],
+    }
+}
+fn remove_point(a: &mut App, l: &Place2, i: usize) {
+    let mask = a.ui.sel_mask.clone();
+    a.patch("Remove mask point", &[l.c.id.clone()], false, |c| {
+        if let Some(m) = c.masks.iter_mut().find(|m| Some(&m.id) == mask.as_ref()) {
+            for o in outlines(m).into_iter().filter(|o| o.len() > 3 && i < o.len()) {
+                o.remove(i);
+            }
+        }
+    });
+}
+fn add_point(a: &mut App, l: &Place2, at: [f64; 2]) {
+    let mask = a.ui.sel_mask.clone();
+    let Some(m) = l.c.masks.iter().find(|m| Some(&m.id) == mask.as_ref() && m.kind == MaskKind::Path) else { return };
+    let q = ap(&inv3(l.m), at[0], at[1]);
+    let Some(t) = mask_transform(m, l.f, 1.0, 1.0).invert() else { return };
+    let (x, y) = (q[0] as f32, q[1] as f32);
+    let (x, y) = ((t.sx * x + t.kx * y + t.tx) as f64, (t.ky * x + t.sy * y + t.ty) as f64);
+    let o = outline_at(m, l.f);
+    let far = |i: usize| {
+        let (p, n) = (o[i], o[(i + 1) % o.len()]);
+        ((p.x + n.x) / 2.0 - x).hypot((p.y + n.y) / 2.0 - y)
+    };
+    let Some(i) = (0..o.len()).min_by(|a, b| far(*a).total_cmp(&far(*b))) else { return };
+    let f = l.f.round();
+    a.patch("Add mask point", &[l.c.id.clone()], false, |c| {
+        let Some(m) = c.masks.iter_mut().find(|m| Some(&m.id) == mask.as_ref()) else { return };
+        let animated = m.shapes.as_ref().is_some_and(|s| s.len() > 1);
+        let times: Vec<f64> = m.shapes.iter().flatten().map(|k| k.t).collect();
+        for (n, o) in outlines(m).into_iter().enumerate() {
+            let (p, q) = (o[i], o[(i + 1) % o.len()]);
+            let here = !animated || times.get(n) == Some(&f);
+            let new = if here { (x, y) } else { ((p.x + q.x) / 2.0, (p.y + q.y) / 2.0) };
+            o.insert(i + 1, MaskPoint { x: new.0, y: new.1, ..Default::default() });
+        }
+    });
+}
+/// A path as short straight lines.
+pub fn flat(p: &tiny_skia::Path) -> Vec<(f32, f32)> {
+    use tiny_skia::PathSegment::*;
+    let mut out: Vec<(f32, f32)> = vec![];
+    for s in p.segments() {
+        let a = out.last().copied().unwrap_or((0.0, 0.0));
+        let mix = |t: f32, l: &[(f32, f32)]| {
+            let mut l = l.to_vec();
+            while l.len() > 1 {
+                l = l.windows(2).map(|w| (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t)).collect();
+            }
+            l[0]
+        };
+        match s {
+            MoveTo(p) | LineTo(p) => out.push((p.x, p.y)),
+            QuadTo(b, c) => out.extend((1..=12).map(|i| mix(i as f32 / 12.0, &[a, (b.x, b.y), (c.x, c.y)]))),
+            CubicTo(b, c, d) => out.extend((1..=16).map(|i| mix(i as f32 / 16.0, &[a, (b.x, b.y), (c.x, c.y), (d.x, d.y)]))),
+            Close => {}
+        }
+    }
+    out
+}
+fn inside(l: &[(f32, f32)], x: f32, y: f32) -> bool {
+    let mut r = false;
+    for i in 0..l.len() {
+        let (a, b) = (l[i], l[(i + l.len() - 1) % l.len()]);
+        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
+            r = !r;
+        }
+    }
+    r
+}
+
+// ---- monitors --------------------------------------------------------------------------
+const BAR: f32 = 28.0;
+const LOW: f32 = 50.0;
+/// Bar on top, picture in the middle, controls below.
+fn parts(ui: &Ui) -> [Rect; 3] {
+    let r = ui.max_rect();
+    [r.with_max_y(r.top() + BAR), Rect::from_min_max(pos2(r.left(), r.top() + BAR), pos2(r.right(), r.bottom() - LOW)), r.with_min_y(r.bottom() - LOW)]
+}
+fn title(ui: &mut Ui, r: Rect, on: bool, name: &str, right: impl FnOnce(&mut Ui)) {
+    ui.painter().rect_filled(r, 0.0, PANEL);
+    if on {
+        ui.painter().rect_filled(r.with_max_y(r.top() + 2.0), 0.0, MARK);
+    }
+    ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 2.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        right(ui);
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            fonts_for(ui.ctx(), name);
+            line(ui, RichText::new(name).strong())
+        });
+    });
+}
+/// The largest rectangle of a shape in the middle of the free space.
+fn fit(r: Rect, shape: f32) -> Rect {
+    let r = r.shrink(6.0);
+    let w = r.width().min(r.height() * shape).max(40.0);
+    let q = Rect::from_center_size(r.center(), vec2(w, (w / shape).max(24.0)));
+    Rect::from_min_size(q.min.round(), q.size().round())
+}
+fn hint(ui: &Ui, r: Rect, t: &str) {
+    let g = ui.painter().layout(t.into(), FontId::proportional(13.0), DIM, r.width() - 24.0);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
+}
+pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
+    let [top, mid, low] = parts(ui);
+    let s = a.seq().clone();
+    let (w, h) = (s.width as f32, s.height as f32);
+    title(ui, top, a.ui.focus != Focus::Source, &s.name, |ui| {
+        let q = [(1.0, "Full quality"), (0.5, "Half"), (0.25, "Quarter")];
+        if let Some(v) = choose(ui, "quality", &a.prefs.preview, &options(&q), 92.0) {
+            a.prefs.preview = v;
+            a.prefs.save();
+        }
+        let o = [(Overlay::Transform, "Move and scale"), (Overlay::Crop, "Crop"), (Overlay::Mask, "Masks"), (Overlay::None, "No handles")];
+        if let Some(v) = choose(ui, "handles", &a.ui.overlay, &options(&o), 112.0) {
+            a.ui.overlay = v;
+        }
+    });
+    let b = fit(mid, w / h);
+    let ppp = ui.ctx().pixels_per_point();
+    a.ui.monitor = [b.width() * ppp, b.height() * ppp];
+    ui.painter().rect_filled(b, 0.0, Color32::BLACK);
+    if let Some(t) = a.program.picture(r) {
+        ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    if s.clips().next().is_none() {
+        hint(ui, b, "Drop clips here or on the timeline to start editing");
+    }
+    pane_clip(ui, mid, |ui| handles(a, ui, b, (b.width() / w) as f64));
+    if a.ui.compare {
+        super::shell::tag(ui.painter(), b.min + vec2(8.0, 8.0), "Original");
+    }
+    let dropped = ui.input(|i| i.pointer.primary_released() && i.pointer.latest_pos().is_some_and(|p| mid.contains(p)));
+    if dropped {
+        let f = a.playhead();
+        match a.ui.dnd.take() {
+            Some(Dnd::Media(l)) => a.add_clips(l, f, None, None, Place::Top),
+            Some(Dnd::Made(k, c)) => _ = a.add_made(k, c.map(|c| *c), f, None),
+            Some(Dnd::Effect(k)) => a.add_effect(&k, None),
+            _ => {}
+        }
+    }
+    controls(a, ui, low, false);
+}
+fn pane_clip(ui: &mut Ui, r: Rect, f: impl FnOnce(&mut Ui)) {
+    ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("stage"), |ui| {
+        ui.set_clip_rect(r.intersect(ui.clip_rect()));
+        f(ui)
+    });
+}
+pub fn source(a: &mut App, ui: &mut Ui, r: &RenderState) {
+    let [top, mid, low] = parts(ui);
+    let Some(s) = &a.source else { return };
+    let (m, shape) = (s.media.clone(), s.seq.width as f32 / s.seq.height as f32);
+    let mut close = false;
+    title(ui, top, a.ui.focus == Focus::Source, &m.name, |ui| close = ib(ui, "x", "Close source", false));
+    let b = fit(mid, shape);
+    let ppp = ui.ctx().pixels_per_point();
+    a.ui.monitor2 = [b.width() * ppp, b.height() * ppp];
+    let resp = ui.interact(mid, ui.scope_id().with("stage"), Sense::click_and_drag());
+    if resp.clicked() || resp.drag_started() {
+        a.ui.focus = Focus::Source;
+    }
+    if resp.drag_started() {
+        a.ui.dnd = Some(Dnd::Media(vec![m.id.clone()]));
+    }
+    ui.painter().rect_filled(b, 0.0, Color32::BLACK);
+    if m.kind == MediaKind::Audio {
+        paint_icon(ui, "audio", b.center(), 40.0, DIM);
+    } else if let Some(t) = a.source.as_mut().and_then(|s| s.player.picture(r)) {
+        ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    controls(a, ui, low, true);
+    if close {
+        a.pause();
+        a.source = None;
+        a.ui.focus = Focus::Timeline;
+    }
+}
+/// The bar with the position, and the buttons below it.
+fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {
+    let focus = if src { Focus::Source } else { Focus::Timeline };
+    ui.painter().rect_filled(r, 0.0, PANEL);
+    let (f, playing, fps, dur, marks) = if src {
+        let s = a.source.as_ref().unwrap();
+        let k = s.seq.fps.val();
+        let of = |t: Option<f64>| t.map(|t| (t * k).round() as i64);
+        (s.player.frame(), s.player.playing, s.seq.fps, s.seq.duration(), (of(s.media.mark_in), of(s.media.mark_out)))
+    } else {
+        let s = a.seq();
+        (a.program.frame(), a.program.playing, s.fps, s.duration(), (s.mark_in, s.mark_out))
+    };
+    let id = ui.scope_id().with(("scrub", src));
+    let bar = Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 3.0), pos2(r.right() - 10.0, r.top() + 17.0));
+    let e = ui.interact(bar.expand2(vec2(4.0, 0.0)), id, Sense::click_and_drag());
+    let x = |f: i64, n: i64| bar.left() + bar.width() * (f as f32 / n.max(1) as f32).clamp(0.0, 1.0);
+    let track = Rect::from_min_max(pos2(bar.left(), bar.center().y - 2.0), pos2(bar.right(), bar.center().y + 2.0));
+    ui.painter().rect_filled(track, 2.0, LINE);
+    if marks.0.is_some() || marks.1.is_some() {
+        let q = track.with_min_x(x(marks.0.unwrap_or(0), dur)).with_max_x(x(marks.1.unwrap_or(dur), dur));
+        ui.painter().rect_filled(q, 0.0, MARK.gamma_multiply(0.55));
+    }
+    let c = pos2(x(f, dur - 1), bar.center().y);
+    ui.painter().rect_filled(Rect::from_center_size(c, vec2(4.0, 13.0)), 1.0, if e.hovered() || e.dragged() { MARK } else { INK });
+    e.widget_info(|| WidgetInfo::slider(true, f as f64, if src { "Position in the source" } else { "Position in the sequence" }));
+    if e.is_pointer_button_down_on()
+        && let Some(p) = e.interact_pointer_pos()
+    {
+        a.ui.focus = focus;
+        let to = (((p.x - bar.left()) / bar.width()).clamp(0.0, 1.0) * (dur - 1).max(0) as f32).round() as i64;
+        a.pause();
+        let p = if src { &mut a.source.as_mut().unwrap().player } else { &mut a.program };
+        if p.frame() != to {
+            p.seek(to);
+            p.scrub();
+        }
+    }
+    let low = r.with_min_y(r.top() + 18.0).shrink2(vec2(10.0, 2.0));
+    let digits = |t: String, c: Color32| RichText::new(t).size(13.0).color(c);
+    ui.scope_builder(UiBuilder::new().max_rect(low).layout(Layout::left_to_right(Align::Center)).id_salt("l"), |ui| ui.label(digits(timecode(f, fps), MARK)));
+    let run = |a: &mut App, id: &str| {
+        a.ui.focus = focus;
+        (crate::cmd::command(id).run)(a);
+    };
+    let mid = Rect::from_center_size(low.center(), vec2(150.0, low.height()));
+    ui.scope_builder(UiBuilder::new().max_rect(mid).layout(Layout::left_to_right(Align::Center)).id_salt("m"), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let l: [(&'static str, &str, &str); 5] = [
+            ("prev", if src { "Go to start" } else { "Previous edit" }, if src { "home" } else { "prevEdit" }),
+            ("back", "Back one frame", "back1"),
+            (if playing { "pause" } else { "play" }, if playing { "Pause" } else { "Play" }, "play"),
+            ("fwd", "Forward one frame", "fwd1"),
+            ("next", if src { "Go to end" } else { "Next edit" }, if src { "end" } else { "nextEdit" }),
+        ];
+        for (icon, name, id) in l {
+            if ib(ui, icon, a.hint(name, id), false) {
+                run(a, id);
+            }
+        }
+    });
+    let right = low.with_min_x(mid.right() + 4.0);
+    ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)).id_salt("r"), |ui| {
+        ui.set_clip_rect(right.intersect(ui.clip_rect()));
+        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.label(digits(timecode(dur, fps), DIM));
+        ui.add_space(4.0);
+        if src {
+            if small(ui, true, "Overwrite", a.hint("Overwrite at playhead", "overwrite")) {
+                run(a, "overwrite");
+            }
+            if small(ui, true, "Insert", a.hint("Insert at playhead, pushing later clips", "insert")) {
+                run(a, "insert");
+            }
+            return;
+        }
+        if ib(ui, "camera", "Save this frame as an image", false) {
+            a.snapshot();
+        }
+        if ib(ui, "select", "Safe margins", a.ui.safe) {
+            a.ui.safe ^= true;
+        }
+        if ib(ui, "compare", a.hint("Show the selected clip without its effects and grade", "before"), a.ui.compare) {
+            a.ui.compare ^= true;
+        }
+        if ib(ui, "loop", a.hint("Loop", "loop"), a.ui.looped) {
+            a.ui.looped ^= true;
+        }
+        if ui.available_width() > 60.0 {
+            let v = a.prefs.volume as f64;
+            let t = format!("Monitor volume {:.0}%", v * 100.0);
+            let n = ui.scope(|ui| slider(ui, v, span(0.0, 1.5).step(0.01).def(1.0), 64.0, "Monitor volume"));
+            if let Some(v) = n.inner {
+                a.prefs.volume = v as f32;
+                a.program.set_volume(v as f32);
+                if let Some(s) = &a.source {
+                    s.player.set_volume(v as f32);
+                }
+            }
+            n.response.on_hover_text(t);
+        }
+    });
+}
+impl App {
+    /// Saves the picture at the playhead in full quality.
+    pub fn snapshot(&mut self) {
+        let (p, s, f) = (self.doc.p.clone(), self.seq().clone(), self.playhead());
+        let (progs, name) = (self.progs.clone(), format!("{} {}.png", s.name, timecode(f, s.fps).replace([':', ';'], "-")));
+        self.work.aside(
+            move || {
+                let d = rfd::FileDialog::new().set_title("Save frame").set_file_name(name).add_filter("PNG image", &["png"]);
+                let Some(to) = d.save_file() else { return Ok(false) };
+                crate::frames::still(progs, &p, &s, f, &to.to_string_lossy()).map(|_| true)
+            },
+            |a, r| match r {
+                Ok(true) => a.done("Frame saved"),
+                Ok(false) => {}
+                Err(e) => a.error(format!("The frame could not be saved: {e}")),
+            },
+        );
+    }
+}
