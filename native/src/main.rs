@@ -7,8 +7,31 @@ mod player;
 mod timeline;
 mod ui;
 
+/// A mistake in the app is written down and shown, so that it can be reported.
+fn note_mistakes() {
+    static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let silent = std::env::args().nth(1).is_some_and(|a| a.starts_with("--"));
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        before(i);
+        let f = std::env::temp_dir().join("motion-picture-pro-2-error.txt");
+        let t = std::thread::current().name().unwrap_or("?").to_string();
+        let text =
+            format!("Motion Picture Pro {}\nThread: {t}\n{i}\n\n{}", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        _ = std::fs::write(&f, text);
+        if !silent && !SHOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Motion Picture Pro 2")
+                .set_description(format!("Something went wrong in the trial. Close it and start it again.\n\nThe details are in this file. Please send it along when you report this:\n{}", f.display()))
+                .show();
+        }
+    }));
+}
+
 fn main() {
     let started = std::time::Instant::now();
+    note_mistakes();
     media::quiet();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tmp = std::env::temp_dir();
@@ -17,10 +40,16 @@ fn main() {
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
         // --probe results.txt files...
         Some("--probe") => ui::run(args[2..].to_vec(), started, Some(ui::Probe::new(args[1].clone(), 6.0))),
-        _ => ui::run(args, started, None),
+        _ => ui::run(args.clone(), started, None),
     };
     if let Err(e) = r {
-        eprintln!("{e}");
+        if args.first().is_none_or(|a| !a.starts_with("--")) {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Motion Picture Pro 2")
+                .set_description(format!("The app could not start: {e}\n\nA newer graphics driver may help."))
+                .show();
+        }
         println!("{e}");
         std::process::exit(1);
     }
