@@ -135,7 +135,7 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
     say(format!("Drawing the preview: {plain:.0} fps, with blur {heavy:.0} fps"));
     let p = Arc::new(with_blur(&p, 10.0));
     // Slow machines export less, so that this ends within a minute or two.
-    let n = p.seq().duration().min((p.seq().fps.val() * 8.0) as i64).min((heavy * 4.0) as i64 + 10);
+    let n = p.seq().duration().min((p.seq().fps.val() * 8.0) as i64).min((heavy * 4.0) as i64 + 4);
     let out = dir.join("motion-picture-pro-speed-test.mp4").to_string_lossy().into_owned();
     let mut hw_worked = false;
     for (encoder, vc) in [(Encoder::Auto, Vc::H264), (Encoder::Auto, Vc::Hevc), (Encoder::Cpu, Vc::H264)] {
@@ -351,7 +351,9 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
         _ = std::fs::remove_file(&out);
         Ok(())
     };
-    let d = || Settings { height: 540, ..Default::default() };
+    // Without a graphics chip everything is drawn by the processor, so the pictures are smaller.
+    let height = if gpu.info.device_type == eframe::wgpu::DeviceType::Cpu { 270 } else { 540 };
+    let d = || Settings { height, ..Default::default() };
     let wanted = |id: &str| only.is_none_or(|l| l == "all" || l.split(',').any(|x| x == id));
     if quick {
         test("H.264", d())?;

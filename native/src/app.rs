@@ -759,8 +759,11 @@ impl App {
                     "Pictures shown {}, skipped {}. Decoding {:.1} ms, copying {:.1} ms, drawing {:.1} ms",
                     s.shown, s.skipped, s.decode, s.copy, s.draw
                 ));
-                if (f as f64) < want * 0.75 || s.shown < 5 || late > 15 {
+                let slow = self.progs.gpu.info.device_type == eframe::wgpu::DeviceType::Cpu;
+                if (f as f64) < want * 0.75 || s.shown < 5 {
                     p.lines.push("FAILED: playback".into());
+                } else if late > 15 {
+                    p.lines.push(if slow { "Slow, because there is no graphics chip" } else { "FAILED: the picture is late" }.into());
                 }
                 self.pause();
                 let f = self.seq().duration() / 2;

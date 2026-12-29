@@ -73,6 +73,7 @@ The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows on
 | `--record folder` | Records two seconds of the screen in every way there is |
 | `--probe out.txt files…` | Plays in the real window and writes down how it went |
 | `--measure file` | Speeds, for comparing PCs |
+| `xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4` | The Windows version on Linux, with DirectX. After `package.sh app` |
 | `node native/compare.mjs` | Draws the same projects with both versions and compares the pictures |
 | `node build/make-docs.mjs native` | The guide for version 2. Checks its labels and shortcuts against `native/src` |
 | `bash native/package.sh` | The Windows version in `native/dist/app` and the installer. `bash native/package.sh app` skips the installer. Needs `gcc-mingw-w64-x86-64`, `libclang-dev`, `nsis` and `npm ci` |
@@ -89,7 +90,7 @@ The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows on
 - Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
 - `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
 - File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
-- The Windows version can be tried here with Wine, for everything without a window. That is a hint, not a proof.
+- `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ.
 - `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
 
 ## Name
