@@ -54,7 +54,7 @@ fn note_mistakes() {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| {
         before(i);
-        let f = std::env::temp_dir().join("motion-picture-pro-2-error.txt");
+        let f = std::env::temp_dir().join("motion-picture-pro-error.txt");
         let t = std::thread::current().name().unwrap_or("?").to_string();
         let text =
             format!("Motion Picture Pro {}\nThread: {t}\n{i}\n\n{}", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
@@ -62,7 +62,7 @@ fn note_mistakes() {
         if !silent && !SHOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
-                .set_title("Motion Picture Pro 2")
+                .set_title("Motion Picture Pro")
                 .set_description(format!("Something went wrong. Save your project under another name, then start the app again.\n\nThe details are in this file. Please send it along when you report this:\n{}", f.display()))
                 .show();
         }
@@ -92,6 +92,12 @@ fn main() {
         Some("--record") => record::test(args[1].as_ref()),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
         Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
+        // --guide: opens the guide like the button does, and waits until Windows has answered.
+        Some("--guide") => {
+            let r = if app::show_guide("") { Ok(()) } else { Err("The guide is missing".into()) };
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            r
+        }
         // --probe result.txt files: plays them in the real window and writes down how it went.
         Some("--probe") => {
             let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![], busy: 0.0, window: 0.0, drawn: 0 };
@@ -107,7 +113,7 @@ fn main() {
         if args.first().is_none_or(|a| !a.starts_with("--")) {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
-                .set_title("Motion Picture Pro 2")
+                .set_title("Motion Picture Pro")
                 .set_description(format!("The app could not start: {e}\n\nA newer graphics driver may help."))
                 .show();
         }

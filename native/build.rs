@@ -16,11 +16,11 @@ fn main() {
         path("assets/icon.ico"),
         path("app.manifest"),
         [
-            ("ProductName", "Motion Picture Pro 2"),
-            ("FileDescription", "Motion Picture Pro 2"),
+            ("ProductName", "Motion Picture Pro"),
+            ("FileDescription", "Motion Picture Pro"),
             ("FileVersion", &version),
             ("ProductVersion", &version),
-            ("OriginalFilename", "Motion Picture Pro 2.exe"),
+            ("OriginalFilename", "Motion Picture Pro.exe"),
             ("LegalCopyright", "Motion Picture Pro contributors, GPL-3.0-or-later"),
         ]
         .iter()

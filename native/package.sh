@@ -13,7 +13,7 @@ python3 check-exe.py $exe
 rm -rf dist
 out=dist/app
 mkdir -p $out/ai/speech
-cp $exe "$out/Motion Picture Pro 2.exe"
+cp $exe "$out/Motion Picture Pro.exe"
 cp "$FFMPEG_DIR"/bin/{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}-*.dll "$FFMPEG_DIR/bin/ffmpeg.exe" $out/
 node ../build/fetch-vendor.mjs
 ort=../vendor/win/vision/onnxruntime-node/bin/napi-v6/win32/x64
@@ -31,6 +31,6 @@ du -sh $out
 [ "$1" = app ] && exit
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 (cd $out && find . -type f -printf '%P\n' | sed 's|/|\\|g; s|\$|$$|g; s|.*|Delete "$INSTDIR\\&"|' && find . -mindepth 1 -depth -type d -printf '%P\n' | sed 's|/|\\|g; s|.*|RMDir "$INSTDIR\\&"|') > dist/uninstall.nsh
-makensis -V2 "-DVERSION=$version" "-DNUMBERS=${version%%-*}.0" "-DROOT=$root" "-DFILES=$PWD/$out" "-DLIST=$PWD/dist/uninstall.nsh" "-DOUT=$PWD/dist/Motion-Picture-Pro-2-Setup-$version.exe" installer.nsi
+makensis -V2 "-DVERSION=$version" "-DNUMBERS=${version%%-*}.0" "-DROOT=$root" "-DFILES=$PWD/$out" "-DLIST=$PWD/dist/uninstall.nsh" "-DOUT=$PWD/dist/Motion-Picture-Pro-Setup-$version.exe" installer.nsi
 rm dist/uninstall.nsh
 ls -la dist/*.exe

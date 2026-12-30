@@ -3876,7 +3876,8 @@
      "highlight": "color",
      "highlightColor": "#ffd34d",
      "anim": "pop",
-     "wordByWord": false
+     "wordByWord": false,
+     "smooth": true
     }
    },
    {
@@ -3910,8 +3911,9 @@
      "posY": 72,
      "highlight": "box",
      "highlightColor": "#d6483c",
-     "anim": "none",
-     "wordByWord": false
+     "anim": "slide",
+     "wordByWord": false,
+     "smooth": true
     }
    },
    {
@@ -3939,14 +3941,15 @@
      "boxColor": "#000000",
      "boxOpacity": 65,
      "boxPad": 14,
-     "boxRadius": 4,
+     "boxRadius": 8,
      "boxFull": false,
      "maxWidth": 78,
      "posY": 90,
      "highlight": "none",
      "highlightColor": "#ffd34d",
-     "anim": "none",
-     "wordByWord": false
+     "anim": "fade",
+     "wordByWord": false,
+     "smooth": true
     }
    },
    {
@@ -3980,8 +3983,9 @@
      "posY": 90,
      "highlight": "none",
      "highlightColor": "#ffd34d",
-     "anim": "none",
-     "wordByWord": false
+     "anim": "fade",
+     "wordByWord": false,
+     "smooth": true
     }
    },
    {
@@ -4015,8 +4019,9 @@
      "posY": 68,
      "highlight": "scale",
      "highlightColor": "#7be07b",
-     "anim": "none",
-     "wordByWord": false
+     "anim": "bounce",
+     "wordByWord": false,
+     "smooth": true
     }
    },
    {
@@ -4051,7 +4056,8 @@
      "highlight": "color",
      "highlightColor": "#6fc3df",
      "anim": "none",
-     "wordByWord": true
+     "wordByWord": true,
+     "smooth": true
     }
    }
   ],

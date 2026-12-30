@@ -179,10 +179,7 @@ const CAMERAS: [(InputTransform, &str); 11] = [
 ];
 /// Shown once after an update. Written for people who edit videos.
 const NEWS: &[(&str, &str)] = &[
-    (
-        "Rebuilt from the ground up",
-        "Version 2 is a new program, written from scratch. Your projects open as before. Version 1.4 stays on your PC until you remove it.",
-    ),
+    ("Rebuilt from the ground up", "Version 2 is a new program, written from scratch. Your projects and settings are as you left them."),
     ("Smoother playback", "The sound sets the pace, so picture and sound stay together even when a section is heavy."),
 ];
 

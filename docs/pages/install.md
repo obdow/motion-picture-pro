@@ -12,9 +12,9 @@ An NVIDIA, AMD or Intel graphics chip also speeds up export. You don't need one:
 
 ## Install
 
-1. Run `Motion-Picture-Pro-2-Setup` and follow the steps. It installs for your Windows account only, so it doesn't ask for an administrator password.
+1. Run `Motion-Picture-Pro-Setup` and follow the steps. It installs for your Windows account only, so it doesn't ask for an administrator password.
 2. Windows may show a blue **Windows protected your PC** message, because the installer isn't signed. Check that you got the file from a source you trust, then choose **More info** and **Run anyway**.
-3. Open Motion Picture Pro 2 from the Start menu or the desktop.
+3. Open Motion Picture Pro from the Start menu or the desktop.
 
 ## Update
 
@@ -22,12 +22,11 @@ Close the app and run the newer installer. It replaces the old version and keeps
 
 ### Coming from version 1
 
-Version 2 installs beside version 1 and leaves it alone. Remove version 1 yourself under **Settings > Apps** when you no longer need it.
+Version 2 takes the place of version 1. The installer removes the old program, and leaves your projects, settings and caches alone. The same goes for the first betas, which were called Motion Picture Pro 2.
 
-- Your settings, shortcuts, recent projects and templates come along the first time version 2 starts. After that, each version has its own.
-- Projects open in both. If you save a project in version 2, version 1 can still open it, but leaves out what it doesn't know, such as single words with their own font.
-- A double-click on a project keeps opening version 1 while it's installed. To change that, right-click a project and choose **Open with**.
-- Version 1's media cache holds background cut-outs, erased objects and stabilized clips that existing projects use. Keep the folder `%APPDATA%\Motion Picture Pro` while you need them.
+- Your settings, shortcuts, recent projects and templates come along the first time version 2 starts.
+- Your projects open as before, also those that end in `.rwproj`.
+- Version 1's media cache holds background cut-outs, erased objects and stabilized clips that existing projects use. Keep the folder `%APPDATA%\Motion Picture Pro` while you need them. Version 2 keeps its own settings in `%APPDATA%\Motion Picture Pro 2`.
 
 ## Uninstall
 

@@ -443,11 +443,8 @@ impl App {
     }
     /// The guide is a set of pages next to the app. They open in the browser.
     pub fn open_guide(&mut self, page: &str) {
-        let page = if page.is_empty() { "index" } else { page };
-        let f = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(format!("guide/{page}.html"))));
-        match f.filter(|f| f.exists()) {
-            Some(f) => open_path(&f.to_string_lossy()),
-            None => self.error("The guide was not found. Installing the app again brings it back."),
+        if !show_guide(page) {
+            self.error("The guide was not found. Installing the app again brings it back.");
         }
     }
 
@@ -698,12 +695,34 @@ impl eframe::App for App {
 }
 
 // ---- helpers for Windows -------------------------------------------------------------
-/// Opens a file or folder with the program that Windows uses for it.
+/// Opens a page of the guide in the browser. Says no when it is missing.
+pub fn show_guide(page: &str) -> bool {
+    let page = if page.is_empty() { "index" } else { page };
+    let f = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("guide").join(format!("{page}.html"))));
+    let f = f.filter(|f| f.exists());
+    if let Some(f) = &f {
+        open_path(&f.to_string_lossy());
+    }
+    f.is_some()
+}
+/// Windows' own programs take a path with a slash for something else, and open the wrong folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn for_windows(path: &str) -> String {
+    path.replace('/', "\\")
+}
+/// Opens a file or folder with the program that is set for it.
 pub fn open_path(path: &str) {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        _ = std::process::Command::new("explorer").raw_arg(format!("\"{path}\"")).spawn();
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (verb, file) = (wide("open"), wide(&for_windows(path)));
+        // This can take a moment, and the window should not wait for it.
+        std::thread::spawn(move || unsafe {
+            let none = std::ptr::null();
+            let r = ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), none, none, SW_SHOWNORMAL);
+            println!("Windows answered {} when it was asked to open a file", r as isize);
+        });
     }
     #[cfg(not(windows))]
     {
@@ -714,7 +733,7 @@ pub fn show_in_folder(path: &str) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn();
+        _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", for_windows(path))).spawn();
     }
     #[cfg(not(windows))]
     if let Some(d) = std::path::Path::new(path).parent() {
@@ -885,6 +904,6 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         wgpu_options: WgpuConfiguration { wgpu_setup: setup.into(), ..Default::default() },
         ..Default::default()
     };
-    eframe::run_native("Motion Picture Pro 2", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
+    eframe::run_native("Motion Picture Pro", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
         .map_err(|e| e.to_string())
 }

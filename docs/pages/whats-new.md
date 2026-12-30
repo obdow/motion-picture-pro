@@ -22,11 +22,12 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [Draw a path](#motion--draw-a-path) in the picture, and the clip follows it
 - [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
 - 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
+- [Captions that move softly](#captions--style-them): color, size and box glide from word to word, and there are two new entrances
 - A new logo
 
 **Good to know**
 
-- It installs beside version 1.4 and has its own settings, so you can try it without giving anything up.
+- It takes the place of version 1. Your projects, settings and caches stay.
 - Small details look a little different from version 1.
 - Finished background cut-outs, erased objects and stabilized clips from version 1 keep working as long as its cache folder exists.
 

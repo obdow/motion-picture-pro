@@ -94,8 +94,12 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     pane(ui, tools, PANEL, 0.0, "tools", |ui| tool_bar(a, ui));
     let mut t = b.with_min_y(tools.bottom());
     if w != Workspace::Audio {
-        let m = t.with_min_x(t.right() - 64.0);
-        pane(ui, m, PANEL, 0.0, "meter", |ui| super::sound::meter(a, ui, None, m.height() - 8.0));
+        let m = t.with_min_x(t.right() - 33.0);
+        pane(ui, m, PANEL, 0.0, "meter", |ui| {
+            // The same room on every side.
+            super::sound::bars(a, ui, None, m.shrink(8.0));
+            ui.interact(m, ui.scope_id().with("level"), Sense::hover()).on_hover_text("Output level");
+        });
         t.max.x = m.left() - 1.0;
     }
     if a.ui.curves.is_some() {

@@ -21,6 +21,10 @@ case "$state" in
   out) echo "$tag is already published. Raise the version in native/Cargo.toml to make the next one." ;;
   draft)
     run gh release upload "$tag" "$file" --clobber --repo "$repo"
+    # An installer that had another name must not stay beside it.
+    gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .assets[].name" | while read -r a; do
+      [ "$a" = "$(basename "$file")" ] || run gh release delete-asset "$tag" "$a" --yes --repo "$repo"
+    done
     # The tag is made when the draft is published. It has to name the source that this installer was built from.
     run gh release edit "$tag" --draft --target "$commit" --repo "$repo"
     ;;

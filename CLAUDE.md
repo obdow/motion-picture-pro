@@ -52,6 +52,8 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 - AI models run in helper processes (`--helper`), so that a crash there never takes the editor along. `MPP_MODELS` and `MPP_AI` name the folders of models and engines when they are not beside the program.
 - Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
 - `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
+- Captions move softly when their style says `smooth`. Styles from before don't, and must keep their look, which `old_texts` also covers. `CAPTIONS_PICTURE=file cargo test captions_move` draws all styles over time.
+- The settings folder is still `%APPDATA%\Motion Picture Pro 2`, because version 1's folder has the name without the 2 and projects use caches in it.
 - File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
 - `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ. The window also keeps half a core busy under Wine, even an empty one. On real Windows it rests at 0 %, which `--probe` measures.
 - `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
