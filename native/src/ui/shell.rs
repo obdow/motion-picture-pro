@@ -1,5 +1,6 @@
 //! The window as a whole: menus, tools, the arrangement of the panels, and messages.
 use super::pre::*;
+use super::windows::Part;
 use crate::cmd::command;
 use crate::previews::What;
 use crate::smart::{Follow, Pace};
@@ -24,76 +25,65 @@ fn split(ui: &mut Ui, r: Rect, vertical: bool, id: &str) -> f32 {
     resp.on_hover_cursor(if vertical { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
     if vertical { d.x } else { d.y }
 }
-pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
-    let all = ui.max_rect();
-    ui.painter().rect_filled(all, 0.0, LINE);
-    let blocked = a.ui.dialog.is_some();
+/// Shortcuts work in every window.
+pub fn keys(a: &mut App, ctx: &Context) {
     // Keys belong to an open menu.
-    if !blocked && !egui::Popup::is_any_open(ui.ctx()) {
-        super::masks::keys(a, ui.ctx());
-        super::captions::keys(a, ui.ctx());
-        super::typing::keys(a, ui.ctx());
+    if a.ui.dialog.is_none() && !egui::Popup::is_any_open(ctx) {
+        super::masks::keys(a, ctx);
+        super::captions::keys(a, ctx);
+        super::typing::keys(a, ctx);
         a.shortcuts();
     }
+}
+/// What lies above the panels of a window: dropped files, messages, and what the mouse carries.
+pub fn finish(a: &mut App, ui: &mut Ui) {
+    drops(a, ui);
+    if super::windows::has_focus(a, ui.ctx()) {
+        toast(a, ui.ctx());
+    }
+    if let Some(d) = &a.ui.dnd {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        carried(a, ui, d);
+    }
+}
+/// Draws one part, in the main window or in its own.
+pub fn part(a: &mut App, ui: &mut Ui, r: &RenderState, p: Part, all: Rect) {
     let w = a.ui.workspace;
-    let top = Rect::from_min_size(all.min, vec2(all.width(), 34.0));
-    let room = all.height() - 34.0 - 240.0;
-    let [left, right, low, low_color] = a.prefs.panels;
-    let bottom = match w {
-        Workspace::Color => low_color,
-        Workspace::Audio => low.max(400.0),
-        Workspace::Deliver => low.min(240.0),
-        _ => low,
+    match p {
+        Part::Left => pane(ui, all, PANEL, 0.0, "left", |ui| match w {
+            Workspace::Edit | Workspace::Audio => super::library::show(a, ui),
+            Workspace::Color => super::color::looks(a, ui),
+            Workspace::Captions => super::captions::panel(a, ui),
+            Workspace::Deliver => super::deliver::settings(a, ui),
+        }),
+        Part::Right => pane(ui, all, PANEL, 0.0, "right", |ui| match w {
+            Workspace::Edit => super::inspector::show(a, ui),
+            Workspace::Color => super::color::scopes(a, ui),
+            Workspace::Audio => super::sound::side(a, ui),
+            Workspace::Captions => super::captions::style(a, ui),
+            Workspace::Deliver => super::deliver::queue(a, ui),
+        }),
+        Part::Viewer => {
+            let cams = w == Workspace::Edit && a.ui.multiview;
+            let mut m = all;
+            if w == Workspace::Edit && (a.source.is_some() || cams) {
+                let l = all.with_max_x(all.center().x - 1.0);
+                m.min.x = all.center().x + 1.0;
+                pane(ui, l, BG, 0.0, "source", |ui| if cams { super::viewer::angles(a, ui, r) } else { super::viewer::source(a, ui, r) });
+            }
+            pane(ui, m, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
+        }
+        Part::Timeline => timeline(a, ui, all),
+        Part::Color => pane(ui, all, PANEL, 0.0, "color", |ui| super::color::panel(a, ui)),
+        Part::Mixer => pane(ui, all, PANEL, 0.0, "mixer", |ui| super::sound::mixer(a, ui)),
     }
-    .min(room);
-    let y1 = all.bottom() - bottom - 4.0;
-    let (x1, x2) = (all.left() + left.min(all.width() * 0.35), all.right() - right.min(all.width() * 0.35));
-    let mid = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, top.bottom()), pos2(x1, y1));
-    pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
-    // The transcript and the export settings are long, so they get the full height.
-    let tall = matches!(w, Workspace::Captions | Workspace::Deliver);
-    let mut side = mid(all.left(), x1);
-    if tall {
-        side.max.y = all.bottom();
-    }
-    pane(ui, side, PANEL, 0.0, "left", |ui| match w {
-        Workspace::Edit | Workspace::Audio => super::library::show(a, ui),
-        Workspace::Color => super::color::looks(a, ui),
-        Workspace::Captions => super::captions::panel(a, ui),
-        Workspace::Deliver => super::deliver::settings(a, ui),
-    });
-    pane(ui, mid(x2, all.right()), PANEL, 0.0, "right", |ui| match w {
-        Workspace::Edit => super::inspector::show(a, ui),
-        Workspace::Color => super::color::scopes(a, ui),
-        Workspace::Audio => super::sound::side(a, ui),
-        Workspace::Captions => super::captions::style(a, ui),
-        Workspace::Deliver => super::deliver::queue(a, ui),
-    });
-    let m = mid(x1 + 4.0, x2 - 4.0);
-    let cams = w == Workspace::Edit && a.ui.multiview;
-    let two = w == Workspace::Edit && (a.source.is_some() || cams);
-    if two {
-        let (l, r2) = (m.with_max_x(m.center().x - 1.0), m.with_min_x(m.center().x + 1.0));
-        pane(ui, l, BG, 0.0, "source", |ui| if cams { super::viewer::angles(a, ui, r) } else { super::viewer::source(a, ui, r) });
-        pane(ui, r2, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
-    } else {
-        pane(ui, m, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
-    }
-    let mut b = Rect::from_min_max(pos2(if tall { x1 + 4.0 } else { all.left() }, y1 + 4.0), all.max);
-    if w == Workspace::Color {
-        let c = b.with_max_y(b.top() + 272.0f32.min(b.height() - 120.0));
-        pane(ui, c, PANEL, 0.0, "color", |ui| super::color::panel(a, ui));
-        b.min.y = c.bottom() + 2.0;
-    }
-    if w == Workspace::Audio {
-        let c = b.with_min_y(b.bottom() - 210.0f32.min(b.height() - 120.0));
-        pane(ui, c, PANEL, 0.0, "mixer", |ui| super::sound::mixer(a, ui));
-        b.max.y = c.top() - 2.0;
-    }
+}
+/// The tools, the level, the graph and the timeline itself.
+fn timeline(a: &mut App, ui: &mut Ui, b: Rect) {
     let tools = b.with_max_y(b.top() + 30.0);
     pane(ui, tools, PANEL, 0.0, "tools", |ui| tool_bar(a, ui));
     let mut t = b.with_min_y(tools.bottom());
-    if w != Workspace::Audio {
+    if a.ui.workspace != Workspace::Audio {
         let m = t.with_min_x(t.right() - 33.0);
         pane(ui, m, PANEL, 0.0, "meter", |ui| {
             // The same room on every side.
@@ -113,11 +103,127 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
         }
     }
     pane(ui, t, BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
+}
+/// The places of the parts in the main window, and the bars between them.
+#[derive(Default, Debug)]
+struct Plan {
+    parts: Vec<(Part, Rect)>,
+    left: Option<Rect>,
+    right: Option<Rect>,
+    low: Option<Rect>,
+}
+/// `size` holds the width on the left and right and the height below. Parts that are missing leave their room to the others.
+fn arrange(all: Rect, w: Workspace, [left, right, low]: [f32; 3], here: impl Fn(Part) -> bool) -> Plan {
+    let mut o = Plan::default();
+    let mut rest = all;
+    // The transcript and the export settings are long, so they get the full height.
+    let tall = matches!(w, Workspace::Captions | Workspace::Deliver) && here(Part::Left);
+    let extra = match w {
+        Workspace::Color => Some(Part::Color),
+        Workspace::Audio => Some(Part::Mixer),
+        _ => None,
+    }
+    .filter(|p| here(*p));
+    let below = here(Part::Timeline) || extra.is_some();
+    let above = here(Part::Viewer) || here(Part::Right) || here(Part::Left) && !tall;
+    let x1 = all.left() + left;
+    if tall && !below && !above {
+        o.parts.push((Part::Left, all));
+        return o;
+    }
+    if tall {
+        o.parts.push((Part::Left, all.with_max_x(x1)));
+        o.left = Some(Rect::from_min_max(pos2(x1, all.top()), pos2(x1 + 4.0, all.bottom())));
+        rest.min.x = x1 + 4.0;
+    }
+    let (mut up, mut down) = (rest, rest);
+    if above && below {
+        let y = all.bottom() - low - 4.0;
+        (up.max.y, down.min.y) = (y, y + 4.0);
+        o.low = Some(Rect::from_min_max(pos2(rest.left(), y), pos2(rest.right(), y + 4.0)));
+    }
+    if above {
+        let bar = |x: f32| Some(Rect::from_min_max(pos2(x, up.top()), pos2(x + 4.0, up.bottom())));
+        let (view, side) = (here(Part::Viewer), here(Part::Right));
+        let first = here(Part::Left) && !tall;
+        let x2 = all.right() - right;
+        let mut m = up;
+        if first {
+            let end = if view {
+                x1
+            } else if side {
+                x2 - 4.0
+            } else {
+                up.right()
+            };
+            o.parts.push((Part::Left, up.with_max_x(end)));
+            if view {
+                o.left = bar(x1);
+                m.min.x = x1 + 4.0;
+            }
+        }
+        if side {
+            let alone = !view && !first;
+            o.parts.push((Part::Right, if alone { up } else { up.with_min_x(x2) }));
+            if !alone {
+                o.right = bar(x2 - 4.0);
+                m.max.x = x2 - 4.0;
+            }
+        }
+        if view {
+            o.parts.push((Part::Viewer, m));
+        }
+    }
+    if below {
+        if let Some(p) = extra {
+            let c = match p {
+                _ if !here(Part::Timeline) => down,
+                Part::Color => down.with_max_y(down.top() + 272.0f32.min(down.height() - 120.0)),
+                _ => down.with_min_y(down.bottom() - 210.0f32.min(down.height() - 120.0)),
+            };
+            o.parts.push((p, c));
+            if p == Part::Color { down.min.y = c.bottom() + 2.0 } else { down.max.y = c.top() - 2.0 }
+        }
+        if here(Part::Timeline) {
+            o.parts.push((Part::Timeline, down));
+        }
+    }
+    o
+}
+pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
+    let all = ui.max_rect();
+    ui.painter().rect_filled(all, 0.0, LINE);
+    super::windows::check_main(a, ui.ctx());
+    super::windows::note(a, ui.ctx());
+    keys(a, ui.ctx());
+    let w = a.ui.workspace;
+    let top = Rect::from_min_size(all.min, vec2(all.width(), 34.0));
+    let room = all.height() - 34.0 - 240.0;
+    let [left, right, low, low_color] = a.prefs.panels;
+    let bottom = match w {
+        Workspace::Color => low_color,
+        Workspace::Audio => low.max(400.0),
+        Workspace::Deliver => low.min(240.0),
+        _ => low,
+    }
+    .min(room);
+    pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
+    let most = all.width() * 0.35;
+    let body = all.with_min_y(top.bottom());
+    let plan = arrange(body, w, [left.min(most), right.min(most), bottom], |p| !super::windows::is_out(a, p));
+    for (p, q) in plan.parts.iter().copied() {
+        a.win.slots.insert(p, q);
+        part(a, ui, r, p, q);
+    }
+    if plan.parts.is_empty() {
+        ui.painter().rect_filled(body, 0.0, BG);
+        let t = "All panels are in windows of their own. Window > Put all panels back brings them here.";
+        ui.painter().text(body.center(), Align2::CENTER_CENTER, t, FontId::proportional(13.0), DIM);
+    }
     // Drawn last, so that they can be grabbed over the panels.
-    let bar = |x: f32| Rect::from_min_max(pos2(x, top.bottom()), pos2(x + 4.0, y1));
-    let dl = split(ui, bar(x1).with_max_y(if tall { all.bottom() } else { y1 }), true, "s1");
-    let dr = split(ui, bar(x2 - 4.0), true, "s2");
-    let db = split(ui, Rect::from_min_max(pos2(b.left(), y1), pos2(all.right(), y1 + 4.0)), false, "s3");
+    let dl = plan.left.map_or(0.0, |b| split(ui, b, true, "s1"));
+    let dr = plan.right.map_or(0.0, |b| split(ui, b, true, "s2"));
+    let db = plan.low.map_or(0.0, |b| split(ui, b, false, "s3"));
     if dl != 0.0 {
         a.prefs.panels[0] = (left + dl).clamp(200.0, 560.0);
     }
@@ -127,17 +233,10 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     if db != 0.0 {
         a.prefs.panels[if w == Workspace::Color { 3 } else { 2 }] = (bottom - db).clamp(160.0, room);
     }
-    drops(a, ui);
     super::perf::window(a, ui.ctx());
     super::dialogs::show(a, ui.ctx());
-    toast(a, ui.ctx());
-    if !ui.input(|i| i.pointer.any_down()) {
-        a.ui.dnd = None;
-    }
-    if let Some(d) = &a.ui.dnd {
-        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-        carried(a, ui, d);
-    }
+    finish(a, ui);
+    super::windows::show(a, ui.ctx(), r);
 }
 /// The name of what is being dragged, next to the mouse.
 fn carried(a: &App, ui: &Ui, d: &Dnd) {
@@ -149,7 +248,7 @@ fn carried(a: &App, ui: &Ui, d: &Dnd) {
         Dnd::Trans(..) => "Crossfade".into(),
         Dnd::Made(k, c) => c.as_ref().map_or(k.name().into(), |c| c.name.clone()),
     };
-    let Some(p) = ui.input(|i| i.pointer.latest_pos()) else { return };
+    let Some(p) = super::windows::carried_to(a, ui) else { return };
     let l = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("carried")));
     tag(&l, p + vec2(14.0, 10.0), &t);
 }
@@ -436,6 +535,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         ui.separator();
         cmd(a, ui, "full", "", true, false);
     });
+    ui.menu_button("Window", |ui| super::windows::menu(a, ui));
     ui.menu_button("Help", |ui| {
         cmd(a, ui, "help", "Guide", true, false);
         if plain(ui, "Getting started", true) {
@@ -458,12 +558,14 @@ fn menus(a: &mut App, ui: &mut Ui) {
 }
 fn top_bar(a: &mut App, ui: &mut Ui) {
     let r = ui.max_rect();
+    let mut end = 0.0;
     ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 4.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 1.0;
         ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         egui::MenuBar::new().ui(ui, |ui| {
             ui.spacing_mut().button_padding.x = 7.0;
-            menus(a, ui)
+            menus(a, ui);
+            end = ui.cursor().left();
         });
         ui.add_space(12.0);
         let name = format!("{}{}", a.doc.p.name, if a.doc.dirty { " (unsaved)" } else { "" });
@@ -472,9 +574,10 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
             line(ui, dim(name));
         });
     });
-    // The workspaces stay in the middle of the window.
+    // The workspaces stay in the middle of the window, or right of the menus when it is narrow.
     let w = 390.0;
     let c = Rect::from_center_size(r.center(), vec2(w, 26.0));
+    let c = c.translate(vec2((end + 8.0 - c.left()).max(0.0), 0.0));
     ui.scope_builder(UiBuilder::new().max_rect(c).layout(Layout::left_to_right(Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (k, n, id) in SPACES {
@@ -613,4 +716,36 @@ fn tool_bar(a: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Whatever is taken out, the rest fills the window without gaps or overlaps.
+    #[test]
+    fn panels_fill_the_window() {
+        let all = Rect::from_min_size(pos2(0.0, 34.0), vec2(1440.0, 826.0));
+        for w in SPACES.map(|s| s.0) {
+            for out in 0..64u32 {
+                let here = |p: Part| out >> Part::ALL.iter().position(|q| *q == p).unwrap() & 1 == 0;
+                let o = arrange(all, w, [300.0, 330.0, 400.0], here);
+                let area = |r: &Rect| r.width() as f64 * r.height() as f64;
+                let mut sum: f64 = [o.left, o.right, o.low].iter().flatten().map(area).sum();
+                for (i, (p, r)) in o.parts.iter().enumerate() {
+                    assert!(here(*p) && all.contains_rect(*r) && r.width() > 150.0 && r.height() > 100.0, "{w:?} {out} {p:?} {r:?}");
+                    for (_, q) in &o.parts[i + 1..] {
+                        let x = r.intersect(*q);
+                        assert!(x.width() <= 0.0 || x.height() <= 0.0, "{w:?} {out}: {r:?} covers {q:?}");
+                    }
+                    sum += area(r);
+                }
+                // Two of the parts have a thin line between them that is not a bar.
+                assert!(
+                    o.parts.is_empty() || (area(&all) - sum).abs() < 2.0 * 1440.0 + 1.0,
+                    "{w:?} {out}: {} missing in {o:?}",
+                    area(&all) - sum
+                );
+            }
+        }
+    }
 }

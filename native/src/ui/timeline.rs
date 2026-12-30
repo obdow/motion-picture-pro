@@ -1749,10 +1749,11 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         resp.context_menu(|ui| context(a, ui, &v, &rows, p));
     }
     let mut g = None;
+    let (at, m) = if a.ui.dnd.is_some() { (super::windows::carried_to(a, ui), super::windows::held(a, ui)) } else { (at, m) };
     if let Some(p) = at.filter(|p| r.contains(*p)) {
         if let Some(d) = a.ui.dnd.clone() {
             g = ghost(a, &mut st, &v, &rows, p, Some(&d), m);
-            if ui.input(|i| i.pointer.primary_released()) {
+            if super::windows::let_go(a, ui) {
                 a.ui.dnd = None;
                 place(a, &v, &rows, p, d, g.take(), m);
                 st.snap = None;

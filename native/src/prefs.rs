@@ -56,6 +56,11 @@ pub struct Prefs {
     pub export_dir: Option<String>,
     pub window: Option<[f32; 4]>,
     pub maximized: bool,
+    /// Panels with a window of their own.
+    pub windows: Vec<crate::ui::windows::Place>,
+    /// The screen that shows only the picture, by Windows' name for it.
+    pub video: Option<String>,
+    pub video_on: bool,
     pub models: HashMap<String, String>,
 }
 impl Default for Prefs {
@@ -81,6 +86,9 @@ impl Default for Prefs {
             export_dir: None,
             window: None,
             maximized: false,
+            windows: vec![],
+            video: None,
+            video_on: false,
             models: HashMap::new(),
         }
     }

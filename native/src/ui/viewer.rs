@@ -841,7 +841,7 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
     if a.ui.compare {
         super::shell::tag(ui.painter(), b.min + vec2(8.0, 8.0), "Original");
     }
-    let dropped = ui.input(|i| i.pointer.primary_released() && i.pointer.latest_pos().is_some_and(|p| mid.contains(p)));
+    let dropped = super::windows::let_go(a, ui) && super::windows::carried_to(a, ui).is_some_and(|p| mid.contains(p));
     if dropped {
         let f = a.playhead();
         match a.ui.dnd.take() {
@@ -852,6 +852,31 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
         }
     }
     controls(a, ui, low, false);
+}
+/// Only the picture, as large as the window. `age` counts the seconds since it opened.
+pub fn full(a: &mut App, ui: &mut Ui, r: &RenderState, age: f32) {
+    let all = ui.max_rect();
+    let s = a.seq();
+    let shape = s.width as f32 / s.height as f32;
+    let w = all.width().min(all.height() * shape);
+    let b = Rect::from_center_size(all.center(), vec2(w, w / shape));
+    ui.painter().rect_filled(all, 0.0, Color32::BLACK);
+    if let Some(t) = a.program.picture(r) {
+        ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    // One picture serves both windows, so the larger one decides.
+    let ppp = ui.ctx().pixels_per_point();
+    a.ui.monitor = [a.ui.monitor[0].max(b.width() * ppp), a.ui.monitor[1].max(b.height() * ppp)];
+    let still = ui.input(|i| i.pointer.time_since_last_movement());
+    if still > 2.0 {
+        ui.ctx().set_cursor_icon(CursorIcon::None);
+    } else {
+        ui.ctx().request_repaint_after_secs(2.05 - still);
+    }
+    if age < 4.0 {
+        super::shell::tag(ui.painter(), all.left_top() + vec2(16.0, 16.0), "Press Esc here to close");
+        ui.ctx().request_repaint_after_secs(4.05 - age);
+    }
 }
 /// All cameras of the multicam clip under the playhead, playing together.
 pub fn angles(a: &mut App, ui: &mut Ui, r: &RenderState) {

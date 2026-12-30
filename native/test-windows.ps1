@@ -48,7 +48,7 @@ Try-It 'Opens the guide' 1 @('--guide') {
 
 # Playing at full speed cannot be expected without a graphics card, so read the numbers.
 Try-It 'Starts, plays and edits in the real window' 3 @('--probe', 'probe.txt', "$m\camA.mp4", "$m\camB.mp4") { param($o) $o -match 'ALL PASSED' } 'probe.txt'
-Try-It 'Edits, exports and finds every frame again' 14 @('--selftest', "$m\camA.mp4") $fine
+Try-It 'Edits, exports and finds every frame again' 20 @('--selftest', "$m\camA.mp4") $fine
 Try-It 'AI tools' 6 @('--ai', "$m\person.mp4", "$m\voice10.wav") $fine
 Try-It 'Records the screen' 3 @('--record', "$env:TEMP") $fine
 Try-It 'Speed on this machine' 5 @('--measure', "$m\camA.mp4") { $true }

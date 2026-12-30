@@ -55,6 +55,7 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 - Captions move softly when their style says `smooth`. Styles from before don't, and must keep their look, which `old_texts` also covers. `CAPTIONS_PICTURE=file cargo test captions_move` draws all styles over time.
 - The settings folder is still `%APPDATA%\Motion Picture Pro 2`, because version 1's folder has the name without the 2 and projects use caches in it.
 - File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
+- Panels can have windows of their own (`src/ui/windows.rs`). All windows are drawn in one go with the main one, and `egui`'s commands go to the window that is being drawn: name `ViewportId::ROOT` when the main one is meant. Windows tells only the window where a drag began about the mouse, so whatever takes something that was dragged asks `carried_to` and `let_go`. `MPP_SCREENS=file` pretends which screens there are, one per line: name, x, y, width, height. Two real ones for tests: Xorg with the `dummy` driver.
 - `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ. The window also keeps half a core busy under Wine, even an empty one. On real Windows it rests at 0 %, which `--probe` measures.
 - `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
 
@@ -66,7 +67,7 @@ Check the license of any new model or library before using it: it must allow use
 
 ## Windows
 
-The app is for Windows, but this machine is Linux. The GitHub machines have no graphics card, so these remain untested unless the owner reports on them: playback speed, AMD, NVIDIA and Intel encoding, DirectML speed, screen and game capture with PC sound, and the GPU and disk graphs. Say so when a change touches them. Never claim something works on Windows from a Linux test.
+The app is for Windows, but this machine is Linux. The GitHub machines have no graphics card, so these remain untested unless the owner reports on them: playback speed, AMD, NVIDIA and Intel encoding, DirectML speed, screen and game capture with PC sound, the GPU and disk graphs, and more than one screen, above all with different scales. Say so when a change touches them. Never claim something works on Windows from a Linux test.
 
 The repository is private, so build minutes are limited, and Windows minutes count double: batch changes instead of pushing each one. If GitHub's GraphQL is refused, use `gh api repos/{owner}/{repo}/actions/runs`. The tests print everything into the job log, because attached files may be blocked from a cloud session. Read the log instead of trusting the green check.
 

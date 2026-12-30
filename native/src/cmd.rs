@@ -1223,6 +1223,7 @@ cmds! {
             let on = a.ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             a.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
         };
+        "video" "Full-screen video" ["Shift+F11"] |a| crate::ui::windows::toggle_video(a);
         "before" "Compare with original" ["Shift+D"] |a| a.ui.compare = !a.ui.compare;
         "wEdit" "Edit workspace" ["Shift+1"] |a| a.workspace(Workspace::Edit);
         "wColor" "Color workspace" ["Shift+2"] |a| a.workspace(Workspace::Color);
@@ -1344,7 +1345,7 @@ impl App {
         let focus = self.ctx.memory(|m| m.focused().is_some());
         for (k, repeat) in pressed(&self.ctx) {
             let Some(c) = COMMANDS.iter().find(|c| self.keys_of(c.id).contains(&k)) else { continue };
-            let always = matches!(k.as_str(), "Ctrl+S" | "Ctrl+O" | "Ctrl+E" | "Ctrl+M" | "Ctrl+I" | "F11" | "F1");
+            let always = matches!(k.as_str(), "Ctrl+S" | "Ctrl+O" | "Ctrl+E" | "Ctrl+M" | "Ctrl+I" | "F11" | "Shift+F11" | "F1");
             if typing && !always || focus && matches!(k.as_str(), "Enter" | "Space" | "Escape") && !typing && k != "Space" {
                 continue;
             }

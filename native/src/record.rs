@@ -767,7 +767,7 @@ impl App {
         let (dir, quit, stop) = (self.record_folder(), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         (self.recorder.stage, self.recorder.quit, self.recorder.stop) = (Stage::Starting, quit.clone(), stop.clone());
         if c.hide {
-            self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            self.ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Minimized(true));
         }
         let ctx = self.ctx.clone();
         self.work.aside(
@@ -1257,7 +1257,7 @@ mod system {
         }
     }
     pub fn restore(ctx: &egui::Context) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Minimized(false));
         ctx.request_repaint();
     }
     pub fn sources() -> Vec<Source> {

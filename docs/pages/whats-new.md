@@ -23,6 +23,7 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
 - 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
 - [Captions that move softly](#captions--style-them): color, size and box glide from word to word, and there are two new entrances
+- [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
 - A new logo
 
 **Good to know**
