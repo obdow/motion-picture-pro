@@ -24,11 +24,11 @@ A free, open source video editor for Windows 10 and 11 (64-bit).
 
 ## Documentation
 
-Press F1 in the app. The source is in `docs/` and `native/guide/`: guides for common kinds of video, a full manual, a visual list of every effect, shortcuts, troubleshooting, and notes for developers.
+Press F1 in the app. The source is in `docs/`: guides for common kinds of video, a full manual, a visual list of every effect, shortcuts, troubleshooting, and notes for developers.
 
 ## Build it
 
-The app is written in Rust, in the folder `native/`. The Windows version is built on Linux, for example in WSL. You need Rust, Node.js 22, `gcc-mingw-w64-x86-64`, `libclang-dev` and `nsis`.
+The app is written in Rust, in the folder `native/`. The Windows version is built on Linux, for example in WSL. You need Rust and Node.js 22. `bash build/setup-linux.sh` installs the rest.
 
 ```
 npm ci
@@ -39,11 +39,11 @@ bash package.sh                # Windows app and installer, in native/dist
 
 GitHub builds every change and tries it on Windows. Raising the version in `native/Cargo.toml` prepares a draft release with the installer.
 
-How the code is organized and the project file format are in the guide under For developers (`native/guide/developers.md`).
+How the code is organized and the project file format are in the guide under For developers (`docs/pages/developers.md`).
 
 ## Status
 
-Version 2 is in beta. It was rewritten from version 1.4, which used Electron. That code is still in `src/` and `electron/`, but it gets no more changes. Up to version 1.1, the app was called Reelwright.
+Version 2 is in beta. It opens projects from version 1, including those from when the app was called Reelwright.
 
 Automated tests cover editing, color, sound and export on Linux, and the main features plus the installer on Windows. Playback speed, hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
 

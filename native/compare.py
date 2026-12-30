@@ -1,4 +1,4 @@
-"""Compares the pictures that compare.mjs made, and puts the most different ones into sheet.png: version 1, version 2, difference."""
+"""Compares the pictures that compare.mjs made, and puts the most different ones into sheet.png: before, after, difference."""
 import json, sys, glob
 import numpy as np
 from PIL import Image, ImageDraw

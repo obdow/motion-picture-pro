@@ -1,4 +1,35 @@
 # What's new
+## Version 2.0
+
+Version 2 is a new program, written from scratch in Rust. It has the tools of version 1.4, with the same layout and shortcuts, and it opens your projects as they are.
+
+**What's different**
+
+- It's a normal Windows program now. Version 1 carried a whole web browser inside.
+- The sound sets the pace of playback. When a section is too heavy, pictures are skipped, and picture and sound stay together.
+- Slower and faster clips sound much cleaner. Music stays in tune without wobbling, and no beat is doubled or lost.
+- The preview gets smaller by itself while playback struggles, and returns to your chosen quality when you pause.
+- The window only redraws when something changes, which leaves more of your PC for the video.
+- The installer is about a quarter smaller.
+- If something in an AI tool goes wrong, the editor keeps running and tries again on the processor.
+- The part that runs the AI tools can report usage to its maker, Microsoft. That's switched off.
+
+**New tools**
+
+- [Movements in one click](#motion--add-a-movement-in-one-click): slide, pop, bounce, shake and many more, for any clip
+- [Keyframe rows](#motion--keyframes-in-the-timeline) below the clips, where you can drag, copy and paste keyframes
+- A [large graph](#motion--shape-the-movement) that shows several settings together, by value or by speed
+- [Draw a path](#motion--draw-a-path) in the picture, and the clip follows it
+- [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
+- 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
+- A new logo
+
+**Good to know**
+
+- It installs beside version 1.4 and has its own settings, so you can try it without giving anything up.
+- Small details look a little different from version 1.
+- Finished background cut-outs, erased objects and stabilized clips from version 1 keep working as long as its cache folder exists.
+
 ## Version 1.4
 
 **Masks**

@@ -5,7 +5,7 @@ Find what you're seeing, and try the fixes in order.
 
 **Windows says it protected your PC.** The installer isn't signed. See [Install](#install--install).
 
-**"This computer does not offer WebGL 2", or the picture stays black.** Update your graphics driver from AMD, Intel or NVIDIA, then restart. Over Remote Desktop, graphics may not be available.
+**The app doesn't start, or the picture stays black.** Update your graphics driver from AMD, Intel or NVIDIA, then restart. Over Remote Desktop, graphics may not be available.
 
 **It closed unexpectedly.** Open it again and choose {u:Recover}.
 

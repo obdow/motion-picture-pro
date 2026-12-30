@@ -2,7 +2,7 @@
 # They go into a release named in build/assets.json, once. Raise the number there to make new ones.
 name: Assets
 on:
-  workflow_call:
+  push: { paths: [build/assets.json] }
   workflow_dispatch:
 permissions:
   contents: write

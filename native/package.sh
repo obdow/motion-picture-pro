@@ -15,9 +15,6 @@ out=dist/app
 mkdir -p $out/ai/speech
 cp $exe "$out/Motion Picture Pro 2.exe"
 cp "$FFMPEG_DIR"/bin/{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}-*.dll "$FFMPEG_DIR/bin/ffmpeg.exe" $out/
-# The AI engines and models are the ones that version 1.4 ships.
-mkdir -p ../vendor/win/ffmpeg
-cp -n "$FFMPEG_DIR/bin/ffmpeg.exe" ../vendor/win/ffmpeg/
 node ../build/fetch-vendor.mjs
 ort=../vendor/win/vision/onnxruntime-node/bin/napi-v6/win32/x64
 cp $ort/{onnxruntime,DirectML}.dll $out/ai/
@@ -25,7 +22,7 @@ cp ../vendor/win/speech/sherpa-onnx-win-x64/{sherpa-onnx-c-api,onnxruntime}.dll 
 # Both engines need Microsoft's C++ library, which not every PC has.
 for d in ai ai/speech; do cp $ort/{msvcp140,vcruntime140}*.dll $out/$d/; done
 cp -r ../vendor/models $out/models
-node ../build/make-docs.mjs native
+node ../build/make-docs.mjs
 mv dist/guide $out/guide
 python3 licenses.py > $out/LICENSES.txt
 cp ../LICENSE $out/LICENSE.txt

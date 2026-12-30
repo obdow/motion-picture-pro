@@ -1,4 +1,4 @@
-//! Turns the graphics programs of the current app (WebGL) into ones that this app can run, without touching their formulas.
+//! Turns the graphics programs in assets/looks.json (GLSL) into ones that wgpu can run, without touching their formulas.
 //! Settings become one block of numbers, and every texture gets a sampler.
 use std::collections::HashMap;
 use std::fmt::Write;
