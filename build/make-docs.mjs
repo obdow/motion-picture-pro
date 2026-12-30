@@ -1,94 +1,68 @@
-// Builds the guide: docs/pages/*.md -> public/help. The app ships the result, and it works on any web server.
-// With the word native it builds the guide of version 2 (folder native) into native/dist/guide, and compares it with that app.
+// Builds the guide that ships with the app: docs/pages/*.md -> native/dist/guide. It works on any web server.
 // Shortcuts, effect settings, presets and formats come from the source, and the build stops if a page names a button, menu, shortcut, link or picture that does not exist.
 import fs from 'node:fs';
 import path from 'node:path';
 import { marked } from 'marked';
-import { build } from 'esbuild';
-import { pathToFileURL } from 'node:url';
 const root = path.resolve(import.meta.dirname, '..'),
   P = (...a) => path.join(root, ...a),
-  native = process.argv[2] === 'native',
-  out = P(native ? 'native/dist/guide' : 'public/help'),
+  text = (...a) => fs.readFileSync(P(...a), 'utf8'),
+  json = (...a) => JSON.parse(text(...a)),
+  out = P('native/dist/guide'),
   errors = [],
   bad = (m) => errors.push(m);
-const version = native
-    ? /^version = "([^"]+)"/m.exec(fs.readFileSync(P('native/Cargo.toml'), 'utf8'))[1]
-    : JSON.parse(fs.readFileSync(P('package.json'), 'utf8')).version,
-  nav = JSON.parse(fs.readFileSync(P('docs/nav.json'), 'utf8')),
-  blurbs = JSON.parse(fs.readFileSync(P('docs/blurbs.json'), 'utf8'));
+const version = /^version = "([^"]+)"/m.exec(text('native/Cargo.toml'))[1],
+  nav = json('docs/nav.json'),
+  blurbs = json('docs/blurbs.json');
 // ---- facts from the app ----
-globalThis.Worker ??= class {
-  postMessage() {
-    /* not needed here */
-  }
-  addEventListener() {
-    /* not needed here */
-  }
-};
-globalThis.window ??= globalThis;
-globalThis.addEventListener ??= () => 0;
-const tmp = P('node_modules/.docs-facts.mjs');
-await build({
-  stdin: {
-    contents: `export { COMMANDS } from './src/core/commands'; export { PRESETS } from './src/export/settings'; export { EFFECTS, TRANSITIONS } from './src/render/effects'; export { LOOKS, TITLES, FONTS } from './src/core/looks'; export { AUDIO_FX, COMMON_FPS } from './src/core/factory';`,
-    resolveDir: root,
-    loader: 'ts',
-  },
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  outfile: tmp,
-  logLevel: 'error',
-  plugins: [
-    {
-      name: 'worker',
-      setup(b) {
-        b.onResolve({ filter: /\?worker$/ }, (a) => ({ path: a.path, namespace: 'worker' }));
-        b.onLoad({ filter: /.*/, namespace: 'worker' }, () => ({ contents: 'export default globalThis.Worker' }));
-      },
-    },
-  ],
-  define: { 'import.meta.url': '"file:///x"' },
-});
-const A = { ...(await import(pathToFileURL(tmp).href)) };
-// Version 2 has more titles and shortcuts.
-if (native) {
-  A.TITLES = [...A.TITLES, ...JSON.parse(fs.readFileSync(P('native/assets/titles.json'), 'utf8')).titles];
-  const all = [];
-  let group = '';
-  for (const l of fs.readFileSync(P('native/src/cmd.rs'), 'utf8').split('\n')) {
-    const g = /^ {4}"([^"]+)": \{$/.exec(l),
-      c = /^ {8}"(\w+)" "([^"]+)" (\[.*?\]) \|a\|/.exec(l);
-    if (g) group = g[1];
-    if (c && !A.COMMANDS.some((x) => x.id === c[1])) all.push({ id: c[1], label: c[2], group, keys: JSON.parse(c[3]) });
-  }
-  A.COMMANDS = [...A.COMMANDS, ...all];
-}
-fs.rmSync(tmp);
 const read = (d) =>
     fs
       .readdirSync(P(d), { withFileTypes: true })
-      .flatMap((e) =>
-        e.isDirectory()
-          ? read(`${d}/${e.name}`)
-          : /\.(tsx?|rs|json)$/.test(e.name)
-            ? [fs.readFileSync(P(d, e.name), 'utf8')]
-            : [],
-      ),
+      .flatMap((e) => (e.isDirectory() ? read(`${d}/${e.name}`) : /\.(rs|json)$/.test(e.name) ? [text(d, e.name)] : [])),
   // line breaks and trailing commas from the formatter don't matter here
-  flat = (l) =>
-    l
-      .join('\n')
-      .replace(/\s+/g, ' ')
-      .replace(/([[(]) /g, '$1')
-      .replace(/,? ([\])])/g, '$1'),
-  SRC = flat([...read('src'), ...read('electron')]),
-  NAMES = native ? flat([...read('native/src'), ...read('native/assets')]).replace(/\\"/g, '"') : SRC;
-if (native)
-  for (const c of A.COMMANDS)
-    if (!NAMES.includes(`"${c.id}" "${c.label}" [${c.keys.map((k) => JSON.stringify(k).replace(/\\"/g, '"')).join(', ')}]`))
-      bad(`shortcut ${c.id} differs: ${c.label} ${c.keys.join(', ')}`);
+  SRC = [...read('native/src'), ...read('native/assets')]
+    .join('\n')
+    .replace(/\s+/g, ' ')
+    .replace(/([[(]) /g, '$1')
+    .replace(/,? ([\])])/g, '$1')
+    .replace(/\\"/g, '"');
+// Everything that a pattern finds. A pattern that finds too little means that the source looks different now.
+const facts = (what, least, s, re) => {
+  const l = [...s.matchAll(re)];
+  if (l.length < least) bad(`${what}: only ${l.length} found in the source. Update build/make-docs.mjs`);
+  return l;
+};
+const looks = json('native/assets/looks.json'),
+  more = json('native/assets/titles.json');
+const COMMANDS = facts('shortcut groups', 5, text('native/src/cmd.rs'), /^ {4}"([^"]+)": \{\n([\s\S]*?)^ {4}\}/gm).flatMap(
+  ([, group, l]) =>
+    facts('shortcuts of ' + group, 1, l, /^ {8}"(\w+)" "([^"]+)" (\[.*?\]) \|a\|/gm).map(([, id, label, keys]) => ({
+      id,
+      label,
+      group,
+      keys: JSON.parse(keys),
+    })),
+);
+const PRESETS = facts(
+  'presets',
+  15,
+  text('native/src/settings.rs').split('pub fn presets()')[1].split('\nimpl ')[0],
+  /\bp\(\s*"\w+",\s*"([^"]+)",\s*"([^"]+)",([\s\S]*?)\),\n(?=\s*(?:p\(|\]))/g,
+).map(([, name, note, s]) => ({
+  name,
+  note,
+  hdr: /hdr: Some/.test(s),
+  ext: /ext\("(\w+)"/.exec(s)?.[1] || (/mov\(/.test(s) ? 'mov' : 'mp4'),
+}));
+const A = {
+  COMMANDS,
+  PRESETS,
+  EFFECTS: looks.effects,
+  TRANSITIONS: looks.transitions,
+  LOOKS: looks.looks.grades,
+  TITLES: [...looks.looks.titles, ...more.titles],
+  FONTS: looks.looks.fonts,
+  AUDIO_FX: looks.audioFx,
+};
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
   slug = (s) =>
     s
@@ -112,7 +86,7 @@ const cmd = (id) => {
   return `<span class="k">${kbd(c.keys[0])}</span>`;
 };
 const label = (s, where) => {
-  if (!NAMES.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
+  if (!SRC.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
   return esc(s);
 };
 const have = new Set(fs.readdirSync(P('docs/images'))),
@@ -157,7 +131,6 @@ const gallery = (list, kind, pre) =>
           .join('')}</div>\n`,
     )
     .join('');
-const codec = (s) => (s.vc === 'none' ? s.ext.toUpperCase() : s.ext.toUpperCase());
 const GEN = {
   shortcuts: () =>
     [...new Set(A.COMMANDS.map((c) => c.group))]
@@ -188,20 +161,22 @@ const GEN = {
         `\n## ${f.name}\n\n${f.hint}.\n\n<div class="scroll"><table><thead><tr><th>Setting</th><th>Range</th><th>Starts at</th></tr></thead><tbody>${f.params.map((p) => `<tr><td>${esc(p.label)}</td><td>${p.min} to ${p.max}${p.unit ? ' ' + p.unit : ''}</td><td>${p.def}${p.unit ? ' ' + p.unit : ''}</td></tr>`).join('')}</tbody></table></div>\n`,
     ).join(''),
   presets: () =>
-    `<div class="scroll"><table><thead><tr><th>Preset</th><th>What it makes</th><th>File</th></tr></thead><tbody>${A.PRESETS.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.note)}${p.s.hdr ? (/\.$/.test(p.note) ? '' : '.') + ' Shown for HDR sequences' : ''}</td><td>${codec(p.s)}</td></tr>`).join('')}</tbody></table></div>`,
-  fps: () => A.COMMON_FPS.map((f) => f.label).join(', '),
-  transforms: () => {
-    const m = /const XF[^=]*= (\[\[.*?\]\]);/.exec(SRC);
-    return [...m[1].matchAll(/\['(\w+)', '([^']+)'\]/g)]
-      .filter((x) => x[1] !== 'auto')
+    `<div class="scroll"><table><thead><tr><th>Preset</th><th>What it makes</th><th>File</th></tr></thead><tbody>${A.PRESETS.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.note)}${p.hdr ? (/\.$/.test(p.note) ? '' : '.') + ' Shown for HDR sequences' : ''}</td><td>${p.ext.toUpperCase()}</td></tr>`).join('')}</tbody></table></div>`,
+  fps: () =>
+    facts('frame rates', 9, text('native/src/time.rs'), /\("([\d.]+)", fps\(/g)
+      .map((m) => m[1])
+      .join(', '),
+  transforms: () =>
+    facts('camera colors', 9, SRC, /\(InputTransform::(\w+), "([^"]+)"\)/g)
+      .filter((x) => x[1] !== 'Auto')
       .map((x) => {
-        if (!blurbs.transforms[x[1]]) bad(`no description for camera color ${x[1]}`);
-        return `| ${x[2]} | ${blurbs.transforms[x[1]]} |`;
+        const k = x[1].toLowerCase();
+        if (!blurbs.transforms[k]) bad(`no description for camera color ${k}`);
+        return `| ${x[2]} | ${blurbs.transforms[k]} |`;
       })
-      .join('\n');
-  },
+      .join('\n'),
 };
-const EXT = [.../name: 'Media', extensions: \[([^\]]+)\]/.exec(SRC)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]),
+const EXT = facts('file types', 30, SRC.split('pub const MEDIA: ')[1].split(';')[0], /"(\w+)"/g).map((m) => m[1]),
   IMG = 'png jpg jpeg webp gif bmp tif tiff heic avif psd exr dpx tga'.split(' '),
   AUD = 'mp3 wav aac m4a flac ogg opus wma aiff aif'.split(' '),
   ext = (k) =>
@@ -215,15 +190,7 @@ const ids = nav.flatMap((g) => g.pages),
   pages = {};
 for (const f of fs.readdirSync(P('docs/pages'))) if (!ids.includes(f.replace('.md', ''))) bad(`${f} is not in docs/nav.json`);
 for (const id of ids) {
-  const own = P('native/guide', id + '.md');
-  let md = fs.readFileSync(native && fs.existsSync(own) ? own : P('docs/pages', id + '.md'), 'utf8');
-  if (native)
-    md = md
-      .replace(/%APPDATA%\\Motion Picture Pro(?=[\\`])/g, id === 'install' ? '$&' : '$& 2')
-      .replace(
-        '"This computer does not offer WebGL 2", or the picture stays black.',
-        "The app doesn't start, or the picture stays black.",
-      );
+  let md = text('docs/pages', id + '.md');
   const title = /^# (.+)/.exec(md)[1];
   md = md.replace(/^# .+\n/, '');
   md = md
@@ -306,7 +273,7 @@ for (const [pkg, f] of [
     P(`node_modules/@fontsource/${pkg}/files/${f}.woff2`),
     path.join(out, f.replace(/-latin|-normal/g, '') + '.woff2'),
   );
-fs.copyFileSync(P(native ? 'native/assets/icon.svg' : 'public/icon.svg'), path.join(out, 'icon.svg'));
+fs.copyFileSync(P('native/assets/icon.svg'), path.join(out, 'icon.svg'));
 const side = nav
   .map(
     (g) =>
@@ -328,8 +295,7 @@ const body = ids
 const t = fs.readFileSync(P('docs/template.html'), 'utf8'),
   html = t.replace(/%(VERSION|SIDE|HOME|BODY)%/g, (_, k) => ({ VERSION: version, SIDE: side, HOME: home, BODY: body })[k]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
-// Windows drops what follows # when a program opens a file, so version 2 opens these.
-if (native)
-  for (const i of ids)
-    fs.writeFileSync(path.join(out, `${i}.html`), `<!doctype html><meta http-equiv="refresh" content="0;url=index.html#${i}">\n`);
+// Windows drops what follows # when a program opens a file, so the app opens these.
+for (const i of ids)
+  fs.writeFileSync(path.join(out, `${i}.html`), `<!doctype html><meta http-equiv="refresh" content="0;url=index.html#${i}">\n`);
 console.log(`Guide: ${ids.length} pages, ${used.size} pictures, ${(html.length / 1024).toFixed(0)} KB of HTML`);

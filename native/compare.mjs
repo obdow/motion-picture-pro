@@ -1,6 +1,7 @@
-// Draws the same project with version 1 and version 2 and compares the pictures.
-// node native/compare.mjs          runs version 1 (slow, kept in .test/compare), version 2, and the comparison
-// node native/compare.mjs new      only version 2 and the comparison
+// Shows what a change does to the picture: draws about 200 scenes with every effect, title, mask and color tool, before and after.
+//   node native/compare.mjs save     before the change: draws the scenes with the program in target/release and keeps them
+//   node native/compare.mjs          after it: draws them again, and compares. The most different ones are in .test/compare/sheet.png
+// The scenes use the test footage in .test/m (node build/get-assets.mjs media).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -155,60 +156,18 @@ function project(p0, base, hdr) {
   p.seqOrder = ["main", "nest"];
   return { p, names: list.map((c) => c.name) };
 }
-const only = process.argv[2] === 'new';
+const save = process.argv[2] === 'save',
+  bin = path.join(here, 'target/release/motion-picture-pro');
 fs.mkdirSync(T, { recursive: true });
-if (!only) {
-  const { launch, imp, jobsDone } = await import('../tests/e2e/harness.mjs');
-  const { app, page, errs } = await launch();
-  await imp(page, ['camA.mp4', 'camB.mp4', 'film24.mov', 'phone_rot.mp4', 'hlg.mp4', 'green.mp4', 'alpha.mov', 'still.png']);
-  await jobsDone(page);
-  const [p0, base] = await page.evaluate(() => {
-    const r = window.__rw;
-    r.setUI({ dialog: null });
-    const m = Object.values(r.proj().media).find((x) => x.name === 'camA.mp4');
-    r.C.addAtPlayhead([m.id], 0, r.seq().tracks.find((t) => t.kind === 'video').id, undefined, 'overwrite');
-    if (r.ui().dialog) {
-      const g = r.ui().dialog.data.go;
-      r.setUI({ dialog: null });
-      g(false);
-    }
-    const c = r.seq().tracks.flatMap((t) => t.clips).find((c) => c.mediaId === m.id);
-    return [JSON.parse(JSON.stringify(r.proj())), JSON.parse(JSON.stringify(c))];
-  });
-  for (const hdr of [false, true]) {
-    const n = hdr ? 'hdr' : 'sdr',
-      { p, names } = project(p0, base, hdr);
-    fs.writeFileSync(T + n + '.mppro', JSON.stringify(p));
-    fs.writeFileSync(T + n + '.names.json', JSON.stringify(names));
-    fs.rmSync(T + 'old-' + n, { recursive: true, force: true });
-    fs.mkdirSync(T + 'old-' + n);
-    const r = await page.evaluate(
-      async ([p, out]) => {
-        const r = window.__rw;
-        r.store.setState({ project: p });
-        await new Promise((z) => setTimeout(z, 500));
-        const s = { ...r.PRESETS.find((p) => p.id === 'png').s, fps: { num: 1, den: 1 } };
-        const id = await r.queueExport(s, out);
-        if (!id) return { state: 'refused', toast: r.ui().toast?.text, d: r.ui().dialog?.type };
-        return new Promise((res) => {
-          const look = () => {
-            const q = r.useQ.getState().q.find((x) => x.id === id);
-            if (q.state === 'done' || q.state === 'error') res(q);
-            else setTimeout(look, 300);
-          };
-          look();
-        });
-      },
-      [p, T + 'old-' + n + '/f.png'],
-    );
-    console.log(n, names.length, 'cases:', JSON.stringify({ ...r, spec: undefined }).slice(0, 400));
-  }
-  errs.slice(0, 10).forEach((e) => console.log(e));
-  await app.close2();
-}
+const start = JSON.parse(fs.readFileSync(path.join(here, 'compare.json'), 'utf8').replaceAll('{TEST}', path.join(here, '../.test'))),
+  first = start.sequences[start.active].tracks.flatMap((t) => t.clips)[0];
 for (const n of ['sdr', 'hdr']) {
-  const bin = path.join(here, 'target/release/motion-picture-pro');
-  fs.rmSync(T + 'new-' + n, { recursive: true, force: true });
-  console.log(String(execFileSync(bin, ['--frames', T + n + '.mppro', T + 'new-' + n, STEP])));
+  const { p, names } = project(start, first, n === 'hdr'),
+    to = T + (save ? 'old-' : 'new-') + n;
+  fs.writeFileSync(T + n + '.mppro', JSON.stringify(p));
+  fs.writeFileSync(T + n + '.names.json', JSON.stringify(names));
+  fs.rmSync(to, { recursive: true, force: true });
+  console.log(String(execFileSync(bin, ['--frames', T + n + '.mppro', to, STEP])));
 }
-console.log(String(execFileSync('python3', [path.join(here, 'compare.py'), T])));
+if (save) console.log('Saved. Now make the change, build it, and run this again without "save".');
+else console.log(String(execFileSync('python3', [path.join(here, 'compare.py'), T])));

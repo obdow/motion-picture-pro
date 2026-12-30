@@ -14,11 +14,19 @@ Select a clip and use the {u:Video} tab in the inspector.
 | {u:Fit} | {u:Fill} covers the frame with no bars. {u:Fit} shows the whole picture |
 | {u:Motion blur} | Blurs fast keyframed movement so it looks natural |
 
-{u:Slow zoom}, {u:Zoom in on start} and {u:Fade in and out} add common moves in one click.
+## Add a movement in one click
+
+Under {u:Movements}, pick a part of the clip and click a card. The small pictures show what each one does.
+
+- {u:At the start}: how the clip comes in, such as {u:Slide from left}, {u:Pop}, {u:Bounce} or {u:Spin}
+- {u:All the time}: {u:Slow zoom in}, {u:Pan left}, {u:Pulse}, {u:Shake}, {u:Sway}, {u:Float} and more
+- {u:At the end}: how it leaves
+
+{u:Length} sets how long it takes. You can combine a start, an end and one that runs all the time. Movements are ordinary keyframes, so you can change them afterwards.
 
 ## Animate with keyframes
 
-A keyframe says "at this moment, this value". The app fills in the movement between them. Nearly every setting can be animated, including effects and color.
+A keyframe says "at this moment, this value". The app fills in the movement between them. Nearly every setting can be animated, including effects, masks, volume and color.
 
 1. Put the playhead where the movement starts.
 2. Click the diamond beside a setting.
@@ -26,15 +34,32 @@ A keyframe says "at this moment, this value". The app fills in the movement betw
 
 Arrows beside the diamond jump between keyframes. To remove them all, right-click the setting's name.
 
+### Keyframes in the timeline
+
+Click the diamond at the left of a track, or press {k:keyRows}, to see a row for every animated setting below its clips.
+
+![Keyframe rows below a clip, and the graph beside the timeline](shot:v2-keyframes)
+
+- Drag a keyframe to move it. Hold Alt while dragging to leave a copy behind.
+- Drag across empty space to select several, even from different settings and clips.
+- {k:copy} copies them and {k:paste} adds them at the playhead, also in another clip.
+- Right-click one for {u:Linear}, {u:Ease}, {u:Ease in}, {u:Ease out} and {u:Hold}. {u:Ease} starts and stops gently. {u:Hold} jumps with no movement.
+
 ### Shape the movement
 
-Right-click the name and choose {u:Show keyframe graph}.
-
-![The keyframe graph for Scale](shot:keyframes)
+Press {k:graph} for the graph. It shows all animated settings of the clip together. Click names at its left to see only those.
 
 - Drag a point to change its time or value.
 - Drag the yellow handles to control how it speeds up and slows down.
-- {u:Ease} starts and stops gently. {u:Linear} is constant. {u:Hold} jumps with no movement.
+- {u:Speed} shows how fast the value changes, which makes a jerk easy to spot.
+- Scroll to zoom. {u:Fit} shows everything again.
+
+## Draw a path
+
+1. Select the clip and press {u:Draw path…} under {u:Movements}.
+2. Draw its way in the picture. The clip follows at the pace of your hand.
+
+The path stays visible while {u:Move and scale} is on. Drag its points to change it, and the handles to bend it. Click the line to add a point. Right-click for {u:Smooth curve}, {u:Corner}, {u:Smooth whole path} and {u:Straighten path}.
 
 ## Speed
 

@@ -18,7 +18,7 @@ The performance numbers stay on your screen. They aren't saved or sent.
 
 ## What it stores
 
-- Settings, recent files, autosaves and templates in `%APPDATA%\Motion Picture Pro`
+- Settings, recent files, autosaves and templates in `%APPDATA%\Motion Picture Pro 2`
 - Prepared copies of your media in its cache
 - Recordings, only when you make them, in your own folders
 

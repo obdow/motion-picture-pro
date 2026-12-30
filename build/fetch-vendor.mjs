@@ -1,4 +1,4 @@
-// Downloads the Windows components that ship inside the app: FFmpeg, the speech and vision engines, and the AI models.
+// Downloads the AI engines for Windows and the AI models that ship inside the app. FFmpeg comes from native/env.sh.
 //   node build/fetch-vendor.mjs            everything the installer needs
 //   node build/fetch-vendor.mjs models     only the models, from their original sources (used to make the assets release)
 import fs from 'node:fs';
@@ -28,25 +28,10 @@ if (!only && !done('models/select/weights.bin'))
     console.log('No ready-made models. Fetching them one by one.');
   }
 const REL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/',
-  SHERPA = '2.0.4';
-if (!only && !done('win/ffmpeg/ffmpeg.exe')) {
-  const z = await get(
-      'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip',
-      'ffmpeg.zip',
-    ),
-    d = path.join(tmp, 'ff');
-  fs.mkdirSync(d, { recursive: true });
-  run('tar', process.platform === 'win32' ? ['-xf', z, '-C', d] : ['--version']);
-  if (process.platform !== 'win32') run('unzip', ['-qo', z, '-d', d]);
-  const top = path.join(d, fs.readdirSync(d)[0]),
-    out = path.join(V, 'win/ffmpeg');
-  fs.mkdirSync(out, { recursive: true });
-  for (const f of fs.readdirSync(path.join(top, 'bin')))
-    if (f !== 'ffplay.exe') fs.copyFileSync(path.join(top, 'bin', f), path.join(out, f));
-  fs.copyFileSync(path.join(top, 'LICENSE.txt'), path.join(out, 'LICENSE.txt'));
-}
+  SHERPA = '2.0.4', // src/sherpa.rs is made from the header of this version
+  ORT = '1.31.1';
 if (!only && !done('win/speech/sherpa-onnx-win-x64'))
-  for (const p of ['sherpa-onnx-node', 'sherpa-onnx-win-x64']) {
+  for (const p of ['sherpa-onnx-win-x64']) {
     const t = await get(`https://registry.npmjs.org/${p}/-/${p}-${SHERPA}.tgz`, p + '.tgz'),
       d = path.join(V, 'win/speech', p);
     fs.mkdirSync(d, { recursive: true });
@@ -71,12 +56,8 @@ for (const [dir, url] of [
     fs.copyFileSync(await get(url, n), path.join(V, 'models', dir, n));
   }
 }
-const ORT = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies['onnxruntime-node'].replace(
-  /[^\d.]/g,
-  '',
-);
 if (!only && !done('win/vision/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll'))
-  for (const p of ['onnxruntime-node', 'onnxruntime-common']) {
+  for (const p of ['onnxruntime-node']) {
     const t = await get(`https://registry.npmjs.org/${p}/-/${p}-${ORT}.tgz`, p + '.tgz'),
       d = path.join(V, 'win/vision', p);
     fs.mkdirSync(d, { recursive: true });

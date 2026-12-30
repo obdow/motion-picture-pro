@@ -1,15 +1,9 @@
 node_modules/
-dist/
-dist-electron/
-release/
 vendor/
-*.log
-public/help/
 .test/
-.assets/
-tests/.out.*
 native/target/
 native/dist/
 __pycache__/
+*.log
 .DS_Store
 .claude/settings.local.json

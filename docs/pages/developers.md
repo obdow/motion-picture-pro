@@ -1,65 +1,50 @@
 # For developers
-Motion Picture Pro is licensed under GPL 3.0 or later. It's an Electron app written in TypeScript and React. Its own WebGL 2 compositor draws the picture, its own mixer makes the sound, and FFmpeg handles files.
+Motion Picture Pro is licensed under GPL 3.0 or later. Version 2 is written in Rust, in the folder `native/`. It draws with wgpu, which uses DirectX 12 on Windows, has its own compositor and sound mixer, and handles files with FFmpeg's libraries. The interface uses egui.
 
 ## Build it
 
-You need Node.js 22 or newer.
+The Windows version is built on Linux, for example in WSL. You need Rust, `gcc-mingw-w64-x86-64`, `libclang-dev`, `nsis` and Node.js 22 for this guide.
 
 ```
-npm install
-node build/fetch-vendor.mjs   # FFmpeg, speech and vision engines, models
-npm start                     # build and run
-npm test                      # unit tests and edit fuzzing
-npm run test:e2e              # work through the real app
-npm run docs                  # rebuild this guide
-npm run dist                  # Windows installer, in release/
+npm ci
+. native/env.sh linux            # fetch FFmpeg and point the build at it
+cd native && cargo test          # unit tests and edit fuzzing
+cargo run -- some-video.mp4      # the app itself also runs on Linux, for testing
+bash package.sh                  # Windows app and installer, in native/dist
 ```
 
-The AI models and the test footage are too big for git. They're in a release of their own on GitHub, and the build downloads them. The scripts that made them are in `build/models/` and `tests/media/`.
+The compiler version is fixed in `rust-toolchain.toml`. Some versions make Windows programs that crash at the start, and `check-exe.py` looks for that.
 
-Every change is tested on GitHub, including on Windows. When the version number goes up, GitHub builds the installer and prepares the release.
-
-Building the installer on Linux or macOS also works, and needs `7z` and `unzip`.
+The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--probe` and `--measure`. `src/main.rs` describes them. Every change is tried on real Windows by GitHub. When the version in `Cargo.toml` goes up, GitHub also prepares a draft release.
 
 ## Where things are
 
-| Folder | Contents |
+| Files in `native/src/` | Contents |
 | --- | --- |
-| `electron/` | App window, file access, FFmpeg jobs, speech and vision processes |
-| `src/core/` | Project model, edit operations, commands and shortcuts |
-| `src/media/` | Import, decoding, proxies, thumbnails, tracking |
-| `src/render/` | Compositor, effects, transitions, titles, playback, previews |
-| `src/audio/` | Mixer and audio processors, run in a worker |
-| `src/export/` | Presets and the export pipeline |
-| `src/ui/` | Interface |
-| `docs/` | This guide |
-| `build/` | Downloads, installer and docs scripts |
-| `tests/` | Unit tests, scripts that drive the real app, and docs screenshots |
+| `model.rs`, `time.rs`, `ops.rs`, `doc.rs` | Project, edit operations, undo |
+| `media.rs`, `feed.rs`, `derive.rs`, `library.rs` | Import, decoding, proxies |
+| `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
+| `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
+| `export.rs`, `settings.rs` | Export |
+| `ai.rs`, `vision.rs`, `erase.rs`, `speech.rs` | AI tools, run in processes of their own |
+| `smart.rs`, `masks.rs`, `captions.rs`, `hear.rs`, `record.rs`, `share.rs`, `xmeml.rs` | The larger tools |
+| `app.rs`, `cmd.rs`, `work.rs` | The app, commands and background jobs |
+| `ui/` | Interface |
+| `anim.rs`, `rich.rs` | Keyframes and movements, and titles whose letters have their own style |
+| `assets/looks.json` | Effects, transitions, sound effects, looks and titles |
+| `assets/titles.json` | More titles and caption styles |
 
 ## How it fits together
 
-1. The **project** is one plain object in a store. Every change goes through `edit()` or `editSeq()`, which gives it a name for undo and shares unchanged parts between history steps.
-2. For each frame, `plan.ts` works out which source frames are needed. `feeder.ts` fetches them, and `compositor.ts` draws them in 16-bit float.
+1. The **project** is shared between the window, the player and undo without copying. An edit copies only the parts it changes. Every edit goes through `doc.edit()` with a name for undo.
+2. For each frame, `plan.rs` works out which source frames are needed. `feed.rs` fetches them, and `compose.rs` draws them in 16-bit float.
 3. Preview and export use the same planner and compositor, so what you see is what you get. Export uses original files in place of proxies, and waits for every frame.
-4. FFmpeg, speech and vision run in separate processes, so a crash in one doesn't take the editor down.
+4. **Sound is the clock.** The picture follows it, and skips frames that come too late.
 
 Two rules to keep:
 
 - **Time:** positions on a timeline are whole frames. Positions inside a media file are seconds. Keyframe times are frames from the start of the clip.
-- **Edits must leave a valid timeline.** The unit tests make 12,000 random edits and check for overlaps, broken links and stranded transitions after each one. If you add an operation, add it there. Use `SEED=42 npm test` to try another sequence.
-
-## Add an effect
-
-Add one entry to `EFFECTS` in `src/render/effects.ts`. Its controls, keyframes, templates and guide entry all follow from it.
-
-```ts
-{ type: 'tint', name: 'Tint', cat: 'Color',
-  params: [col('c', 'Tint color', '#ff8800'), n('mix', 'Mix', 0, 100, 50, 1, '%')],
-  passes: [{ frag: `vec4 s=texture(u_tex,v_uv);
-    o=vec4(mix(s.rgb,luma(s.rgb)*u_c,u_mix*.01),s.a);` }] },
-```
-
-Each setting arrives in the shader as `u_` plus its key. Color is premultiplied by alpha. Set `pad` if the effect draws outside the clip, and multiply pixel sizes by `u_px` so preview and export match. Transitions work the same way, with `A(uv)`, `B(uv)` and progress `u_p`.
+- **Edits must leave a valid timeline.** The unit tests make 60,000 random edits and check for overlaps, broken links and stranded transitions after each one. If you add an operation, add it there.
 
 ## Project files
 
@@ -79,19 +64,12 @@ If you change the format, keep new fields optional so older projects still open.
 
 ## Change this guide
 
-Pages are Markdown files in `docs/pages`, in the order set by `docs/nav.json`. Run `npm run docs` to build them. The app includes the result, and you can host the same folder on any web server.
+Pages are Markdown files in `docs/pages`, in the order set by `docs/nav.json`. Run `npm run docs` to build them into `native/dist/guide`.
 
 - `{k:split}` inserts the current shortcut for a command.
 - `{u:Export…}` and `{m:File > Record…}` name a button or menu.
 - The reference tables come from the source code.
 
-The build stops if a shortcut, button, menu, link or picture doesn't exist, so the guide can't quietly fall out of date. After changing the interface, retake the pictures with `tests/docs/shots.mjs`. The footage in them is drawn by `tests/docs/scene.c`, so it's free to use.
-
-## Release
-
-1. Set the version in `package.json` and update [What's new](#whats-new).
-2. Push a tag such as `v1.2.0`.
-
-GitHub Actions builds the installer on Windows and attaches it to a release. The installer isn't signed. To avoid the Windows warning, buy a code signing certificate and sign both the app and the installer.
+The build stops if a shortcut, button, menu, link or picture doesn't exist, so the guide can't quietly fall out of date.
 
 H.264, H.265 and AAC are covered by patents in some countries. Check whether you need a license before you distribute the app widely or commercially.

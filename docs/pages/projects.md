@@ -32,10 +32,10 @@ To send an edit to Premiere Pro or DaVinci Resolve, see [Film and client project
 
 | What | Where |
 | --- | --- |
-| Settings, templates, autosaves | `%APPDATA%\Motion Picture Pro` |
+| Settings, templates, autosaves | `%APPDATA%\Motion Picture Pro 2` |
 | Media cache | The same folder, unless you moved it in Preferences |
 | Screen and webcam recordings | `Videos\Motion Picture Pro recordings` |
 | Voice-overs | `Documents` |
-| Downloaded speech models | `%APPDATA%\Motion Picture Pro\models` |
+| Downloaded speech models | `%APPDATA%\Motion Picture Pro 2\models` |
 
 Paste a path that starts with `%APPDATA%` into the address bar of a Windows folder to open it.

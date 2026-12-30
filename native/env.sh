@@ -1,5 +1,5 @@
 # Points the build at FFmpeg.   . native/env.sh [linux|windows]
-# Downloads the same FFmpeg 8.1 libraries that the current app ships, into vendor/native.
+# Downloads the FFmpeg 8.1 libraries into vendor/native.
 _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 _os="${1:-linux}"
 [ "$_os" = windows ] && _p=win64 _e=zip || _p=linux64 _e=tar.xz

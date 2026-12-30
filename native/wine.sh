@@ -9,8 +9,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 w=$root/.test/wine
 mkdir -p "$w"
 if [ ! -f "$w/d3dcompiler_47.dll" ]; then
-  # Electron ships the compiler. It is only used here and never becomes part of the app.
-  v=$(node -p "require('$root/node_modules/electron/package.json').version")
+  # The Electron project ships the compiler. It is only used here and never becomes part of the app.
+  v=45.8.2
   curl -sfL -o "$w/e.zip" "https://github.com/electron/electron/releases/download/v$v/electron-v$v-win32-x64.zip"
   unzip -qo "$w/e.zip" d3dcompiler_47.dll -d "$w"
   rm "$w/e.zip"

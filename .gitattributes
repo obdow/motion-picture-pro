@@ -2,6 +2,7 @@
 *.webp binary
 *.png binary
 *.ico binary
+*.ttf binary
 *.mp4 binary
 *.opus binary
 *.mp3 binary
