@@ -30,6 +30,7 @@ Suites are in `tests/e2e/`. Output goes to `.test/logs`, screenshots to `.test/s
 - **Interface wording:** plain verbs, sentence case, no jargon, no exclamation marks. An error says what happened and what to do next.
 - **Old projects must open.** New fields in `src/core/types.ts` need a default when they are missing. The `upgrade` suite opens a real project from version 1.1.
 - **AI runs on DirectML and falls back to the processor.** `electron/vision.ts` compares a test result from the graphics card before trusting it. Keep that check: some drivers return wrong numbers without an error.
+- **The app sends nothing.** Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before its process starts. `electron/main.ts` does that at the top. This machine may have the variable set already, so remove it when you test this, and check new versions of the engines.
 - **The owner's PC has an integrated AMD GPU.** Preview speed and graphics memory matter more than on a gaming PC.
 - Don't commit anything from `vendor/`, `.test/` or `release/`.
 
