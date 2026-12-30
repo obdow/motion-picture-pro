@@ -7,6 +7,7 @@ use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
 use crate::ui::kit::Path as Setting;
+use crate::ui::nodes::Join;
 use crate::work::Ask as _;
 use crate::work::Task;
 use eframe::egui::{self, Key as K};
@@ -1241,6 +1242,14 @@ cmds! {
         "wAudio" "Audio workspace" ["Shift+3"] |a| a.workspace(Workspace::Audio);
         "wCap" "Captions workspace" ["Shift+4"] |a| a.workspace(Workspace::Captions);
         "wDel" "Deliver workspace" ["Shift+5"] |a| a.workspace(Workspace::Deliver);
+    }
+    "Color": {
+        "nodeAfter" "Add node after" ["Alt+S"] |a| a.add_node(Join::After);
+        "nodeBefore" "Add node before" ["Alt+B"] |a| a.add_node(Join::Before);
+        "nodeBeside" "Add node side by side" ["Alt+P"] |a| a.add_node(Join::Beside(NodeKind::Together));
+        "nodeLayer" "Add layer node" ["Alt+L"] |a| a.add_node(Join::Beside(NodeKind::Layers));
+        "nodeOn" "Turn node on or off" ["Alt+D"] |a| a.toggle_node();
+        "nodes" "Show nodes" ["Alt+N"] |a| a.show_nodes();
     }
     "Multicam": {
         "cam1" "Cut to camera angle 1" ["1"] |a| a.switch_angle(0);

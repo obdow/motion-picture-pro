@@ -761,7 +761,8 @@ impl App {
                 a.edit_seq("Match color", |s| {
                     for (id, [r, g, b]) in l {
                         if let Some(c) = s.clip_mut(&id) {
-                            c.grade = Some(Arc::new(Grade { curves: Curves { r, g, b, ..Default::default() }, ..Default::default() }));
+                            c.grade =
+                                Some(Arc::new(Grade::one(Node { curves: Curves { r, g, b, ..Default::default() }, ..Default::default() })));
                         }
                     }
                 });

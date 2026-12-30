@@ -12,8 +12,8 @@ pub enum Spot {
     Gain,
     Pan,
     Speed,
-    /// Number of a setting in `GRADE`.
-    Grade(u8),
+    /// A node of the grade, and the number of a setting in `GRADE`.
+    Grade(Id, u8),
     Effect(Id, String),
     /// A mask, and the number of a setting in `MASK`.
     Mask(Id, u8),
@@ -45,7 +45,7 @@ pub const SCALE: u8 = 2;
 pub const ROTATION: u8 = 5;
 pub const TILT_Y: u8 = 7;
 pub const OPACITY: u8 = 10;
-const GRADE: [About; 12] = [
+const GRADE: [About; 13] = [
     ("Exposure", "", -FAR, FAR),
     ("Contrast", "", -FAR, FAR),
     ("Pivot", "", 0.0, 1.0),
@@ -58,6 +58,7 @@ const GRADE: [About; 12] = [
     ("Whites", "", -FAR, FAR),
     ("Blacks", "", -FAR, FAR),
     ("Hue", "°", -FAR, FAR),
+    ("Strength", "%", 0.0, 100.0),
 ];
 const MASK: [About; 9] = [
     ("Center X", "%", -FAR, FAR),
@@ -100,7 +101,7 @@ impl Spot {
             Spot::Gain => &c.audio.gain,
             Spot::Pan => &c.audio.pan,
             Spot::Speed => &c.speed,
-            Spot::Grade(i) => c.grade.as_ref()?.primary.params().get(*i as usize).copied()?,
+            Spot::Grade(n, i) => c.grade.as_ref()?.node(n)?.params().get(*i as usize).copied()?,
             Spot::Effect(id, k) => match c.effects.iter().find(|e| e.id == *id)?.params.get(k)? {
                 Value::P(p) => p,
                 _ => return None,
@@ -121,7 +122,7 @@ impl Spot {
             Spot::Gain => &mut c.audio.gain,
             Spot::Pan => &mut c.audio.pan,
             Spot::Speed => &mut c.speed,
-            Spot::Grade(i) => Arc::make_mut(c.grade.as_mut()?).primary.params_mut().into_iter().nth(*i as usize)?,
+            Spot::Grade(n, i) => Arc::make_mut(c.grade.as_mut()?).node_mut(n)?.params_mut().into_iter().nth(*i as usize)?,
             Spot::Effect(id, k) => match c.effects.iter_mut().find(|e| e.id == *id)?.params.get_mut(k)? {
                 Value::P(p) => p,
                 _ => return None,
@@ -145,7 +146,11 @@ impl Spot {
             Spot::Gain => ("Volume".into(), "dB".into(), -96.0, 12.0),
             Spot::Pan => ("Pan".into(), String::new(), -100.0, 100.0),
             Spot::Speed => ("Speed".into(), "×".into(), 0.05, 20.0),
-            Spot::Grade(i) => of("Grade: ", GRADE[*i as usize]),
+            Spot::Grade(n, i) => {
+                // With several nodes, their names tell the settings apart.
+                let name = c.grade.as_ref().filter(|g| g.nodes.len() > 1).and_then(|g| Some(g.title(g.node(n)?)));
+                of(&format!("{}: ", name.as_deref().unwrap_or("Grade")), GRADE[*i as usize])
+            }
             Spot::Mask(_, i) => of("Mask: ", MASK[*i as usize]),
             Spot::Effect(id, k) => {
                 let e = c.effects.iter().find(|e| e.id == *id).and_then(|e| looks::effect(&e.kind));
@@ -192,8 +197,8 @@ fn all(c: &Clip) -> Vec<Spot> {
     for m in &c.masks {
         l.extend((0..MASK.len() as u8).map(|i| Spot::Mask(m.id.clone(), i)));
     }
-    if c.grade.is_some() {
-        l.extend((0..GRADE.len() as u8).map(Spot::Grade));
+    for n in c.grade.iter().flat_map(|g| &g.nodes).filter(|n| !n.kind.joins()) {
+        l.extend((0..GRADE.len() as u8).map(|i| Spot::Grade(n.id.clone(), i)));
     }
     l.extend([Spot::Gain, Spot::Pan, Spot::Speed]);
     l

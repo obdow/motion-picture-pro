@@ -901,7 +901,7 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
         });
         add(&c.speed);
         if let Some(g) = &c.grade {
-            g.primary.params().into_iter().for_each(&mut add);
+            g.nodes.iter().flat_map(|n| n.params()).for_each(&mut add);
         }
         for m in &c.masks {
             [&m.x, &m.y, &m.w, &m.h, &m.rotation, &m.feather, &m.opacity].into_iter().for_each(&mut add);

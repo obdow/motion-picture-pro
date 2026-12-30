@@ -771,13 +771,15 @@ impl Compositor {
         }
         let grade = c.grade.as_ref().filter(|g| g.enabled);
         // Projects from before masks could be chosen: a color area that used the mask took it away from the picture.
-        let old = grade.is_some_and(|g| g.secondaries.iter().any(|s| s.enabled && s.use_mask));
+        let old = grade.is_some_and(|g| g.nodes.iter().flat_map(|n| &n.secondaries).any(|s| s.enabled && s.use_mask));
         let limits = |m: &Mask| m.usage.as_deref().map_or(old, |u| u == "limit");
         let mut want: Vec<String> = vec!["#cut".into()];
         want.extend(c.effects.iter().filter(|e| e.enabled).filter_map(|e| e.mask.as_ref().map(|m| m.to_string())));
         if let Some(g) = grade {
-            want.extend(g.mask.as_ref().map(|m| m.to_string()));
-            want.extend(g.secondaries.iter().filter(|s| s.enabled && s.use_mask).map(which));
+            for n in &g.nodes {
+                want.extend(n.mask.as_ref().map(|m| m.to_string()));
+                want.extend(n.secondaries.iter().filter(|s| s.enabled && s.use_mask).map(which));
+            }
         }
         if let Some((_, m, _)) = opt.mask_view.as_ref().filter(|v| v.0 == c.id) {
             want.push(m.as_deref().unwrap_or("all").to_string());
@@ -842,7 +844,77 @@ impl Compositor {
         self.curves.push((c.clone(), v.clone()));
         v
     }
+    /// Sends a picture through all nodes of a grade.
     fn grade(&mut self, src: &Pic, g: &Grade, f: f64, p: &Project, edge: &[f64; 4], masks: &Masks) -> Pic {
+        let area = |n: &Node| n.mask.as_ref().and_then(|m| masks.get(m.as_ref())).and_then(|m| m.clone());
+        let mut done: HashMap<Id, Pic> = HashMap::new();
+        for n in g.order() {
+            let of = |i: &Option<Id>| i.as_ref().and_then(|i| done.get(i)).unwrap_or(src).clone();
+            let first = of(&n.from[0].node);
+            let mut pic = first.clone();
+            match n.kind {
+                _ if n.idle() => {}
+                NodeKind::Color => {
+                    let new = self.node(&first, n, g.show.as_ref(), f, p, edge, masks);
+                    if g.show.as_ref().is_some_and(|s| n.secondaries.iter().any(|x| x.id == *s)) {
+                        // The selection is shown just as it is, whatever comes after it.
+                        return new;
+                    }
+                    let new = self.blended(&first, new, n.strength.at(f) / 100.0, Blend::Normal);
+                    pic = self.limited(&first, new, area(n), n.mask_invert, edge);
+                }
+                NodeKind::Together => {
+                    // Every node adds what it changed, so their order doesn't matter.
+                    let base = g.common(n).map_or(src.clone(), |i| of(&Some(i)));
+                    pic = base.clone();
+                    for i in &n.from {
+                        let (one, k) = (of(&i.node), i.mix / 100.0);
+                        if Rc::ptr_eq(&one, &base) || k == 0.0 {
+                            continue;
+                        }
+                        let out = self.new_pic(src.w, src.h);
+                        let t = [("u_a", Some(&pic.view)), ("u_b", Some(&one.view)), ("u_c", Some(&base.view))];
+                        self.pass("M_ADD", &out, &t, &[("u_k", V::F(k))]);
+                        pic = out;
+                    }
+                }
+                NodeKind::Layers => {
+                    for i in &n.from[1..] {
+                        let new = self.blended(&pic, of(&i.node), i.mix / 100.0, i.blend);
+                        // A layer covers only what its nodes change, so an empty one hides nothing.
+                        let l: Vec<&Node> = g.branch(n, i).into_iter().filter(|n| !n.kind.joins() && !n.idle()).collect();
+                        let everything = |n: &&Node| area(n).is_none() && !n.only_selected();
+                        if l.iter().any(everything) {
+                            pic = new;
+                        } else if !l.is_empty() {
+                            let mut all = self.new_pic(src.w, src.h);
+                            self.clear(&all, [0.0, 0.0, 0.0, 1.0]);
+                            for m in l {
+                                let one = if m.only_selected() {
+                                    self.node(&of(&m.from[0].node), m, Some(&"all".into()), f, p, edge, masks)
+                                } else {
+                                    let one = self.new_pic(src.w, src.h);
+                                    self.clear(&one, [1.0; 4]);
+                                    one
+                                };
+                                let one = self.limited(&all, one, area(m), m.mask_invert, edge);
+                                let o = self.new_pic(src.w, src.h);
+                                let set = [("u_mode", V::I(0)), ("u_inv", V::I(0)), ("u_op", V::F(1.0))];
+                                self.pass("M_JOIN", &o, &[("u_a", Some(&all.view)), ("u_b", Some(&one.view))], &set);
+                                all = o;
+                            }
+                            pic = self.limited(&pic, new, Some(all), false, &[0.0, 0.0, 1.0, 1.0]);
+                        }
+                    }
+                }
+            }
+            done.insert(n.id.clone(), pic);
+        }
+        done.remove(&g.out).unwrap_or_else(|| src.clone())
+    }
+    /// What one node makes of a picture, everywhere and at full strength.
+    #[allow(clippy::too_many_arguments)]
+    fn node(&mut self, src: &Pic, g: &Node, show: Option<&Id>, f: f64, p: &Project, edge: &[f64; 4], masks: &Masks) -> Pic {
         let q = &g.primary;
         let e = |x: &Param| x.at(f) / 100.0;
         let lut = self.lut(p, g.lut.as_ref());
@@ -869,7 +941,10 @@ impl Compositor {
         let times = |w: &Wheel| wheel(w).map(|x| 2f64.powf(x * 0.6 + w.l * 1.2));
         let (bent, hue) = (g.curves.any(), g.curves.any_hue());
         let curves = (bent || hue).then(|| self.curve(&g.curves));
-        let show = g.show_mask.as_ref().and_then(|m| sec.iter().position(|s| s.id == *m)).map_or(-1, |i| i as i32);
+        let show = match show {
+            Some(s) if **s == *"all" => 4,
+            s => s.and_then(|m| sec.iter().position(|s| s.id == *m)).map_or(-1, |i| i as i32),
+        };
         let (lo, hi) = lut.as_ref().map_or(([0.0; 3], [1.0; 3]), |l| (l.1.domain_min, l.1.domain_max));
         let view = |i: usize| areas[i].as_ref().map(|p| &p.view);
         self.pass(
@@ -992,6 +1067,9 @@ impl Compositor {
     /// Fades an effect, or blends it with the picture from before it.
     fn mixed(&mut self, src: &Pic, new: Pic, e: &Effect, f: f64) -> Pic {
         let (k, blend) = strength(e, f);
+        self.blended(src, new, k, blend)
+    }
+    fn blended(&mut self, src: &Pic, new: Pic, k: f64, blend: Blend) -> Pic {
         if Rc::ptr_eq(src, &new) || (k >= 1.0 && blend == Blend::Normal) {
             return new;
         }
@@ -1257,8 +1335,7 @@ impl Compositor {
             run(self, l, e);
         }
         if let Some(g) = c.grade.as_ref().filter(|g| g.enabled && opt.no_fx.as_ref() != Some(&c.id)) {
-            let new = self.grade(&l.pic, g, f, p, &l.edge, &masks);
-            self.only(l, new, g.mask.as_ref().and_then(|m| pick(m)), g.mask_invert);
+            l.pic = self.grade(&l.pic, g, f, p, &l.edge, &masks);
         }
         for e in fx.iter().filter(|e| !early(e)) {
             run(self, l, e);
@@ -1288,18 +1365,18 @@ impl Compositor {
     }
     /// Takes over a changed picture, but only where a mask allows it.
     fn only(&mut self, l: &mut Layer, new: Pic, mask: Option<Pic>, invert: bool) {
-        let Some(m) = mask.filter(|_| !Rc::ptr_eq(&new, &l.pic)) else {
-            l.pic = new;
-            return;
-        };
-        let o = self.new_pic(l.pic.w, l.pic.h);
+        l.pic = self.limited(&l.pic, new, mask, invert, &l.edge);
+    }
+    fn limited(&mut self, old: &Pic, new: Pic, mask: Option<Pic>, invert: bool, edge: &[f64; 4]) -> Pic {
+        let Some(m) = mask.filter(|_| !Rc::ptr_eq(&new, old)) else { return new };
+        let o = self.new_pic(old.w, old.h);
         self.pass(
             "M_MIX",
             &o,
-            &[("u_a", Some(&l.pic.view)), ("u_b", Some(&new.view)), ("u_mask", Some(&m.view))],
-            &[("u_box", V::L(&l.edge)), ("u_inv", V::I(invert as i32))],
+            &[("u_a", Some(&old.view)), ("u_b", Some(&new.view)), ("u_mask", Some(&m.view))],
+            &[("u_box", V::L(edge)), ("u_inv", V::I(invert as i32))],
         );
-        l.pic = o;
+        o
     }
 
     // ---- the frame -----------------------------------------------------------------

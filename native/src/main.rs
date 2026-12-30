@@ -26,6 +26,7 @@ mod mixer;
 mod model;
 mod models;
 mod motion;
+mod nodes;
 mod ops;
 mod pack;
 mod paint;

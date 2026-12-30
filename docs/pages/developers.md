@@ -25,6 +25,7 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `media.rs`, `feed.rs`, `derive.rs`, `library.rs` | Import, decoding, proxies |
 | `motion.rs` | Steady footage, and frames in between for slow motion |
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
+| `nodes.rs` | How the nodes of a grade are joined |
 | `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
 | `export.rs`, `settings.rs` | Export |
 | `ai.rs`, `vision.rs`, `erase.rs`, `speech.rs` | AI tools, run in processes of their own |

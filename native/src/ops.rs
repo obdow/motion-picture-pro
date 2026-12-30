@@ -57,8 +57,8 @@ impl Clip {
             &mut self.audio.gain,
             &mut self.audio.pan,
         ];
-        if self.grade.as_ref().is_some_and(|g| g.primary.params().iter().any(|p| p.animated())) {
-            v.extend(Arc::make_mut(self.grade.as_mut().unwrap()).primary.params_mut());
+        if self.grade.as_ref().is_some_and(|g| g.nodes.iter().flat_map(|n| n.params()).any(|p| p.animated())) {
+            v.extend(Arc::make_mut(self.grade.as_mut().unwrap()).nodes.iter_mut().flat_map(|n| n.params_mut()));
         }
         for e in &mut self.effects {
             v.extend(e.params.values_mut().filter_map(|x| if let Value::P(p) = x { Some(p) } else { None }));

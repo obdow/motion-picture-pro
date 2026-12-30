@@ -26,6 +26,7 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [59 more effects](#effects-list): lens blur, light rays, lens flares, film damage, old TV, oil painting, heat haze, echo, rain, snow, fog and many more
 - [Presets, mix, blend mode and handles in the picture](#effects--drag-an-effect-in-the-picture) for effects, new settings for the older ones, and your own presets
 - [Steadier stabilizing](#motion--steady-a-shaky-clip) and [cleaner frames in between](#motion--smoother-slow-motion) for slow motion, both with the full color depth of your footage. Clips you processed earlier stay as they were until you do it again.
+- [Color nodes](#color--build-a-grade-from-several-nodes): build a grade from steps in a row, side by side or in layers, each with its own mask
 - [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
 - A new logo
 

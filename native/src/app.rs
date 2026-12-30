@@ -23,7 +23,7 @@ macro_rules! plain {
 }
 plain! {
     /// The part of the window that the keys work on.
-    Focus { Timeline, Source, Bin }
+    Focus { Timeline, Source, Bin, Nodes }
     /// The handles in the picture.
     Overlay { Transform, Path, Crop, Mask, None }
     Tab { Video, Text, Effects, Masks, Audio, Speed }
@@ -113,6 +113,7 @@ pub struct Ui {
     /// The clip whose colors others should get.
     pub match_ref: Option<Id>,
     pub grade: Option<Arc<Grade>>,
+    pub nodes: crate::ui::nodes::State,
     pub sel_color: Option<Id>,
     /// The track or master strip that is open in the mixer.
     pub strip: Option<Id>,
@@ -178,6 +179,7 @@ impl Default for Ui {
             asking: 0,
             match_ref: None,
             grade: None,
+            nodes: Default::default(),
             sel_color: None,
             strip: None,
             picking: None,

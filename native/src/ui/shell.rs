@@ -31,6 +31,7 @@ pub fn keys(a: &mut App, ctx: &Context) {
     if a.ui.dialog.is_none() && !egui::Popup::is_any_open(ctx) {
         super::masks::keys(a, ctx);
         super::captions::keys(a, ctx);
+        super::nodes::keys(a, ctx);
         super::typing::keys(a, ctx);
         a.shortcuts();
     }
@@ -76,6 +77,7 @@ pub fn part(a: &mut App, ui: &mut Ui, r: &RenderState, p: Part, all: Rect) {
         Part::Timeline => timeline(a, ui, all),
         Part::Color => pane(ui, all, PANEL, 0.0, "color", |ui| super::color::panel(a, ui)),
         Part::Mixer => pane(ui, all, PANEL, 0.0, "mixer", |ui| super::sound::mixer(a, ui)),
+        Part::Nodes => pane(ui, all, PANEL, 0.0, "node view", |ui| super::nodes::show(a, ui)),
     }
 }
 /// The tools, the level, the graph and the timeline itself.
@@ -111,9 +113,12 @@ struct Plan {
     left: Option<Rect>,
     right: Option<Rect>,
     low: Option<Rect>,
+    /// Between the picture and the nodes, and what both have together.
+    mid: Option<Rect>,
+    both: f32,
 }
-/// `size` holds the width on the left and right and the height below. Parts that are missing leave their room to the others.
-fn arrange(all: Rect, w: Workspace, [left, right, low]: [f32; 3], here: impl Fn(Part) -> bool) -> Plan {
+/// `size` holds the width on the left and right, the height below, and the share of the nodes. Parts that are missing leave their room to the others.
+fn arrange(all: Rect, w: Workspace, [left, right, low, share]: [f32; 4], here: impl Fn(Part) -> bool) -> Plan {
     let mut o = Plan::default();
     let mut rest = all;
     // The transcript and the export settings are long, so they get the full height.
@@ -125,7 +130,8 @@ fn arrange(all: Rect, w: Workspace, [left, right, low]: [f32; 3], here: impl Fn(
     }
     .filter(|p| here(*p));
     let below = here(Part::Timeline) || extra.is_some();
-    let above = here(Part::Viewer) || here(Part::Right) || here(Part::Left) && !tall;
+    let nodes = w == Workspace::Color && here(Part::Nodes);
+    let above = here(Part::Viewer) || nodes || here(Part::Right) || here(Part::Left) && !tall;
     let x1 = all.left() + left;
     if tall && !below && !above {
         o.parts.push((Part::Left, all));
@@ -144,7 +150,7 @@ fn arrange(all: Rect, w: Workspace, [left, right, low]: [f32; 3], here: impl Fn(
     }
     if above {
         let bar = |x: f32| Some(Rect::from_min_max(pos2(x, up.top()), pos2(x + 4.0, up.bottom())));
-        let (view, side) = (here(Part::Viewer), here(Part::Right));
+        let (view, side) = (here(Part::Viewer) || nodes, here(Part::Right));
         let first = here(Part::Left) && !tall;
         let x2 = all.right() - right;
         let mut m = up;
@@ -171,7 +177,14 @@ fn arrange(all: Rect, w: Workspace, [left, right, low]: [f32; 3], here: impl Fn(
             }
         }
         if view {
-            o.parts.push((Part::Viewer, m));
+            if nodes && here(Part::Viewer) {
+                o.both = m.width();
+                let x = (m.right() - m.width() * share).min(m.right() - 180.0).max(m.left() + 180.0).round();
+                o.parts.push((Part::Nodes, m.with_min_x(x + 4.0)));
+                o.mid = Some(Rect::from_min_max(pos2(x, m.top()), pos2(x + 4.0, m.bottom())));
+                m.max.x = x;
+            }
+            o.parts.push((if here(Part::Viewer) { Part::Viewer } else { Part::Nodes }, m));
         }
     }
     if below {
@@ -210,7 +223,8 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
     let most = all.width() * 0.35;
     let body = all.with_min_y(top.bottom());
-    let plan = arrange(body, w, [left.min(most), right.min(most), bottom], |p| !super::windows::is_out(a, p));
+    let here = |p| !super::windows::is_out(a, p) && (p != Part::Nodes || a.prefs.nodes);
+    let plan = arrange(body, w, [left.min(most), right.min(most), bottom, a.prefs.nodes_width], here);
     for (p, q) in plan.parts.iter().copied() {
         a.win.slots.insert(p, q);
         part(a, ui, r, p, q);
@@ -224,6 +238,10 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let dl = plan.left.map_or(0.0, |b| split(ui, b, true, "s1"));
     let dr = plan.right.map_or(0.0, |b| split(ui, b, true, "s2"));
     let db = plan.low.map_or(0.0, |b| split(ui, b, false, "s3"));
+    let dm = plan.mid.map_or(0.0, |b| split(ui, b, true, "s5"));
+    if dm != 0.0 {
+        a.prefs.nodes_width = (a.prefs.nodes_width - dm / plan.both).clamp(0.2, 0.8);
+    }
     if dl != 0.0 {
         a.prefs.panels[0] = (left + dl).clamp(200.0, 560.0);
     }
@@ -726,11 +744,11 @@ mod tests {
     fn panels_fill_the_window() {
         let all = Rect::from_min_size(pos2(0.0, 34.0), vec2(1440.0, 826.0));
         for w in SPACES.map(|s| s.0) {
-            for out in 0..64u32 {
+            for out in 0..128u32 {
                 let here = |p: Part| out >> Part::ALL.iter().position(|q| *q == p).unwrap() & 1 == 0;
-                let o = arrange(all, w, [300.0, 330.0, 400.0], here);
+                let o = arrange(all, w, [300.0, 330.0, 400.0, 0.45], here);
                 let area = |r: &Rect| r.width() as f64 * r.height() as f64;
-                let mut sum: f64 = [o.left, o.right, o.low].iter().flatten().map(area).sum();
+                let mut sum: f64 = [o.left, o.right, o.low, o.mid].iter().flatten().map(area).sum();
                 for (i, (p, r)) in o.parts.iter().enumerate() {
                     assert!(here(*p) && all.contains_rect(*r) && r.width() > 150.0 && r.height() > 100.0, "{w:?} {out} {p:?} {r:?}");
                     for (_, q) in &o.parts[i + 1..] {

@@ -396,6 +396,11 @@ pub fn programs() -> Vec<(String, String)> {
             "FX_MIX",
             "uniform sampler2D u_a,u_b; uniform float u_k; void main(){ o=mix(texture(u_a,v_uv),texture(u_b,v_uv),u_k); }".to_string(),
         ),
+        // Color nodes side by side: adds what one of them changed.
+        (
+            "M_ADD",
+            "uniform sampler2D u_a,u_b,u_c; uniform float u_k; void main(){ vec4 a=texture(u_a,v_uv); o=vec4(a.rgb+(texture(u_b,v_uv).rgb-texture(u_c,v_uv).rgb)*u_k,a.a); }".to_string(),
+        ),
         (
             "dim",
             "uniform sampler2D u_tex; uniform float u_d; void main(){ vec4 c=texture(u_tex,v_uv); o=vec4(c.rgb*(1.-u_d),c.a); }"
