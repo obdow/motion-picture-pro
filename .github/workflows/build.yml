@@ -1,10 +1,7 @@
-# Checks every change, builds the Windows app, tries it on real Windows, and prepares releases.
-# A new version number in package.json on main becomes a draft release with the installer. You publish it on GitHub.
-name: Build
+# Version 1.4, the old app. It gets no more changes, so this runs only by hand: Actions > Version 1 > Run workflow.
+# Version 2 has its own workflow (native.yml), which also makes the releases.
+name: Version 1
 on:
-  # The new version in Rust has a workflow of its own, and must not replace the installer of a draft release.
-  push: { branches: [main], paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md', 'THIRD-PARTY.md'] }
-  pull_request: { paths-ignore: ['native/**', '.github/workflows/native.yml', 'CLAUDE.md', 'THIRD-PARTY.md'] }
   workflow_dispatch:
 permissions:
   contents: write
@@ -113,21 +110,3 @@ jobs:
             compression-level: 0,
             retention-days: 14,
           }
-
-  release:
-    name: Draft release
-    needs: [app, windows]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: Motion-Picture-Pro-Setup, path: out }
-      - run: |
-          v=v$(jq -r .version package.json)
-          state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$v\") | if .draft then \"draft\" else \"out\" end" | head -1)
-          case "$state" in
-            out) echo "$v is already released. Raise the version in package.json to make the next one." ;;
-            draft) gh release upload "$v" out/*.exe --clobber ;;
-            *) gh release create "$v" out/*.exe --draft --target "$GITHUB_SHA" --title "Motion Picture Pro ${v#v}" --generate-notes ;;
-          esac

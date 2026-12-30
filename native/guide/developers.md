@@ -15,7 +15,7 @@ bash package.sh                  # Windows app and installer, in native/dist
 
 The compiler version is fixed in `rust-toolchain.toml`. Some versions make Windows programs that crash at the start, and `check-exe.py` looks for that.
 
-The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--probe` and `--measure`. `src/main.rs` describes them. Every change is tried on real Windows by GitHub.
+The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--probe` and `--measure`. `src/main.rs` describes them. Every change is tried on real Windows by GitHub. When the version in `Cargo.toml` goes up, GitHub also prepares a draft release.
 
 ## Where things are
 

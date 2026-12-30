@@ -1,6 +1,8 @@
 # Motion Picture Pro
 
-Free, open source (GPL-3.0-or-later) video editor for Windows 10 and 11. Electron, TypeScript, React. The person who owns this project is not necessarily a programmer: explain results in plain words, say what changed in the app, and say what was not tested.
+Free, open source (GPL-3.0-or-later) video editor for Windows 10 and 11. The person who owns this project is not necessarily a programmer: explain results in plain words, say what changed in the app, and say what was not tested.
+
+**The app is version 2, in Rust, in `native/`** (see "Version 2, in Rust" below). Version 1.4 (Electron, TypeScript, React, in `src/` and `electron/`) gets no more changes: the owner decided on 2026-12-30 not to maintain it. Its code stays for now, because the guide's builder, `port-effects.mjs` and `compare.mjs` read it. The sections up to "Windows" are about version 1.4, except for the wording rules and that old projects must open.
 
 `docs/pages/developers.md` explains the architecture, how to add an effect, and the project format. Read it before larger changes. `docs/pages/` is also the manual, so it tells you what every feature is supposed to do.
 
@@ -52,16 +54,16 @@ Read results with `gh run list` and `gh run view <id> --log-failed`. If GitHub's
 
 ## Releasing
 
-1. Raise `version` in `package.json` and `package-lock.json` (`npm version 1.5.0 --no-git-tag-version`).
-2. Add an entry at the top of `src/ui/news.ts`. The app shows it once after the update. Write it for people who edit videos.
-3. Update the guide and `README.md`, and add pictures if a feature is new (`tests/docs/shots.mjs`).
-4. Merge to `main`. GitHub builds the installer and prepares a **draft** release. The owner publishes it.
+1. Raise `version` in `native/Cargo.toml` and `native/Cargo.lock` (`cargo check` updates the lock file). A version like `2.0.0-beta.2` is marked as a pre-release.
+2. Add a part at the top of `native/guide/whats-new.md`. It becomes the text of the release (`node native/release-notes.mjs` shows it), and the guide contains it.
+3. Update the guide and `README.md`, and add pictures if a feature is new.
+4. Merge to `main`. The workflow "Version 2" builds the installer, tries it on Windows, and prepares a **draft** release (`native/release.sh`). As long as it is a draft, later merges replace the installer and the source it points to. The owner publishes it.
 
-Cloud sessions can push branches but not tags, which is why releases follow the version number.
+Cloud sessions can push branches but not tags, which is why releases follow the version number. The old app builds only by hand: workflow "Version 1".
 
 ## Version 2, in Rust
 
-The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows only, on the branch `claude/version-2-rust`, so that the working version stays separate. It lives in `native/`, beside the current app, which gets no new features meanwhile. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from the current app must open and look the same. Nothing is merged into `main` without asking.
+The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows only, and it was merged into `main` on 2026-12-30. It lives in `native/`. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from version 1 must open and look the same. Nothing is merged into `main` without asking.
 
 | | |
 | --- | --- |
