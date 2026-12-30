@@ -23,6 +23,7 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | --- | --- |
 | `model.rs`, `time.rs`, `ops.rs`, `doc.rs` | Project, edit operations, undo |
 | `media.rs`, `feed.rs`, `derive.rs`, `library.rs` | Import, decoding, proxies |
+| `motion.rs` | Steady footage, and frames in between for slow motion |
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
 | `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
 | `export.rs`, `settings.rs` | Export |

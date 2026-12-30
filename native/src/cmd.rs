@@ -906,7 +906,12 @@ impl App {
     pub fn stabilize(&mut self, id: Id, smoothing: i64, zoom: bool) {
         let Some(m) = self.seq().clip(&id).and_then(|c| self.doc.p.media_of(c)).filter(|m| !m.path.is_empty()).cloned() else { return };
         let src = m.derived_from.as_ref().and_then(|d| self.doc.p.media.get(d)).cloned().unwrap_or(m);
-        let out = self.prefs.cache().join(format!("{}_st{smoothing}{}.mp4", prefs::cache_key(&src.path, ""), zoom as u8));
+        let out = self.prefs.cache().join(format!(
+            "{}_steady{smoothing}{}.{}",
+            prefs::cache_key(&src.path, ""),
+            zoom as u8,
+            crate::motion::ending(&src)
+        ));
         let t = Task::new("stabilize", &format!("Stabilizing {}", src.name), Some(src.id.clone()));
         let (name, from) = (format!("{} (stabilized)", src.name), src.id.clone());
         self.work.task(
@@ -924,10 +929,12 @@ impl App {
         if sp >= 1.0 {
             return self.say("Slow the clip down first, then add smooth motion");
         }
-        let (start, len) = ((c.src_in - 0.5).max(0.0), c.dur as f64 / fps * sp + 1.0);
+        // It begins exactly with a frame.
+        let start = ((c.src_in - 0.5).max(0.0) * m.fps.val()).floor() / m.fps.val();
+        let len = c.dur as f64 / fps * sp + 1.0;
         let want = (fps / sp.max(0.05)).round().min(240.0);
-        let out =
-            self.prefs.cache().join(format!("{}_sm{want}_{:.0}_{:.0}.mp4", prefs::cache_key(&m.path, ""), start * 1000.0, len * 1000.0));
+        let part = format!("{want}_{:.0}_{:.0}", start * 1000.0, len * 1000.0);
+        let out = self.prefs.cache().join(format!("{}_fluent{part}.{}", prefs::cache_key(&m.path, ""), crate::motion::ending(&m)));
         let t = Task::new("smooth", &format!("Creating in-between frames for {}", m.name), Some(m.id.clone()));
         let (name, from) = (format!("{} (smooth {want} fps)", m.name), m.id.clone());
         self.work.task(

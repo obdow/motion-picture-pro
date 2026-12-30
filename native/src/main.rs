@@ -25,6 +25,7 @@ mod media;
 mod mixer;
 mod model;
 mod models;
+mod motion;
 mod ops;
 mod pack;
 mod paint;
@@ -88,6 +89,16 @@ fn main() {
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
         // --ai film voice: runs every AI tool once.
         Some("--ai") => bench::ai(&args[1], &args[2], &tmp),
+        // --motion test: the self-test for these alone.
+        Some("--motion") if args[1] == "test" => motion::test(&tmp).map(|r| println!("{r:?}")),
+        // --motion file result steady|60: steadies a file, or gives it more frames.
+        Some("--motion") => media::probe(&args[1]).and_then(|m| {
+            let t = work::Task::new("motion", "", None);
+            match args[3].parse::<f64>() {
+                Ok(fps) => motion::smooth(&m, &args[2], 0.0, m.duration, fps, &t),
+                Err(_) => motion::stabilize(&m, &args[2], 18, true, &t),
+            }
+        }),
         // --record folder: records two seconds of the screen in every way there is.
         Some("--record") => record::test(args[1].as_ref()),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
