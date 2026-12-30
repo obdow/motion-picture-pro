@@ -478,33 +478,47 @@ pub struct Path(pub Arc<dyn Fn(&mut Clip) -> Option<&mut Param> + Send + Sync>);
 pub fn path(f: impl Fn(&mut Clip) -> Option<&mut Param> + Send + Sync + 'static) -> Path {
     Path(Arc::new(f))
 }
-/// Slider, value and keyframe buttons. The change goes to every selected clip.
-pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p: Path) {
-    let t = (a.playhead() - c.start).clamp(0, c.dur) as f64;
+/// What someone did with a setting that can have keyframes.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Act {
+    Set(f64),
+    /// Something was typed that only a plug-in understands.
+    Say(String),
+    /// Adds a keyframe here, or removes it.
+    Toggle,
+    Clear,
+    Reset,
+    Graph,
+    /// Shows another keyframe.
+    Go(f64),
+}
+/// Name, slider, value and keyframe buttons. `t` is the frame to show, and `words` the value as a plug-in says it.
+pub fn keyed(ui: &mut Ui, l: &str, now: &Param, t: f64, s: Span, words: Option<&str>, graph: bool) -> Option<Act> {
     let v = now.at(t);
     let on = now.keys().iter().any(|k| (k.t - t).abs() < 0.5);
+    let mut act = None;
     ui.horizontal(|ui| {
         ui.set_min_height(23.0);
         ui.spacing_mut().item_spacing.x = 5.0;
         label(ui, l, LABEL).context_menu(|ui| {
             if ui.button("Reset").clicked() {
-                a.clear_keys(l, &p, &c.id);
-                if let Some(d) = s.def {
-                    a.set_param(l, &p, d);
-                }
+                act = Some(Act::Reset);
             }
             if ui.add_enabled(now.animated(), Button::new("Remove keyframes")).clicked() {
-                a.clear_keys(l, &p, &c.id);
+                act = Some(Act::Clear);
             }
-            if ui.add_enabled(now.animated(), Button::new("Show keyframe graph")).clicked() {
-                a.show_graph(Spot::of(c, &*p.0));
+            if graph && ui.add_enabled(now.animated(), Button::new("Show keyframe graph")).clicked() {
+                act = Some(Act::Graph);
             }
         });
         let w = ui.available_width() - 62.0 - 40.0 - 10.0;
-        let x = slider(ui, v, s, w, l);
+        if let Some(v) = slider(ui, v, s, w, l) {
+            act = Some(Act::Set(v));
+        }
         let wide = Span { min: s.min.min(s.min * 10.0), max: s.max * 10.0, ..s };
-        if let Some(v) = number(ui, v, wide, 62.0, l).or(x) {
-            a.set_param(l, &p, v);
+        match words {
+            Some(t) => act = said(ui, l, t).map(Act::Say).or(act.take()),
+            None => act = number(ui, v, wide, 62.0, l).map(Act::Set).or(act.take()),
         }
         ui.spacing_mut().item_spacing.x = 1.0;
         let small = |ui: &mut Ui, icon, size: f32, color: Color32, hint: &str, show: bool| {
@@ -522,7 +536,7 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
         if small(ui, "back", 8.0, gray, "Previous keyframe", anim)
             && let Some(k) = now.keys().iter().rev().find(|k| k.t < t - 0.5)
         {
-            a.seek(c.start + k.t.round() as i64);
+            act = Some(Act::Go(k.t));
         }
         let (col, hint) = match (on, anim) {
             (true, _) => (MARK, "Remove keyframe here"),
@@ -530,16 +544,56 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
             _ => (gray, "Animate this setting"),
         };
         if small(ui, "diamond", 10.0, col, hint, true) {
-            a.toggle_key(l, &p, &c.id);
-            // The new keyframe can be seen at once.
-            if !anim {
-                a.open_lanes(&c.id);
-            }
+            act = Some(Act::Toggle);
         }
         if small(ui, "fwd", 8.0, gray, "Next keyframe", anim)
             && let Some(k) = now.keys().iter().find(|k| k.t > t + 0.5)
         {
-            a.seek(c.start + k.t.round() as i64);
+            act = Some(Act::Go(k.t));
         }
     });
+    act
+}
+/// A value in someone else's words. A click makes it a field to type in.
+fn said(ui: &mut Ui, l: &str, t: &str) -> Option<String> {
+    let id = ui.next_auto_id().with("said");
+    let size = vec2(62.0, 18.0);
+    if let Some(mut now) = ui.data(|d| d.get_temp::<String>(id)) {
+        let r = ui.add_sized(size, TextEdit::singleline(&mut now).id(id).font(FontId::proportional(12.0)));
+        let done = r.lost_focus();
+        let ok = done && !ui.input(|i| i.key_pressed(Key::Escape));
+        ui.data_mut(|d| if done { d.remove::<String>(id) } else { _ = d.insert_temp(id, now.clone()) });
+        return (ok && now != t).then_some(now);
+    }
+    let r = ui.add_sized(size, Button::new(RichText::new(t).size(12.0)).fill(DEEP).truncate());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{l}: {t}")));
+    if r.on_hover_text(format!("{t}\nClick to type")).clicked() {
+        ui.data_mut(|d| d.insert_temp(id, t.to_string()));
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    None
+}
+/// A setting of a clip. The change goes to every selected clip.
+pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p: Path) {
+    let t = (a.playhead() - c.start).clamp(0, c.dur) as f64;
+    match keyed(ui, l, now, t, s, None, true) {
+        Some(Act::Set(v)) => a.set_param(l, &p, v),
+        Some(Act::Toggle) => {
+            a.toggle_key(l, &p, &c.id);
+            // The new keyframe can be seen at once.
+            if !now.animated() {
+                a.open_lanes(&c.id);
+            }
+        }
+        Some(Act::Clear) => a.clear_keys(l, &p, &c.id),
+        Some(Act::Reset) => {
+            a.clear_keys(l, &p, &c.id);
+            if let Some(d) = s.def {
+                a.set_param(l, &p, d);
+            }
+        }
+        Some(Act::Graph) => a.show_graph(Spot::of(c, &*p.0)),
+        Some(Act::Go(t)) => a.seek(c.start + t.round() as i64),
+        Some(Act::Say(_)) | None => {}
+    }
 }

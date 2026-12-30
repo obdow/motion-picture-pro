@@ -63,6 +63,7 @@ impl Clip {
         for e in &mut self.effects {
             v.extend(e.params.values_mut().filter_map(|x| if let Value::P(p) = x { Some(p) } else { None }));
         }
+        v.extend(self.audio.fx.iter_mut().flat_map(|f| f.params.values_mut()));
         for m in &mut self.masks {
             v.extend([&mut m.x, &mut m.y, &mut m.w, &mut m.h, &mut m.rotation, &mut m.feather, &mut m.opacity]);
             v.extend(m.expand.as_mut());

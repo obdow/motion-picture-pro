@@ -17,6 +17,8 @@ pub enum Spot {
     Effect(Id, String),
     /// A mask, and the number of a setting in `MASK`.
     Mask(Id, u8),
+    /// A sound effect and its setting.
+    Sound(Id, String),
 }
 /// Name, unit, and the smallest and largest value.
 type About = (&'static str, &'static str, f64, f64);
@@ -106,6 +108,7 @@ impl Spot {
                 Value::P(p) => p,
                 _ => return None,
             },
+            Spot::Sound(id, k) => c.audio.fx.iter().find(|f| f.id == *id)?.params.get(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter().find(|m| m.id == *id)?;
                 match i {
@@ -127,6 +130,7 @@ impl Spot {
                 Value::P(p) => p,
                 _ => return None,
             },
+            Spot::Sound(id, k) => c.audio.fx.iter_mut().find(|f| f.id == *id)?.params.get_mut(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter_mut().find(|m| m.id == *id)?;
                 match i {
@@ -150,6 +154,16 @@ impl Spot {
                 // With several nodes, their names tell the settings apart.
                 let name = c.grade.as_ref().filter(|g| g.nodes.len() > 1).and_then(|g| Some(g.title(g.node(n)?)));
                 of(&format!("{}: ", name.as_deref().unwrap_or("Grade")), GRADE[*i as usize])
+            }
+            Spot::Sound(id, k) => {
+                let Some(f) = c.audio.fx.iter().find(|f| f.id == *id) else { return (k.clone(), String::new(), -FAR, FAR) };
+                if let Some(p) = &f.plug {
+                    return (format!("{}: {}", p.name, p.names.get(k).unwrap_or(k)), String::new(), 0.0, 1.0);
+                }
+                match looks::audio_fx(&f.kind).and_then(|d| Some((d, d.params.iter().find(|p| p.k == *k)?))) {
+                    Some((d, p)) => (format!("{}: {}", d.name, p.label), p.unit.clone(), p.min, p.max),
+                    None => (k.clone(), String::new(), -FAR, FAR),
+                }
             }
             Spot::Mask(_, i) => of("Mask: ", MASK[*i as usize]),
             Spot::Effect(id, k) => {
@@ -201,6 +215,9 @@ fn all(c: &Clip) -> Vec<Spot> {
         l.extend((0..GRADE.len() as u8).map(|i| Spot::Grade(n.id.clone(), i)));
     }
     l.extend([Spot::Gain, Spot::Pan, Spot::Speed]);
+    for f in &c.audio.fx {
+        l.extend(f.params.keys().map(|k| Spot::Sound(f.id.clone(), k.clone())));
+    }
     l
 }
 /// The settings that have keyframes, in the order of the panels.
@@ -220,6 +237,20 @@ pub fn same(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.5
 }
 impl Param {
+    /// Adds a keyframe, or removes the one that is there. The last one leaves its value.
+    pub fn toggle_key(&mut self, t: f64) {
+        match self {
+            Param::Num(v) => *self = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease, s: None }])),
+            Param::Keys(k) => match k.iter().position(|k| same(k.t, t)) {
+                Some(i) if k.len() == 1 => *self = Param::Num(k[i].v),
+                Some(i) => _ = Arc::make_mut(k).remove(i),
+                None => {
+                    let v = self.at(t);
+                    self.set_key(t, v, Ease::Ease);
+                }
+            },
+        }
+    }
     /// Writes a list of keyframes. An empty one leaves the number `or`.
     pub fn set_keys(&mut self, mut l: Vec<Key>, or: f64) {
         l.sort_by(|a, b| a.t.total_cmp(&b.t));

@@ -875,7 +875,22 @@ pub struct AudioFx {
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
-    pub params: IndexMap<String, f64>,
+    pub params: IndexMap<String, Param>,
+    /// Which plug-in it is, when the type is "vst3".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plug: Option<Arc<Plug>>,
+}
+/// A plug-in and everything it remembers. A project keeps this even where the plug-in is missing.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Plug {
+    pub uid: String,
+    pub name: String,
+    pub vendor: String,
+    /// What the plug-in wrote about itself, as base64.
+    pub state: Arc<str>,
+    /// Names of the settings that `params` holds.
+    pub names: IndexMap<String, String>,
 }
 names!(Channel { Stereo = "stereo", Left = "left", Right = "right", Mono = "mono" });
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -1168,7 +1183,11 @@ impl Sequence {
             id: uid(),
             kind: "limiter".into(),
             enabled: true,
-            params: [("ceiling", -1.0), ("release", 80.0), ("drive", 0.0)].map(|(k, v)| (k.to_string(), v)).into_iter().collect(),
+            params: [("ceiling", -1.0), ("release", 80.0), ("drive", 0.0)]
+                .map(|(k, v)| (k.to_string(), Param::Num(v)))
+                .into_iter()
+                .collect(),
+            plug: None,
         };
         Sequence {
             id: uid(),

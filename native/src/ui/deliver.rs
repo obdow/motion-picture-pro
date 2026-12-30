@@ -320,6 +320,14 @@ impl App {
         // Everything that will be seen or heard, inside nested sequences too.
         let (mut seen, mut todo) = (vec![q.id.clone()], vec![q.clone()]);
         while let Some(x) = todo.pop() {
+            for (_, p) in super::plugins::plugs_in(&x) {
+                // One that crashed gets another chance.
+                crate::plugs::again(&p.uid);
+                if crate::plugs::trouble(&p).is_some() {
+                    self.error(format!("The plug-in {} is not installed. Install it, or turn it off before exporting.", p.name));
+                    return false;
+                }
+            }
             for c in x.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.enabled) {
                 let Some(m) = p.media_of(c) else { continue };
                 if self.offline(&m.id) {

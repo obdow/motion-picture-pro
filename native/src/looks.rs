@@ -327,8 +327,8 @@ pub fn audio_fx(kind: &str) -> Option<&'static AudioDef> {
 }
 pub fn new_audio_fx(kind: &str) -> crate::model::AudioFx {
     let num = |d: &Def| if let Def::Num(n) = d { *n } else { 0.0 };
-    let params = audio_fx(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), num(&p.def))).collect());
-    crate::model::AudioFx { id: crate::model::uid(), kind: kind.into(), enabled: true, params }
+    let params = audio_fx(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), num(&p.def).into())).collect());
+    crate::model::AudioFx { id: crate::model::uid(), kind: kind.into(), enabled: true, params, plug: None }
 }
 impl Voice {
     pub fn chain(&self) -> Vec<crate::model::AudioFx> {
@@ -336,7 +336,7 @@ impl Voice {
             .iter()
             .map(|v| {
                 let mut f = new_audio_fx(&v.kind);
-                v.params.iter().for_each(|(k, x)| _ = f.params.insert(k.clone(), *x));
+                v.params.iter().for_each(|(k, x)| _ = f.params.insert(k.clone(), (*x).into()));
                 f
             })
             .collect()

@@ -12,6 +12,7 @@ pub mod library;
 pub mod masks;
 pub mod nodes;
 pub mod perf;
+pub mod plugins;
 pub mod record;
 pub mod shell;
 pub mod sound;

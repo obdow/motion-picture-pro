@@ -394,6 +394,9 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.ui.dialog = Some(Dialog::Collect { used: true });
         }
         ui.separator();
+        if plain(ui, "Plug-ins…", true) {
+            a.open_plugins(None);
+        }
         if plain(ui, "Preferences…", true) {
             a.ui.dialog = Some(Dialog::Prefs { cache: None });
         }
@@ -402,7 +405,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         }
     });
     ui.menu_button("Edit", |ui| {
-        let last = |l: Option<&crate::doc::Step>, w: &str| l.map_or(w.to_string(), |s| format!("{w} {}", s.label.to_lowercase()));
+        let last = |l: Option<&crate::doc::Step>, w: &str| l.map_or(w.to_string(), |s| format!("{w} {}", lower(&s.label)));
         let (u, r) = (last(a.doc.past.last(), "Undo"), last(a.doc.future.last(), "Redo"));
         cmd(a, ui, "undo", &u, !a.doc.past.is_empty(), false);
         cmd(a, ui, "redo", &r, !a.doc.future.is_empty(), false);
@@ -766,4 +769,9 @@ mod tests {
             }
         }
     }
+}
+/// "Add Gaussian blur" becomes "add Gaussian blur". Names keep their capitals.
+fn lower(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect())
 }

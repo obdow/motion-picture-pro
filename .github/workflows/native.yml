@@ -37,6 +37,9 @@ jobs:
       - run: cd native && cargo fmt --check
       - run: cd native && . ./env.sh linux && cargo test --locked
       - run: bash native/package.sh
+      - run: bash native/testplug.sh windows # a sound plug-in for the test
+      - uses: actions/upload-artifact@v4
+        with: { name: test-plug-in, path: native/dist/testplug, retention-days: 1 }
       - uses: actions/upload-artifact@v4
         with: { name: Motion-Picture-Pro-Setup, path: native/dist/*.exe, retention-days: 14, compression-level: 0 }
   windows:
@@ -48,6 +51,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Motion-Picture-Pro-Setup, path: setup }
+      - uses: actions/download-artifact@v4
+        with: { name: test-plug-in, path: testplug }
       - run: node build/get-assets.mjs media
         shell: bash
       - run: native/test-windows.ps1

@@ -1,5 +1,5 @@
 //! Sound effects. The formulas are the ones of version 1. Everything runs at 48 kHz in stereo.
-use crate::model::AudioFx;
+use crate::model::{AudioFx, Id};
 use std::f64::consts::{PI, TAU};
 use std::sync::{Arc, LazyLock};
 
@@ -15,10 +15,15 @@ fn co(ms: f64) -> f64 {
     (-1.0 / (ms.max(0.05) * 0.001 * SR)).exp()
 }
 /// The settings of an effect. A missing one has its usual value.
-pub struct Set<'a>(&'a AudioFx);
+pub struct Set<'a> {
+    pub fx: &'a AudioFx,
+    /// The frames that this piece of sound goes from and to, counted like the keyframes.
+    pub from: f64,
+    pub to: f64,
+}
 impl Set<'_> {
     fn get(&self, k: &str) -> f64 {
-        self.0.params.get(k).copied().filter(|v| v.is_finite()).unwrap_or_else(|| usual(&self.0.kind, k))
+        self.fx.params.get(k).map(|p| p.at(self.from)).filter(|v| v.is_finite()).unwrap_or_else(|| usual(&self.fx.kind, k))
     }
 }
 pub fn usual(kind: &str, k: &str) -> f64 {
@@ -36,6 +41,20 @@ pub trait Proc: Send {
     }
     fn set(&mut self, s: &Set);
     fn run(&mut self, l: &mut [f32], r: &mut [f32]);
+    /// Where the next piece of sound lies, in samples of the sequence.
+    fn place(&mut self, _at: i64) {}
+}
+/// Which effects a chain belongs to, and where its next piece of sound lies.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    /// The clip, track or sequence.
+    pub owner: &'a str,
+    /// The first frame of the piece, counted like the keyframes, and how many frames a sample has.
+    pub frame: f64,
+    pub per: f64,
+    pub len: usize,
+    /// Wait for plug-ins, instead of starting without them. For exports.
+    pub patient: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -114,9 +133,9 @@ impl Biquad {
 pub struct Eq([Biquad; 6]);
 impl Eq {
     /// How much a frequency is raised, for the curve in the interface.
-    pub fn response(fx: &AudioFx, f: impl Iterator<Item = f64>) -> Vec<f64> {
+    pub fn response(fx: &AudioFx, t: f64, f: impl Iterator<Item = f64>) -> Vec<f64> {
         let mut e = Eq::default();
-        e.set(&Set(fx));
+        e.set(&Set { fx, from: t, to: t });
         f.map(|f| e.0.iter().map(|q| q.mag(f)).product()).collect()
     }
 }
@@ -352,6 +371,8 @@ struct Echo {
     i: usize,
     /// time in ms, feedback, mix
     p: [f64; 3],
+    /// The time in samples that it has now. It glides to a new one, like tape that runs faster for a moment.
+    d: Option<f64>,
 }
 impl Proc for Echo {
     fn set(&mut self, p: &Set) {
@@ -359,17 +380,23 @@ impl Proc for Echo {
     }
     fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = self.l.len();
-        let d = ((self.p[0] / 1000.0 * SR).round() as usize).clamp(1, n - 1);
+        let to = (self.p[0] / 1000.0 * SR).clamp(2.0, n as f64 - 2.0);
+        let mut d = self.d.unwrap_or(to);
         let (f, m) = ((self.p[1] / 100.0) as f32, (self.p[2] / 100.0) as f32);
         for (l, r) in l.iter_mut().zip(r) {
-            let j = (self.i + n - d) % n;
-            let (a, b) = (self.l[j], self.r[j]);
+            let left = to - d;
+            d = if left.abs() < 1e-4 { to } else { d + (left * 0.002).clamp(-0.5, 0.5) };
+            let (whole, part) = (d as usize, d.fract() as f32);
+            let (j, k) = ((self.i + n - whole) % n, (self.i + n - whole - 1) % n);
+            let read = |x: &[f32]| x[j] * (1.0 - part) + x[k] * part;
+            let (a, b) = (read(&self.l), read(&self.r));
             self.l[self.i] = *l + a * f;
             self.r[self.i] = *r + b * f;
             *l += a * m;
             *r += b * m;
             self.i = (self.i + 1) % n;
         }
+        self.d = Some(d);
     }
 }
 /// Two readers that fade into each other.
@@ -603,27 +630,36 @@ impl Proc for Denoise {
 }
 
 // ---- effects in a row --------------------------------------------------------------
-fn make(kind: &str, print: &Option<Arc<Vec<f64>>>) -> Option<Box<dyn Proc>> {
+fn make(f: &AudioFx, print: &Option<Arc<Vec<f64>>>, at: Place) -> Option<Box<dyn Proc>> {
     let long = || vec![0.0; SR as usize * 2];
-    Some(match kind {
+    Some(match f.kind.as_str() {
+        "vst3" => Box::new(crate::plugs::Plugged::new(f, at.owner, at.patient)?),
         "denoise" => Box::new(Denoise::new(print.clone())),
         "gate" => Box::new(Gate { g: 1.0, env: 0.0, hold: 0, p: [0.0; 4] }),
         "eq" => Box::new(Eq::default()),
         "deess" => Box::new(DeEss::default()),
         "comp" => Box::new(Comp::default()),
         "reverb" => Box::new(Reverb::new()),
-        "delay" => Box::new(Echo { l: long(), r: long(), i: 0, p: [0.0; 3] }),
+        "delay" => Box::new(Echo { l: long(), r: long(), i: 0, p: [0.0; 3], d: None }),
         "pitch" => Box::new(Pitch { l: vec![0.0; 8192], r: vec![0.0; 8192], i: 0, ph: 0.0, k: 1.0 }),
         "limiter" => Box::new(Limiter::new(-1.0, 80.0, 0.0)),
         _ => return None,
     })
 }
+const STEP: usize = 8;
 #[derive(Default)]
 pub struct Chain {
     now: Vec<AudioFx>,
-    procs: Vec<Box<dyn Proc>>,
+    /// The effects at work, with their number in the list.
+    procs: Vec<(usize, Box<dyn Proc>)>,
     print: Option<Arc<Vec<f64>>>,
     pub lat: usize,
+    /// How far plug-ins had come when they were looked at last.
+    seen: u64,
+    started: bool,
+    /// The frame of the next sound for each effect whose settings move, and how many frames a sample has.
+    moving: Vec<Option<f64>>,
+    per: f64,
 }
 impl Chain {
     pub fn new(print: Option<Arc<Vec<f64>>>) -> Self {
@@ -633,26 +669,57 @@ impl Chain {
         self.procs.is_empty()
     }
     /// Takes over changed settings. True when effects came or went, so the sound starts anew.
-    pub fn sync(&mut self, fx: &[AudioFx]) -> bool {
-        if fx == self.now {
-            return false;
+    /// `at` is where the sound leaves the chain. Every effect gets its settings of the moment when the sound reaches it.
+    pub fn sync(&mut self, fx: &[AudioFx], at: Place) -> bool {
+        let seen = crate::plugs::seen();
+        let news = seen != self.seen && fx.iter().any(|f| f.plug.is_some());
+        self.seen = seen;
+        let new = fx != self.now;
+        let who = |l: &[AudioFx]| -> Vec<(Id, String, Option<String>)> {
+            let on = l.iter().filter(|f| f.enabled);
+            on.map(|f| (f.id.clone(), f.kind.clone(), f.plug.as_ref().map(|p| p.uid.clone()))).collect()
+        };
+        let mut changed = false;
+        if new && (!self.started || who(fx) != who(&self.now)) || news && self.lat != self.procs.iter().map(|p| p.1.lat()).sum::<usize>() {
+            // The old ones go first, so that plug-ins at work can be used again.
+            self.procs.clear();
+            self.procs = fx.iter().enumerate().filter(|f| f.1.enabled).filter_map(|(i, f)| Some((i, make(f, &self.print, at)?))).collect();
+            changed = true;
         }
-        let on = |l: &[AudioFx]| -> Vec<AudioFx> { l.iter().filter(|f| f.enabled && make(&f.kind, &None).is_some()).cloned().collect() };
-        let (new, old) = (on(fx), on(&self.now));
-        let changed = new.len() != old.len() || new.iter().zip(&old).any(|(a, b)| a.kind != b.kind) || self.procs.len() != new.len();
-        if changed {
-            self.procs = new.iter().filter_map(|f| make(&f.kind, &self.print)).collect();
+        let mut late: usize = self.procs.iter().map(|p| p.1.lat()).sum();
+        self.lat = late;
+        self.per = at.per;
+        self.moving.clear();
+        for (i, p) in &mut self.procs {
+            let f = &fx[*i];
+            let moves = f.params.values().any(|p| p.animated());
+            let from = at.frame + late as f64 * at.per;
+            // Plug-ins get the way of a setting within the piece, and follow it by themselves.
+            self.moving.push((moves && f.plug.is_none()).then_some(from));
+            if changed || new || news || moves {
+                p.set(&Set { fx: f, from, to: from + at.len as f64 * at.per });
+            }
+            late -= p.lat();
         }
-        for (p, f) in self.procs.iter_mut().zip(&new) {
-            p.set(&Set(f));
+        if new {
+            self.now = fx.to_vec();
         }
-        self.lat = self.procs.iter().map(|p| p.lat()).sum();
-        self.now = fx.to_vec();
+        self.started = true;
         changed
     }
-    pub fn run(&mut self, l: &mut [f32], r: &mut [f32]) {
-        for p in &mut self.procs {
-            p.run(l, r);
+    pub fn run(&mut self, l: &mut [f32], r: &mut [f32], at: i64) {
+        for ((i, p), m) in self.procs.iter_mut().zip(&self.moving) {
+            p.place(at);
+            let (Some(from), Some(fx)) = (m, self.now.get(*i)) else {
+                p.run(l, r);
+                continue;
+            };
+            // In steps so small that nobody hears them.
+            for (k, (l, r)) in l.chunks_mut(STEP).zip(r.chunks_mut(STEP)).enumerate() {
+                let from = from + (k * STEP) as f64 * self.per;
+                p.set(&Set { fx, from, to: from + STEP as f64 * self.per });
+                p.run(l, r);
+            }
         }
     }
 }
@@ -735,8 +802,15 @@ mod tests {
         (0..n).map(|i| ((TAU * f * i as f64 / SR).sin() * a) as f32).collect()
     }
     fn fx(kind: &str, p: &[(&str, f64)]) -> AudioFx {
-        AudioFx { id: "x".into(), kind: kind.into(), enabled: true, params: p.iter().map(|(k, v)| (k.to_string(), *v)).collect() }
+        AudioFx {
+            id: "x".into(),
+            kind: kind.into(),
+            enabled: true,
+            params: p.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect(),
+            plug: None,
+        }
     }
+    const AT: Place = Place { owner: "", frame: 0.0, per: 0.0, len: 1024, patient: false };
     fn rms(x: &[f32]) -> f64 {
         (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
     }
@@ -756,10 +830,10 @@ mod tests {
         x[30000] = 3.0;
         let mut y = x.clone();
         let mut c = Chain::default();
-        c.sync(&[fx("limiter", &[("ceiling", -1.0), ("release", 80.0), ("drive", 3.0)])]);
+        c.sync(&[fx("limiter", &[("ceiling", -1.0), ("release", 80.0), ("drive", 3.0)])], AT);
         assert_eq!(c.lat, 240);
         for (a, b) in x.chunks_mut(777).zip(y.chunks_mut(777)) {
-            c.run(a, b);
+            c.run(a, b, 0);
         }
         assert!(x.iter().all(|v| v.abs() as f64 <= db(-1.0) + 1e-6));
         assert!(rms(&x[..10000]) > 0.3);
@@ -780,8 +854,8 @@ mod tests {
         let before = rms(&x[20000..60000]);
         let mut y = x.clone();
         let mut c = Chain::new(Some(Arc::new(print)));
-        c.sync(&[fx("denoise", &[("amount", 20.0)])]);
-        c.run(&mut x, &mut y);
+        c.sync(&[fx("denoise", &[("amount", 20.0)])], AT);
+        c.run(&mut x, &mut y, 0);
         assert!(rms(&x[20000..60000]) < before * 0.25, "quiet part {} of {before}", rms(&x[20000..60000]));
         assert!((rms(&x[100000..140000]) - 0.3 / 2f64.sqrt()).abs() < 0.02);
     }
@@ -793,9 +867,9 @@ mod tests {
                 let mut x = sine(300.0, 0.9, 24000);
                 let mut y = sine(5000.0, 0.9, 24000);
                 let mut c = Chain::default();
-                c.sync(&[fx(&d.kind, &p)]);
+                c.sync(&[fx(&d.kind, &p)], AT);
                 for (a, b) in x.chunks_mut(1024).zip(y.chunks_mut(1024)) {
-                    c.run(a, b);
+                    c.run(a, b, 0);
                 }
                 assert!(x.iter().chain(&y).all(|v| v.is_finite() && v.abs() < 200.0), "{} {pick}", d.name);
             }

@@ -1,5 +1,5 @@
 //! Mixes the timeline's sound. Preview and export use the same code, with the rules of version 1.
-use crate::dsp::{Chain, SR, db, noise_print};
+use crate::dsp::{Chain, Place, SR, db, noise_print};
 use crate::media::AudioReader;
 use crate::model::*;
 use crate::stretch::{Stretch, tape};
@@ -244,7 +244,11 @@ impl Mixer {
         let n = l.len();
         l.fill(0.0);
         r.fill(0.0);
-        self.master.sync(&s.master_fx);
+        let fps = s.fps.val();
+        fn place(owner: &str, at: i64, fps: f64, len: usize, patient: bool) -> Place<'_> {
+            Place { owner, frame: at as f64 / SR * fps, per: fps / SR, len, patient }
+        }
+        self.master.sync(&s.master_fx, place(&s.id, t, fps, n, ctx.patient));
         let lm = self.master.lat as i64;
         let tracks: Vec<&Arc<Track>> = s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
         let solo = tracks.iter().any(|t| t.solo);
@@ -254,7 +258,6 @@ impl Mixer {
         };
         let ducks = |t: &Track| t.duck.on && !t.duck.source.is_empty();
         let sources: Vec<&Id> = pick.iter().filter(|t| ducks(t)).map(|t| &t.duck.source).collect();
-        let fps = s.fps.val();
         let f0 = (t + lm) as f64 / SR * fps;
         let secs = n as f64 / SR;
         // Tracks that follow another one come last, when that one is known.
@@ -268,9 +271,9 @@ impl Mixer {
             let mut b = self.buses.remove(&tk.id).unwrap_or_default();
             b.l.fill(0.0);
             b.r.fill(0.0);
-            b.chain.sync(&tk.fx);
+            b.chain.sync(&tk.fx, place(&tk.id, t + lm, fps, n, ctx.patient));
             self.clips(ctx, p, s, tk, t + lm + b.chain.lat as i64, &mut b.l[..n], &mut b.r[..n]);
-            b.chain.run(&mut b.l[..n], &mut b.r[..n]);
+            b.chain.run(&mut b.l[..n], &mut b.r[..n], t + lm);
             let (g0, g1) = (db(tk.gain.at(f0)), db(tk.gain.at(f0 + secs * fps)));
             let (pl, pr) = ((1.0f64 - tk.pan / 100.0).min(1.0) as f32, (1.0f64 + tk.pan / 100.0).min(1.0) as f32);
             let mut d0 = b.duck;
@@ -299,7 +302,7 @@ impl Mixer {
             self.meters.insert(tk.id.clone(), most);
             self.buses.insert(tk.id.clone(), b);
         }
-        self.master.run(l, r);
+        self.master.run(l, r, t);
         let g = db(s.master_gain) as f32;
         l.iter_mut().chain(r.iter_mut()).for_each(|v| *v *= g);
         let most = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -348,9 +351,11 @@ impl Mixer {
                 ..Default::default()
             });
             v.used = true;
-            let changed = v.chain.sync(&c.audio.fx);
-            let lat = v.chain.lat as i64;
             let zero = c.start as f64 * spf;
+            let place =
+                |at: i64, len: usize| Place { owner: &c.id, frame: (at as f64 - zero) / spf, per: 1.0 / spf, len, patient: ctx.patient };
+            let changed = v.chain.sync(&c.audio.fx, place(t, n));
+            let lat = v.chain.lat as i64;
             let mut win = Window::new(&src, ctx);
             let (mut x, mut y) = (std::mem::take(&mut self.tl), std::mem::take(&mut self.tr));
             if (changed || v.next != Some(t)) && !v.chain.is_empty() {
@@ -358,14 +363,16 @@ impl Mixer {
                 y.resize(BLOCK, 0.0);
                 for i in (1..=(lat + 3 * BLOCK as i64).div_ceil_(BLOCK as i64)).rev() {
                     let at = t - i * BLOCK as i64;
+                    v.chain.sync(&c.audio.fx, place(at, BLOCK));
                     source(&mut v, p, c, m, &mut win, ((at + lat) as f64 - zero).round() as i64, fps, &mut x, &mut y);
-                    v.chain.run(&mut x, &mut y);
+                    v.chain.run(&mut x, &mut y, at);
                 }
+                v.chain.sync(&c.audio.fx, place(t, n));
             }
             x.resize(n, 0.0);
             y.resize(n, 0.0);
             source(&mut v, p, c, m, &mut win, ((t + lat) as f64 - zero).round() as i64, fps, &mut x, &mut y);
-            v.chain.run(&mut x, &mut y);
+            v.chain.run(&mut x, &mut y, t);
             v.next = Some(t + n as i64);
             let at = |k: i64| k as f64 / spf - c.start as f64;
             let (g0, g1) = (db(c.audio.gain.at(at(t))), db(c.audio.gain.at(at(t + n as i64))));
@@ -579,6 +586,53 @@ mod tests {
             let d = dirt(&x, &[440.0 * rate]);
             assert!(d < -30.0, "played at {rate}: {d:.1} dB");
         }
+    }
+    fn moved(kind: &str, set: &[(&str, f64)], k: &str, a: f64, b: f64) -> AudioFx {
+        let mut f = crate::looks::new_audio_fx(kind);
+        set.iter().for_each(|(k, v)| _ = f.params.insert(k.to_string(), Param::Num(*v)));
+        let key = |t, v| Key { t, v, e: Ease::Linear, s: None };
+        f.params.insert(k.into(), Param::Keys(Arc::new(vec![key(15.0, a), key(150.0, b)])));
+        f
+    }
+    /// Keyframes on sound effects do what they say, and moving settings make no clicks.
+    #[test]
+    fn sound_effects_can_move() {
+        let tone = |t: f64| (t * 440.0 * TAU).sin() * 0.08;
+        let level = |o: &[f64], t: f64| {
+            let o = &o[(t * SR) as usize..][..4800];
+            (o.iter().map(|v| v * v).sum::<f64>() / 4800.0).sqrt() * 2f64.sqrt() / 0.08
+        };
+        // The edge of a wave: a click bends it far more than the tone itself does.
+        let bend = |o: &[f64]| o[9600..270000].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max);
+        let own = (440.0 * TAU / SR).powi(2) * 0.08;
+        // One channel in the middle of two is a little quieter.
+        let plain = level(&play("move-none", &tone, &|_| {}, 1.0), 1.0);
+        for (n, f, loud) in [
+            ("makeup", moved("comp", &[("threshold", 0.0), ("ratio", 1.0)], "makeup", 0.0, 12.0), 4.0),
+            ("eq", moved("eq", &[("p1f", 440.0)], "p1g", 0.0, 12.0), 4.0),
+            ("drive", moved("limiter", &[("ceiling", 0.0)], "drive", 0.0, 12.0), 4.0),
+            ("echo", moved("delay", &[("feedback", 0.0)], "mix", 0.0, 100.0), 0.0),
+            ("echo time", moved("delay", &[("mix", 100.0), ("feedback", 0.0)], "time", 100.0, 600.0), 0.0),
+            ("hall", moved("reverb", &[], "mix", 0.0, 100.0), 0.0),
+        ] {
+            let o = play(&format!("move-{}", n.replace(' ', "-")), &tone, &|c| c.audio.fx.push(f.clone()), 1.0);
+            let (from, to) = (level(&o, 0.3) / plain, level(&o, 5.6) / plain);
+            assert!((from - 1.0).abs() < 0.05 || n == "echo time", "{n} begins at {from}");
+            assert!(loud == 0.0 || (to / loud - 1.0).abs() < 0.05, "{n} ends at {to}");
+            let b = bend(&o) / own / plain / to.max(1.0);
+            assert!(b < 1.6, "{n} clicks: {b}");
+        }
+    }
+    /// A plug-in that is not on this PC changes nothing and stops nothing.
+    #[test]
+    fn missing_plug_in_is_left_out() {
+        let tone = |t: f64| (t * 440.0 * TAU).sin() * 0.5;
+        let plug = Plug { uid: "nobody has this".into(), name: "Gone".into(), ..Default::default() };
+        let f = AudioFx { kind: "vst3".into(), enabled: true, plug: Some(Arc::new(plug)), ..crate::looks::new_audio_fx("comp") };
+        let (a, b) = (play("with", &tone, &|c| c.audio.fx.push(f.clone()), 1.0), play("without", &tone, &|_| {}, 1.0));
+        assert_eq!(a, b);
+        let t = serde_json::to_string(&f).unwrap();
+        assert_eq!(serde_json::from_str::<AudioFx>(&t).unwrap(), f);
     }
     #[test]
     fn tape_speed_makes_no_false_tones() {

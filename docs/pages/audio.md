@@ -51,6 +51,22 @@ The {u:Master} strip shows loudness in LUFS, which is how platforms measure volu
 
 Each effect is described in [Audio effects](#audio-effects).
 
+## Use your own plug-ins
+
+Many makers offer sound effects as VST3 plug-ins, free and paid. You can use them on a clip, a track or the whole mix, next to the built-in effects.
+
+1. Install the plug-in with its own installer. Motion Picture Pro looks in the usual folder, `C:\Program Files\Common Files\VST3`.
+2. In the {u:Audio} settings of a clip, or behind **FX** in the mixer, choose {u:Add effect} > {u:Plug-in…}. The first time, it takes a moment to look at every plug-in.
+3. Pick one. {u:Open its window} shows the plug-in as its maker designed it, with its presets.
+
+Settings that you change in its window appear in the panel too. Click the diamond beside one to [animate it](#motion--animate-with-keyframes). The button beside it lists all the others.
+
+- **It isn't in the list:** open {m:File > Plug-ins…}. {u:Files that can't be used} says why, and under {u:Folders} you can add another folder.
+- **A plug-in crashes:** the editor and your project are safe, because plug-ins run on their own. The sound goes on without it until you click {u:Start it again}.
+- **A project from another PC:** if a plug-in is missing, its settings are kept, and the sound plays without it. Before you export, install it or turn it off.
+
+Only 64-bit VST3 effects work. Older VST2 plug-ins, and instruments that make notes, don't.
+
 ## Record a voice-over
 
 1. Put the playhead where you want to start.

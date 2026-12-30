@@ -751,17 +751,8 @@ impl App {
         let f = self.playhead();
         self.patch(label, std::slice::from_ref(id), false, |c| {
             let t = (f - c.start) as f64;
-            let Some(q) = p.0(c) else { return };
-            match q {
-                Param::Num(v) => *q = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease, s: None }])),
-                Param::Keys(k) => match k.iter().position(|k| (k.t - t).abs() < 0.5) {
-                    Some(i) if k.len() == 1 => *q = Param::Num(k[i].v),
-                    Some(i) => _ = Arc::make_mut(k).remove(i),
-                    None => {
-                        let v = q.at(t);
-                        q.set_key(t, v, Ease::Ease);
-                    }
-                },
+            if let Some(q) = p.0(c) {
+                q.toggle_key(t);
             }
         });
     }

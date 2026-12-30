@@ -33,6 +33,9 @@ mod paint;
 mod perf;
 mod plan;
 mod player;
+mod plughost;
+mod plugs;
+mod plugtest;
 mod prefs;
 mod previews;
 mod record;
@@ -46,6 +49,7 @@ mod stretch;
 mod time;
 mod ui;
 mod vision;
+mod vst;
 mod work;
 mod xmeml;
 
@@ -83,6 +87,12 @@ fn main() {
     if args.first().is_some_and(|a| a == "--helper") {
         return ai::helper();
     }
+    // The process that runs plug-ins, and the one that looks what a file offers.
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("--plugins"), Some(f)) => return plughost::host(f),
+        (Some("--plugin-scan"), Some(f)) => return plughost::scan(f),
+        _ => {}
+    }
     let tmp = std::env::temp_dir();
     let r = match args.first().map(String::as_str) {
         Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
@@ -100,6 +110,8 @@ fn main() {
                 Err(_) => motion::stabilize(&m, &args[2], 18, true, &t),
             }
         }),
+        // --plugin-test folder: tries the plug-ins of a folder.
+        Some("--plugin-test") => plugtest::run(&args[1]),
         // --record folder: records two seconds of the screen in every way there is.
         Some("--record") => record::test(args[1].as_ref()),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.

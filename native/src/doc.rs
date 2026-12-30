@@ -50,6 +50,14 @@ impl Doc {
         self.last = Some(Instant::now());
         r
     }
+    /// Adds to the last step what belongs to it but came later, and gives it a new name. Says no when that step was another one.
+    pub fn amend(&mut self, label: &str, new: &str, f: impl FnOnce(&mut Project)) -> bool {
+        let Some(l) = self.past.last_mut().filter(|l| l.label == label) else { return false };
+        l.label = new.into();
+        f(Arc::make_mut(&mut self.p));
+        self.dirty = true;
+        true
+    }
     /// A drag: begin, change against the starting state again and again, then commit or cancel.
     pub fn begin(&mut self, label: &str) {
         self.commit();

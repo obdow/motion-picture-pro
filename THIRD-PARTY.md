@@ -29,6 +29,7 @@ Motion Picture Pro is licensed under GPL-3.0-or-later. It ships with, or is buil
 | fontdb, harfrust, skrifa, unicode-bidi and similar | Text in all languages | MIT, Apache-2.0 |
 | ort, libloading | Connect to ONNX Runtime and sherpa-onnx | MIT or Apache-2.0, ISC |
 | ureq, rustls, aws-lc, webpki-roots | Downloads of optional speech models | MIT, Apache-2.0, ISC; the certificate list is under CDLA-Permissive-2.0 |
+| vst3 (coupler-rs), made from Steinberg's VST3 SDK 3.8 | Runs sound plug-ins | MIT or Apache-2.0, MIT. VST is a registered trademark of Steinberg Media Technologies GmbH |
 | bzip2, tar, roxmltree, serde, windows-sys | Archives, files, Windows functions | MIT or Apache-2.0, bzip2 license |
 
 `native/licenses.py` checks the license of every library that is built in, stops the build at one that nobody has checked, and collects all their texts into `LICENSES.txt` beside the program.

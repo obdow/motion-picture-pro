@@ -27,6 +27,8 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [Presets, mix, blend mode and handles in the picture](#effects--drag-an-effect-in-the-picture) for effects, new settings for the older ones, and your own presets
 - [Steadier stabilizing](#motion--steady-a-shaky-clip) and [cleaner frames in between](#motion--smoother-slow-motion) for slow motion, both with the full color depth of your footage. Clips you processed earlier stay as they were until you do it again.
 - [Color nodes](#color--build-a-grade-from-several-nodes): build a grade from steps in a row, side by side or in layers, each with its own mask
+- [VST3 plug-ins](#audio--use-your-own-plug-ins) for sound: on clips, tracks and the whole mix, with their own windows
+- Keyframes for every setting of the sound effects
 - [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
 - A new logo
 
@@ -104,5 +106,5 @@ First release.
 - Graphics and disk use are read from Windows and haven't been tested on many PCs yet. If a graph is missing, everything else still works.
 - Erase works best with a steady camera. See [Erase an object](#masks--erase-an-object).
 - The preview can't show HDR.
-- Audio plug-ins (VST) and video effect plug-ins aren't supported.
+- Video effect plug-ins aren't supported. Sound plug-ins have been tried with only a few makers' work on Windows.
 - The app doesn't update itself. Install new versions by hand.

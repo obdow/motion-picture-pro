@@ -27,6 +27,7 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
 | `nodes.rs` | How the nodes of a grade are joined |
 | `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
+| `plugs.rs`, `plughost.rs`, `vst.rs` | Sound plug-ins: the editor's side, the process that runs them, and VST3 itself |
 | `export.rs`, `settings.rs` | Export |
 | `ai.rs`, `vision.rs`, `erase.rs`, `speech.rs` | AI tools, run in processes of their own |
 | `smart.rs`, `masks.rs`, `captions.rs`, `hear.rs`, `record.rs`, `share.rs`, `xmeml.rs` | The larger tools |
