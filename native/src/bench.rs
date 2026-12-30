@@ -372,6 +372,10 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
             test(&format!("H.265 {}", c.name()), Settings { chroma: c, height: 360, vc: Vc::Hevc, effort: Effort::Fast, ..d() })?;
         }
     }
+    if quick {
+        let (n, wrong) = speeds(&progs, footage, dir)?;
+        check("Changed speeds show the right frames", wrong.is_empty(), if wrong.is_empty() { format!("{n} frames") } else { wrong });
+    }
     // Canceling leaves nothing behind.
     let j = Job::default();
     j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -382,6 +386,62 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
     _ = std::fs::remove_dir(dir);
     println!("Memory at most: {:.0} MB", memory().1);
     if bad > 0 { Err(format!("{bad} checks failed")) } else { Ok(()) }
+}
+
+/// Exports clips that are slower, faster, backward and with a ramp. Returns how many frames there were, and the wrong ones.
+fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i64, String)> {
+    let mut p = project(media::probe(footage)?);
+    let s = p.seq_mut();
+    let f = s.fps.val();
+    // Name, speed, backward
+    let kinds = [
+        ("half", 0.5, false),
+        ("odd", 0.37, false),
+        ("double", 2.0, false),
+        ("back", 1.0, true),
+        ("back fast", 1.5, true),
+        ("ramp", 0.0, false),
+    ];
+    for t in &mut s.tracks {
+        let t = Arc::make_mut(t);
+        let Some(first) = t.clips.first().cloned() else { continue };
+        t.clips = kinds
+            .iter()
+            .enumerate()
+            .map(|(i, (_, speed, back))| {
+                let mut c = Clip { start: i as i64 * 40, dur: 40, src_in: (30 + i * 70) as f64 / f, reverse: *back, ..first.copy() };
+                if *speed > 0.0 {
+                    c.speed = Param::Num(*speed)
+                } else {
+                    c.ramp("hero")
+                }
+                Arc::new(c)
+            })
+            .collect();
+    }
+    let p = Arc::new(p);
+    let (s, out) = (p.seq().clone(), dir.join("speeds.mp4").to_string_lossy().into_owned());
+    export::run(progs, &order(&p, Settings { height: 270, ..Default::default() }, &out, s.duration()), &Job::default())?;
+    let mut v = Reading::new(progs, &out, Some(s.fps))?;
+    let clips = &s.tracks.iter().find(|t| t.kind == TrackKind::Video && !t.clips.is_empty()).ok_or("no clips")?.clips;
+    let mut wrong = vec![];
+    for n in 0..s.duration() {
+        let (c, got) = (&clips[n as usize / 40], v.at(n));
+        // Files round their times, so at the border between two frames of the film either one is right.
+        let t = c.source_time((n - c.start) as f64, f) * f;
+        if got != Some((t - 0.05).floor() as i64) && got != Some((t + 0.05).floor() as i64) {
+            wrong.push(format!("{} {}: {got:?}, not {t:.2}", kinds[n as usize / 40].0, n % 40));
+        }
+    }
+    _ = std::fs::remove_file(&out);
+    Ok((
+        s.duration(),
+        format!(
+            "{}{}",
+            wrong.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
+            if wrong.len() > 8 { format!(" and {} more", wrong.len() - 8) } else { String::new() }
+        ),
+    ))
 }
 
 /// Runs every AI tool once on a short piece of film and sound.

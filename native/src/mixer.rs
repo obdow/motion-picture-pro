@@ -2,9 +2,10 @@
 use crate::dsp::{Chain, SR, db, noise_print};
 use crate::media::AudioReader;
 use crate::model::*;
+use crate::stretch::{Stretch, tape};
 use std::collections::HashMap;
-use std::f64::consts::{FRAC_PI_2, TAU};
-use std::sync::{Arc, LazyLock, Mutex, RwLock, TryLockError};
+use std::f64::consts::FRAC_PI_2;
+use std::sync::{Arc, Mutex, RwLock, TryLockError};
 
 pub const BLOCK: usize = 1024;
 const SECOND: i64 = 48000;
@@ -72,10 +73,6 @@ impl<'a> Window<'a> {
         }
         let o = i.rem_euclid(SECOND) as usize * 2;
         self.data.get(o..o + 2).map_or([0.0; 2], |s| [s[0], s[1]])
-    }
-    fn mono(&mut self, i: i64) -> f64 {
-        let [a, b] = self.at(i);
-        (a + b) as f64
     }
 }
 type Print = Arc<Vec<f64>>;
@@ -182,79 +179,6 @@ impl Ctx {
     }
 }
 
-const W: usize = 2048;
-const HS: i64 = 1024;
-static HANN: LazyLock<Vec<f32>> = LazyLock::new(|| (0..W).map(|i| (0.5 - 0.5 * (TAU * i as f64 / W as f64).cos()) as f32).collect());
-/// Changes the speed but not the pitch, along any curve. Overlaps short pieces where they fit together best.
-struct Stretch {
-    out: Vec<[f32; 2]>,
-    k: Option<i64>,
-    prev: Option<i64>,
-}
-impl Default for Stretch {
-    fn default() -> Self {
-        Stretch { out: vec![[0.0; 2]; W], k: None, prev: None }
-    }
-}
-impl Stretch {
-    fn run(&mut self, src: &mut Window, map: &dyn Fn(i64) -> f64, t: i64, l: &mut [f32], r: &mut [f32]) {
-        for i in 0..l.len() {
-            let s = t + i as i64;
-            let k = s.div_euclid(HS);
-            if self.k != Some(k) {
-                if self.k != Some(k - 1) {
-                    self.out.fill([0.0; 2]);
-                    self.prev = None;
-                    self.hop(src, map, k - 1);
-                }
-                self.hop(src, map, k);
-                self.k = Some(k);
-            }
-            [l[i], r[i]] = self.out[(s - k * HS) as usize];
-        }
-    }
-    fn hop(&mut self, src: &mut Window, map: &dyn Fn(i64) -> f64, k: i64) {
-        let x = k * HS;
-        let a = map(x + HS);
-        let dir = if map(x + HS + 64) >= a { 1 } else { -1 };
-        let mut base = a.round() as i64 - dir * HS;
-        if let Some(prev) = self.prev {
-            // How the last piece would go on, compared with places near the wanted one.
-            let nat = prev + dir * HS;
-            let mut want = [0f64; HS as usize / 6 + 1];
-            for (n, w) in want.iter_mut().enumerate() {
-                *w = src.mono(nat + dir * n as i64 * 6);
-            }
-            let (mut best, mut at) = (f64::MIN, 0);
-            for (range, step, every) in [(480, 24, 2), (24, 3, 1)] {
-                let c = at;
-                let mut o = c - range;
-                while o <= c + range {
-                    let (mut xy, mut yy) = (0.0, 1e-6);
-                    for (n, u) in want.iter().enumerate().step_by(every).filter(|(n, _)| (*n as i64) * 6 < HS) {
-                        let v = src.mono(base + o + dir * n as i64 * 6);
-                        xy += u * v;
-                        yy += v * v;
-                    }
-                    let q = xy / f64::sqrt(yy);
-                    if q > best {
-                        (best, at) = (q, o);
-                    }
-                    o += step;
-                }
-            }
-            base += at;
-        }
-        self.prev = Some(base);
-        self.out.copy_within(HS as usize.., 0);
-        self.out[HS as usize..].fill([0.0; 2]);
-        for (j, o) in self.out.iter_mut().enumerate() {
-            let [a, b] = src.at(base + dir * j as i64);
-            o[0] += a * HANN[j];
-            o[1] += b * HANN[j];
-        }
-    }
-}
 #[derive(Default)]
 struct Voice {
     chain: Chain,
@@ -505,19 +429,25 @@ fn source(v: &mut Voice, p: &Project, c: &Clip, m: &Media, w: &mut Window, o: i6
         l.fill(0.0);
         r.fill(0.0);
     } else {
-        let map = |x: i64| c.source_time(x as f64 / spf, fps) * SR;
-        let (a, b) = (map(o), map(o + n as i64));
-        let rate = (b - a).abs() / n as f64;
-        if c.audio.preserve_pitch && rate > 0.2 && rate < 5.0 {
-            v.stretch.run(w, &map, o, l, r);
+        let end = (p.length(m) * SR) as i64;
+        let mut at = |i: i64| if i < end { w.at(i) } else { [0.0; 2] };
+        let map = |x: f64| c.source_time(x / spf, fps) * SR;
+        let (a, b) = (map(o as f64), map((o + n as i64) as f64));
+        let rate = (b - a) / n as f64;
+        if c.audio.preserve_pitch && rate.abs() < 32.0 {
+            let mut read = |from: i64, back: bool, d: &mut [[f32; 2]]| {
+                let dir = if back { -1 } else { 1 };
+                d.iter_mut().enumerate().for_each(|(i, d)| *d = at(from + dir * i as i64));
+            };
+            v.stretch.run(&mut read, &map, o, l, r);
+            // A picture that almost stands still makes no sound.
+            let g = (rate.abs() as f32 / 0.03).min(1.0);
+            if g < 1.0 {
+                l.iter_mut().chain(r.iter_mut()).for_each(|s| *s *= g);
+            }
         } else {
             for i in 0..n {
-                let q = a + (b - a) * i as f64 / n as f64;
-                let j = q.floor();
-                let f = (q - j) as f32;
-                let (x, y) = (w.at(j as i64), w.at(j as i64 + 1));
-                l[i] = x[0] * (1.0 - f) + y[0] * f;
-                r[i] = x[1] * (1.0 - f) + y[1] * f;
+                [l[i], r[i]] = tape(&mut at, a + rate * i as f64, rate);
             }
         }
     }
@@ -530,5 +460,137 @@ fn source(v: &mut Voice, p: &Project, c: &Clip, m: &Media, w: &mut Window, o: i6
             };
             (*l, *r) = (x, x);
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stretch::Tape;
+    use std::f64::consts::TAU;
+    const LONG: usize = 6;
+    /// Writes a recording of six seconds and plays it as one clip. Returns the left channel.
+    fn play(name: &str, sound: &dyn Fn(f64) -> f64, change: &dyn Fn(&mut Clip), rate: f64) -> Vec<f64> {
+        let file = std::env::temp_dir().join(format!("mpp-speed-{name}-{}.wav", std::process::id()));
+        let data: Vec<u8> =
+            (0..LONG * 48000).flat_map(|i| ((sound(i as f64 / SR).clamp(-1.0, 1.0) * 32000.0) as i16).to_le_bytes()).collect();
+        let mut w = b"RIFF".to_vec();
+        w.extend((data.len() as u32 + 36).to_le_bytes());
+        w.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        w.extend(48000u32.to_le_bytes());
+        w.extend(96000u32.to_le_bytes());
+        w.extend(b"\x02\0\x10\0data");
+        w.extend((data.len() as u32).to_le_bytes());
+        w.extend(data);
+        std::fs::write(&file, w).unwrap();
+        let mut p = Project::new("x");
+        let mut m = crate::media::probe(&file.to_string_lossy()).unwrap();
+        m.id = "m".into();
+        p.media.insert(m.id.clone(), Arc::new(m));
+        let mut c = Clip { id: "c".into(), media_id: Some("m".into()), dur: LONG as i64 * 30, ..Default::default() };
+        change(&mut c);
+        let total = c.dur as f64 / 30.0 * SR;
+        let t = p.seq_mut().tracks.iter_mut().find(|t| t.kind == TrackKind::Audio).unwrap();
+        Arc::make_mut(t).clips.push(Arc::new(c));
+        let s = p.seq().clone();
+        let ctx = Ctx::new(Arc::new(p), true);
+        let (mut x, mut tape, mut pos, mut out) = (Mixer::default(), Tape::default(), 0.0, vec![]);
+        while pos < total {
+            out.extend(tape.next(pos, rate, BLOCK, &mut |f, d| x.mix(&ctx, &s, f, d)).iter().map(|s| s[0] as f64));
+            pos += BLOCK as f64 * rate;
+        }
+        _ = std::fs::remove_file(file);
+        out
+    }
+    fn at_speed(v: f64) -> impl Fn(&mut Clip) {
+        move |c| {
+            c.speed = v.into();
+            c.dur = (LONG as f64 * 30.0 / v).floor() as i64;
+        }
+    }
+    /// How much of a second of sound is something else than the wanted tones, in dB.
+    fn dirt(x: &[f64], tones: &[f64]) -> f64 {
+        const N: usize = 32768;
+        let from = x.len() / 2 - N / 2;
+        let mut re: Vec<f64> =
+            x[from..from + N].iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (TAU * i as f64 / N as f64).cos())).collect();
+        let mut im = vec![0.0; N];
+        crate::dsp::Fft::new(N).run(&mut re, &mut im, false);
+        let (mut good, mut bad) = (1e-12, 1e-12);
+        for k in 0..N / 2 {
+            let (f, e) = (k as f64 * SR / N as f64, re[k] * re[k] + im[k] * im[k]);
+            if tones.iter().any(|t| (t - f).abs() < 12.0) { good += e } else { bad += e }
+        }
+        10.0 * f64::log10(bad / good)
+    }
+    #[test]
+    fn changed_speed_keeps_music_clean() {
+        const CHORD: [f64; 5] = [110.0, 164.8, 261.6, 329.6, 523.3];
+        let chord = |t: f64| CHORD.iter().map(|f| (TAU * f * t).sin()).sum::<f64>() * 0.12;
+        for v in [0.25, 0.5, 0.8, 1.25, 2.0, 3.0] {
+            let d = dirt(&play("chord", &chord, &at_speed(v), 1.0), &CHORD);
+            assert!(d < -20.0, "at speed {v}: {d:.1} dB");
+        }
+        let back = |c: &mut Clip| {
+            at_speed(0.5)(c);
+            c.reverse = true;
+        };
+        let d = dirt(&play("back", &chord, &back, 1.0), &CHORD);
+        assert!(d < -20.0, "backward: {d:.1} dB");
+    }
+    #[test]
+    fn changed_speed_keeps_every_beat_in_place() {
+        // A short knock four times a second.
+        let knock = |t: f64| {
+            let u = (t - 0.04).rem_euclid(0.25);
+            (TAU * 900.0 * u).sin() * (-u * 200.0).exp() * 0.8
+        };
+        for v in [0.25, 0.5, 0.8, 1.25, 2.0, 3.0] {
+            let x = play("knock", &knock, &at_speed(v), 1.0);
+            let (mut got, mut last): (Vec<usize>, usize) = (vec![], 0);
+            for i in (0..x.len()).filter(|i| x[*i].abs() > 0.12) {
+                if got.is_empty() || i - last > 500 {
+                    got.push(i);
+                }
+                last = i;
+            }
+            let want: Vec<f64> = (0..LONG * 4).map(|i| (0.04 + i as f64 * 0.25) / v * SR).collect();
+            assert_eq!(got.len(), want.len(), "beats at speed {v}");
+            for (g, w) in got.iter().zip(&want) {
+                assert!((*g as f64 - w).abs() < 0.004 * SR, "at speed {v}: a beat at {g}, not {w:.0}");
+            }
+        }
+    }
+    #[test]
+    fn ramps_and_fast_playback_do_not_click() {
+        let tone = |t: f64| (TAU * 440.0 * t).sin() * 0.4;
+        // A sudden jump would stand out in the second difference.
+        let rough = |x: &[f64]| x[4800..x.len() - 9600].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max);
+        for name in ["hero", "bullet", "montage", "jump"] {
+            let ramp = |c: &mut Clip| {
+                c.dur = 60;
+                c.ramp(name);
+            };
+            let r = rough(&play(name, &tone, &ramp, 1.0));
+            assert!(r < 0.03, "{name}: {r:.3}");
+        }
+        for rate in [2.0, 4.0] {
+            let x = play("fast", &tone, &at_speed(0.5), rate);
+            assert!(rough(&x) < 0.4 * rate, "played at {rate}: {:.3}", rough(&x));
+            let d = dirt(&x, &[440.0 * rate]);
+            assert!(d < -30.0, "played at {rate}: {d:.1} dB");
+        }
+    }
+    #[test]
+    fn tape_speed_makes_no_false_tones() {
+        let tape = |c: &mut Clip| {
+            at_speed(2.0)(c);
+            c.audio.preserve_pitch = false;
+        };
+        let x = play("high", &|t| (TAU * 15000.0 * t).sin() * 0.4, &tape, 1.0);
+        let most = x[4800..100000].iter().fold(0f64, |a, b| a.max(b.abs()));
+        assert!(most < 0.002, "{most}");
+        let x = play("low", &|t| (TAU * 440.0 * t).sin() * 0.4, &tape, 1.0);
+        let d = dirt(&x, &[880.0]);
+        assert!(d < -60.0, "{d:.1} dB");
     }
 }

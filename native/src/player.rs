@@ -7,6 +7,7 @@ use crate::gpu::SCREEN;
 use crate::media::{RATE, ReadStats, Res};
 use crate::mixer::{Ctx, Mixer};
 use crate::model::{Fps, Id, Project, Sequence};
+use crate::stretch::Tape;
 use crate::time::sample_of;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
@@ -664,6 +665,7 @@ struct Task {
     pos: f64,
     rate: f64,
     left: Option<i64>,
+    tape: Tape,
 }
 const PIECE: usize = 1024;
 /// A device that plays nothing for this long is given up.
@@ -688,9 +690,11 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
             // Faster or slower playback changes the pitch, like tape.
             let span = PIECE as f64 * t.rate;
             let first = t.pos.floor() as i64;
-            let n = if t.rate == 1.0 { PIECE } else { span.ceil() as usize + 2 };
-            wide.resize(n * 2, 0f32);
-            mixer.mix(ctx, &seq, first, &mut wide);
+            let sound = t.tape.next(t.pos, t.rate, PIECE, &mut |from, d| {
+                wide.resize(d.len(), 0f32);
+                mixer.mix(ctx, &seq, from, d);
+                wide.copy_from_slice(d);
+            });
             if t.left.is_none() {
                 let l: Vec<f32> = wide.iter().step_by(2).copied().collect();
                 let r: Vec<f32> = wide.iter().skip(1).step_by(2).copied().collect();
@@ -702,15 +706,8 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
                     q.pop_front();
                 }
             }
-            for i in 0..PIECE {
-                for c in 0..2 {
-                    let v = if t.rate == 1.0 {
-                        wide[i * 2 + c]
-                    } else {
-                        let x = t.pos.fract() + i as f64 * t.rate;
-                        let (k, u) = (x as usize, x.fract() as f32);
-                        wide[k * 2 + c] * (1.0 - u) + wide[k * 2 + 2 + c] * u
-                    };
+            for (i, s) in sound.iter().enumerate() {
+                for v in s {
                     // A bit of scrubbed sound fades in and out, so that it does not click.
                     let fade = t.left.map_or(1.0, |l| {
                         let left = (l - i as i64).max(0) as f32;
@@ -785,7 +782,7 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
             seen = (-1, Instant::now());
             // Enough to start with. The rest follows while it plays.
             let (tx, rx) = rtrb::RingBuffer::new(PIECE * 2 * 3);
-            let mut t = Task { out: tx, pos: from as f64, rate, left: only };
+            let mut t = Task { out: tx, pos: from as f64, rate, left: only, tape: Tape::default() };
             if only.is_none() {
                 loud = Loudness::default();
             }

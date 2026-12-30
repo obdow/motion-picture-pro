@@ -7,6 +7,7 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 
 - It's a normal Windows program now. Version 1 carried a whole web browser inside.
 - The sound sets the pace of playback. When a section is too heavy, pictures are skipped, and picture and sound stay together.
+- Slower and faster clips sound much cleaner. Music stays in tune without wobbling, and no beat is doubled or lost.
 - The preview gets smaller by itself while playback struggles, and returns to your chosen quality when you pause.
 - The window only redraws when something changes, which leaves more of your PC for the video.
 - The installer is about a quarter smaller.

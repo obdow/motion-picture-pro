@@ -38,6 +38,7 @@ mod share;
 mod sherpa;
 mod smart;
 mod speech;
+mod stretch;
 mod time;
 mod ui;
 mod vision;

@@ -80,6 +80,7 @@ The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows on
 
 - The engine (`model`, `ops`, `plan`, `compose`, `player`, `export`, `mixer`) does not know the interface (`ui/`). Keep it that way: egui, the interface library, is the youngest part and may have to be replaced one day.
 - Sound is the clock. Pictures that come too late are skipped, never the sound.
+- `src/stretch.rs` changes the speed of sound. The tests in `mixer.rs` measure tones, count beats and look for clicks at many speeds. Mix sound without gaps: a jump makes effects and changed speeds start over, which clicks and costs time.
 - `src/shaders.wgsl` uses the formulas of `src/render/glsl.ts`. The effects are translated from `src/render/effects.ts` by `port-effects.mjs`. Keep them equal, and run `compare.mjs` after changes.
 - Windows compiles the graphics programs with Microsoft's old compiler (FXC). It computes both sides of most conditions, so one program with many options becomes huge: the first `pack` took 13 seconds to compile and came out wrong on Windows' software graphics, while Linux showed nothing. Use `override` constants and several small programs. `MPP_HLSL=folder cargo test every_program` writes what the compiler gets.
 - `src/pack.rs` packs pictures for the encoder on the graphics chip and compares some of them with the processor's result. When they differ, the export starts again with the processor. Keep that check, and keep both versions of the formulas equal.
