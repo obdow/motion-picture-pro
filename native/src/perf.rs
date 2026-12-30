@@ -5,7 +5,7 @@ use crate::feed::{FeedOpts, Feeder};
 use crate::gpu::SCREEN;
 use crate::model::*;
 use crate::ops::Ids;
-use crate::plan::View;
+use crate::plan::{View, Which};
 use eframe::wgpu;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -249,7 +249,7 @@ impl App {
         let (p, s) = (&self.doc.p, self.seq());
         let mut seen = HashSet::new();
         let big = |m: &Media| m.bit_depth > 8.0 || m.width * m.height > 2.3e6 || m.fps.val() > 50.0;
-        p.needs(s, self.playhead(), None)
+        p.needs(s, self.playhead(), Which::All)
             .into_iter()
             .filter(|n| !n.side && n.media.kind == MediaKind::Video && !n.media.path.is_empty() && big(&n.media))
             .filter(|n| !self.proxies.contains_key(&n.media.id) && seen.insert(n.media.id.clone()))
@@ -354,13 +354,13 @@ fn find(
     }
     let mut c = Compositor::new(progs);
     let mut fd = Feeder::new(8);
-    let get = fd.get(&p.needs(s, f, None), feed);
+    let get = fd.get(&p.needs(s, f, Which::All), feed);
     let target = gpu.target(16, 16, SCREEN);
     let mut time = |s: &Sequence| {
         let mut l: Vec<f64> = (0..6)
             .map(|_| {
                 let t = Instant::now();
-                let pic = c.frame(p, s, f, w, h, &get, &Opts::default(), None);
+                let pic = c.frame(p, s, f, w, h, &get, &Opts::default(), Which::All);
                 c.finish(&pic, &target, "#000000", false, false);
                 c.submit();
                 // Reading a picture back waits until the chip is done.
@@ -432,10 +432,10 @@ fn find(
         }
         let mut fd = Feeder::new(4);
         let end = (c.end() - 1).min(f + 24);
-        fd.get(&p.needs(&only, f.min(end), None), feed);
+        fd.get(&p.needs(&only, f.min(end), Which::All), feed);
         let (t, n) = (Instant::now(), (end - f).max(1));
         for i in 1..=n {
-            fd.get(&p.needs(&only, f + i, None), feed);
+            fd.get(&p.needs(&only, f + i, Which::All), feed);
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
         if ms <= budget * 0.8 {

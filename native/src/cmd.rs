@@ -613,7 +613,10 @@ impl App {
         if ids.is_empty() {
             return self.say("Select a video clip first");
         }
+        let one = ids.first().cloned();
         self.patch(&format!("Add {}", d.name), &ids, false, |c| c.effects.push(looks::new_effect(kind)));
+        let new = one.and_then(|c| self.seq().clip(&c)?.effects.last().map(|e| e.id.clone()));
+        self.ui.sel_fx = new.filter(|_| !d.grips.is_empty());
         self.ui.tab = Tab::Effects;
     }
     pub fn select_all(&mut self) {

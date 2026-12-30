@@ -4,6 +4,7 @@ pub mod color;
 pub mod curves;
 pub mod deliver;
 pub mod dialogs;
+pub mod effects;
 pub mod icons;
 pub mod inspector;
 pub mod kit;

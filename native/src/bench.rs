@@ -6,6 +6,7 @@ use crate::gpu::{Gpu, SCREEN};
 use crate::media::{self, AudioReader, RATE, Res, VideoReader};
 use crate::model::*;
 use crate::ops::Place;
+use crate::plan::Which;
 use crate::settings::*;
 use crate::time::sample_of;
 use std::sync::Arc;
@@ -83,12 +84,12 @@ fn decode(m: &Media, hw: bool) -> Res<(f64, &'static str, f64)> {
 fn draw(progs: &Arc<Programs>, p: &Project) -> Res<f64> {
     let s = p.seq().clone();
     let mut feed = Feeder::new(4);
-    let got: Vec<Pictures> = (0..4).map(|i| feed.get(&p.needs(&s, i, None), &FeedOpts { hw: true, ..Default::default() })).collect();
+    let got: Vec<Pictures> = (0..4).map(|i| feed.get(&p.needs(&s, i, Which::All), &FeedOpts { hw: true, ..Default::default() })).collect();
     let mut d = Compositor::new(progs.clone());
     let to = progs.gpu.target(1280, 720, SCREEN);
     let wait = || _ = progs.gpu.device.poll(eframe::wgpu::PollType::wait_indefinitely());
     let mut one = |i: usize| {
-        let pic = d.frame(p, &s, i as i64 % 4, 1280, 720, &got[i % 4], &Opts::default(), None);
+        let pic = d.frame(p, &s, i as i64 % 4, 1280, 720, &got[i % 4], &Opts::default(), Which::All);
         d.finish(&pic, &to, &s.bg, s.hdr, false);
         d.submit();
         d.trouble.take().map_or(Ok(()), Err)
@@ -206,9 +207,9 @@ impl Reading {
         Ok(Reading { p, s, feed: Feeder::new(4), draw: Compositor::new(progs.clone()), to: progs.gpu.target(Self::W, h, SCREEN) })
     }
     fn at(&mut self, f: i64) -> Option<i64> {
-        let got = self.feed.get(&self.p.needs(&self.s, f, None), &FeedOpts { hw: true, ..Default::default() });
+        let got = self.feed.get(&self.p.needs(&self.s, f, Which::All), &FeedOpts { hw: true, ..Default::default() });
         let (w, h) = (self.to.width(), self.to.height());
-        let pic = self.draw.frame(&self.p, &self.s, f, w, h, &got, &Opts::default(), None);
+        let pic = self.draw.frame(&self.p, &self.s, f, w, h, &got, &Opts::default(), Which::All);
         self.draw.finish(&pic, &self.to, "#000000", false, false);
         self.draw.submit();
         number(&self.draw.gpu.read(&self.to), w as usize, h as usize)

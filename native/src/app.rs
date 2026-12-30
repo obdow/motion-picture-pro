@@ -94,6 +94,9 @@ pub struct Ui {
     pub sel_trans: Option<Id>,
     pub sel_media: HashSet<Id>,
     pub sel_mask: Option<Id>,
+    /// The effect whose handles are in the picture.
+    pub sel_fx: Option<Id>,
+    pub copied_fx: Vec<Effect>,
     /// The title that is written on the picture right now.
     pub typing: Option<crate::ui::typing::Typing>,
     /// Chosen letters of a title: where the choice began, and where the cursor is.
@@ -161,6 +164,8 @@ impl Default for Ui {
             sel_trans: None,
             sel_media: HashSet::new(),
             sel_mask: None,
+            sel_fx: None,
+            copied_fx: vec![],
             typing: None,
             letters: None,
             cap: Default::default(),

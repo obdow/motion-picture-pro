@@ -19,6 +19,29 @@ struct Slot {
     r: Res<VideoReader>,
     /// Pictures of clips that play backwards, decoded forwards in short runs.
     runs: Vec<(i64, Vec<(f64, Got)>)>,
+    /// Pictures that an effect like echo shows again for some frames.
+    kept: Vec<(f64, Got)>,
+}
+/// Most memory for pictures that are shown again. When it is used up, they are decoded again instead.
+const KEEP: usize = 700 << 20;
+/// Other moments of the same clip share one reader: `clip~effect.3#matte` becomes `clip~effect#matte`.
+fn reader(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    let mut l = key.chars().peekable();
+    let mut past = false;
+    while let Some(c) = l.next() {
+        match c {
+            '~' => past = true,
+            '#' | '/' => past = false,
+            '.' if past => {
+                while l.next_if(|c| c.is_ascii_digit()).is_some() {}
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
 }
 pub struct Feeder {
     slots: HashMap<String, Slot>,
@@ -36,7 +59,7 @@ impl Feeder {
         self.n += 1;
         let n = self.n;
         let mut out = Pictures::new();
-        let mut work: Vec<(&Need, Slot)> = vec![];
+        let mut work: Vec<(String, Vec<&Need>, Slot)> = vec![];
         for d in needs {
             let still = d.media.kind == MediaKind::Image && !d.side;
             if still && let Some(s) = self.stills.get_mut(&d.path) {
@@ -46,34 +69,49 @@ impl Feeder {
             }
             let path = o.proxies.get(&d.media.id).filter(|_| !d.side && !still).unwrap_or(&d.path);
             let sig = format!("{path}|{}|{}", d.side, d.reverse);
-            let s = self.slots.remove(&d.key).filter(|s| s.sig == sig);
+            let key = reader(&d.key);
+            if let Some(w) = work.iter_mut().find(|w| w.0 == key && w.2.sig == sig) {
+                w.1.push(d);
+                continue;
+            }
+            let s = self.slots.remove(&key).filter(|s| s.sig == sig);
             // Helper pictures are small, and a graphics chip can only decode a few videos at once.
-            let s = s.unwrap_or_else(|| Slot { sig, used: n, r: VideoReader::open(path, o.hw && !d.side && !still), runs: vec![] });
-            work.push((d, Slot { used: n, ..s }));
+            let s = s.unwrap_or_else(|| Slot {
+                sig,
+                used: n,
+                r: VideoReader::open(path, o.hw && !d.side && !still),
+                runs: vec![],
+                kept: vec![],
+            });
+            work.push((key, vec![d], Slot { used: n, ..s }));
         }
         // Several videos are decoded at the same time.
-        let got: Vec<Res<Got>> = if work.len() == 1 {
-            work.iter_mut().map(|(d, s)| s.fetch(d)).collect()
+        let got: Vec<Vec<Res<Got>>> = if work.len() == 1 {
+            work.iter_mut().map(|(_, d, s)| s.all(d)).collect()
         } else {
             std::thread::scope(|sc| {
-                let l: Vec<_> = work.iter_mut().map(|(d, s)| sc.spawn(|| s.fetch(d))).collect();
-                l.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("The decoder stopped".into()))).collect()
+                let l: Vec<_> = work.iter_mut().map(|(_, d, s)| (d.len(), sc.spawn(|| s.all(d)))).collect();
+                l.into_iter().map(|(n, h)| h.join().unwrap_or_else(|_| vec![Err("The decoder stopped".into()); n])).collect()
             })
         };
-        for ((d, s), g) in work.into_iter().zip(got) {
-            match g {
-                Ok(g) => {
-                    self.errors.remove(&d.media.id);
-                    if d.media.kind == MediaKind::Image && !d.side {
-                        self.stills.insert(d.path.clone(), (n, g.clone()));
+        for ((key, l, s), got) in work.into_iter().zip(got) {
+            let mut still = false;
+            for (d, g) in l.into_iter().zip(got) {
+                match g {
+                    Ok(g) => {
+                        self.errors.remove(&d.media.id);
+                        if d.media.kind == MediaKind::Image && !d.side {
+                            still = true;
+                            self.stills.insert(d.path.clone(), (n, g.clone()));
+                        }
                         out.insert(d.key.clone(), g);
-                        continue;
                     }
-                    out.insert(d.key.clone(), g);
+                    Err(e) => _ = self.errors.insert(d.media.id.clone(), e),
                 }
-                Err(e) => _ = self.errors.insert(d.media.id.clone(), e),
             }
-            self.slots.insert(d.key.clone(), s);
+            if !still {
+                self.slots.insert(key, s);
+            }
         }
         while self.slots.len() > self.limit {
             let Some(k) = self.slots.iter().filter(|s| s.1.used < n).min_by_key(|s| s.1.used).map(|s| s.0.clone()) else { break };
@@ -97,6 +135,42 @@ impl Feeder {
     }
 }
 impl Slot {
+    /// One picture, or several moments of the same clip.
+    fn all(&mut self, l: &[&Need]) -> Vec<Res<Got>> {
+        if let [d] = l
+            && !d.key.contains('~')
+        {
+            return vec![self.fetch(d)];
+        }
+        let same = |a: f64, b: f64| (a - b).abs() < 1e-5;
+        // In the order of the file, so that nothing has to be decoded twice.
+        let mut order: Vec<usize> = (0..l.len()).collect();
+        order.sort_by(|a, b| l[*a].t.total_cmp(&l[*b].t));
+        let mut out: Vec<Res<Got>> = vec![Err(String::new()); l.len()];
+        for i in order {
+            let d = l[i];
+            let old = self.kept.iter().find(|k| same(k.0, d.t)).map(|k| k.1.clone());
+            out[i] = match old {
+                Some(g) => Ok(g),
+                None => self.fetch(d),
+            };
+            if let Ok(g) = &out[i]
+                && !self.kept.iter().any(|k| same(k.0, d.t))
+            {
+                self.kept.push((d.t, g.clone()));
+            }
+        }
+        // While playing, the latest of them becomes the one before it some frames later.
+        let (lo, hi) = l.iter().fold((f64::MAX, f64::MIN), |(a, b), d| (a.min(d.t), b.max(d.t)));
+        self.kept.retain(|k| k.0 > lo - 1e-5 && k.0 < hi + 1e-5);
+        let size = self.kept.first().map_or(1, |k| k.1.a.width() as usize * k.1.a.height() as usize * 3);
+        let most = (KEEP / size).max(2);
+        if self.kept.len() > most {
+            self.kept.sort_by(|a, b| b.0.total_cmp(&a.0));
+            self.kept.truncate(most);
+        }
+        out
+    }
     fn fetch(&mut self, d: &Need) -> Res<Got> {
         let r = self.r.as_mut().map_err(|e| e.clone())?;
         if !d.reverse {
@@ -121,5 +195,17 @@ impl Slot {
         let l = &self.runs.iter().find(|x| x.0 == k).unwrap().1;
         let i = l.partition_point(|x| x.0 <= d.t + 0.25 / fps).max(1) - 1;
         Ok(l[i].1.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn moments_share_a_reader() {
+        for (key, want) in
+            [("a", "a"), ("a#matte", "a#matte"), ("a~e.12", "a~e"), ("a~e.12#matte", "a~e#matte"), ("a~e.1~f.2/b.5", "a~e~f/b.5")]
+        {
+            assert_eq!(super::reader(key), want);
+        }
     }
 }

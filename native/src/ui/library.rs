@@ -505,6 +505,12 @@ fn groups<'a>(l: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 /// A line that can be dragged, with a button on the right. Says whether it should be added.
 fn effect_line(a: &mut App, ui: &mut Ui, name: &str, d: Dnd, hint: &str, plus: &str) -> bool {
     let r = entry(ui, false, "", name, "", true);
+    if let Dnd::Effect(k) = &d
+        && crate::looks::effect(k).is_some_and(|e| e.heavy)
+    {
+        let x = r.rect.right() - if r.hovered() { 28.0 } else { 7.0 };
+        ui.painter().text(pos2(x, r.rect.center().y), Align2::RIGHT_CENTER, "Heavy", FontId::proportional(11.0), DIM);
+    }
     if r.drag_started() {
         a.ui.dnd = Some(d);
     }
@@ -526,14 +532,19 @@ fn effects(a: &mut App, ui: &mut Ui) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         for g in groups(LOOKS.effects.iter().map(|e| e.cat.as_str())) {
-            let l: Vec<_> = LOOKS.effects.iter().filter(|e| e.cat == g && e.name.to_lowercase().contains(&q)).collect();
+            let l: Vec<_> = LOOKS
+                .effects
+                .iter()
+                .filter(|e| e.cat == g && (e.name.to_lowercase().contains(&q) || q.len() > 2 && e.about.to_lowercase().contains(&q)))
+                .collect();
             if l.is_empty() {
                 continue;
             }
             heading(ui, g);
             for e in l {
-                let hint = "Drag onto a clip, or double-click to add to the selected clip";
-                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), hint, "Add to selected clip") {
+                let heavy = if e.heavy { "\nHeavy: takes a lot of the graphics chip." } else { "" };
+                let hint = format!("{}{heavy}\n\nDrag onto a clip, or double-click to add to the selected clip", e.about);
+                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, "Add to selected clip") {
                     a.add_effect(&e.kind, None);
                 }
             }

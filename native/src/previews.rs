@@ -105,7 +105,12 @@ fn weight(a: &App, p: &Project, c: &Clip, depth: u32) -> f64 {
             w += if m.fps.val() > 50.0 { 0.5 } else { 0.0 };
         }
     }
-    w += c.effects.iter().filter(|e| e.enabled).map(|e| 0.35 * looks::effect(&e.kind).map_or(2, |d| d.passes.len()) as f64).sum::<f64>();
+    w += c
+        .effects
+        .iter()
+        .filter(|e| e.enabled)
+        .map(|e| 0.35 * looks::effect(&e.kind).map_or(2, |d| d.passes.len() + d.heavy as usize * 4 + d.past.is_some() as usize * 3) as f64)
+        .sum::<f64>();
     w += if c.grade.as_ref().is_some_and(|g| g.enabled) { 0.4 } else { 0.0 };
     w += if c.masks.iter().any(|m| m.enabled) { 0.5 } else { 0.0 };
     w += c.matte.as_ref().filter(|m| m.on).map_or(0.0, |m| if m.mode == MatteMode::Blur { 2.2 } else { 1.2 });

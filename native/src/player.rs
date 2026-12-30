@@ -7,6 +7,7 @@ use crate::gpu::SCREEN;
 use crate::media::{RATE, ReadStats, Res};
 use crate::mixer::{Ctx, Mixer};
 use crate::model::{Fps, Id, Project, Sequence};
+use crate::plan::Which;
 use crate::stretch::Tape;
 use crate::time::sample_of;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -488,7 +489,7 @@ fn decode_loop(s: &Shared, out: &Sender<Decoded>) {
                 view = View { size: view.size, sample: view.sample, ..x.2.clone() };
             }
         }
-        let got = feed.get(&view.project.needs(&view.seq, at, None), &view.feed);
+        let got = feed.get(&view.project.needs(&view.seq, at, Which::All), &view.feed);
         {
             let mut st = s.stats.lock().unwrap();
             let now = feed.stats();
@@ -561,7 +562,7 @@ fn draw_loop(
             slot.fresh = true;
         }
         let t = Instant::now();
-        let pic = r.frame(&v.project, &v.seq, d.frame, v.size.0, v.size.1, &d.got, &v.opts, None);
+        let pic = r.frame(&v.project, &v.seq, d.frame, v.size.0, v.size.1, &d.got, &v.opts, Which::All);
         r.finish(&pic, &slot.tex, &v.seq.bg, v.seq.hdr, false);
         // Reading the picture back takes a moment, so while playing it happens a few times per second.
         let sample = v.sample && (d.still || sampled.elapsed() > Duration::from_millis(120));

@@ -62,6 +62,14 @@ pub struct Prefs {
     pub video: Option<String>,
     pub video_on: bool,
     pub models: HashMap<String, String>,
+    pub effect_presets: Vec<OwnPreset>,
+}
+/// Settings of an effect that were saved under a name.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OwnPreset {
+    pub kind: String,
+    pub name: String,
+    pub params: indexmap::IndexMap<String, crate::model::Value>,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -90,6 +98,7 @@ impl Default for Prefs {
             video: None,
             video_on: false,
             models: HashMap::new(),
+            effect_presets: vec![],
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::media::{EAGAIN_, Frame, RATE, ReadStats, Res, check, cstr};
 use crate::mixer::{BLOCK, Ctx, Mixer};
 use crate::model::*;
 use crate::pack::{Packed, Packer, Planes, Shape, Tone, WRONG};
+use crate::plan::Which;
 use crate::settings::*;
 use crate::time::sample_of;
 use crossbeam_channel::bounded;
@@ -659,7 +660,7 @@ fn attempt(
                     break;
                 }
                 let f = frame_of(n);
-                let get = feed.get(&o.project.needs(q, f, None), &opts);
+                let get = feed.get(&o.project.needs(q, f, Which::All), &opts);
                 if let Some((m, e)) = feed.errors.iter().next() {
                     let name = o.project.media.get(m).map_or("a file", |m| &m.name);
                     return Err(format!("Could not read {name} at {}: {e}", crate::time::timecode(f, q.fps)));
@@ -682,7 +683,7 @@ fn attempt(
             while let Ok((f, get)) = dr.recv() {
                 let Ok(buf) = br.recv() else { break };
                 let start = Instant::now();
-                let pic = c.frame(&o.project, q, f, w, h, &get, &opt, None);
+                let pic = c.frame(&o.project, q, f, w, h, &get, &opt, Which::All);
                 c.submit();
                 if let Some(e) = c.trouble.take() {
                     return Err(e);

@@ -149,7 +149,7 @@ impl Spot {
             Spot::Mask(_, i) => of("Mask: ", MASK[*i as usize]),
             Spot::Effect(id, k) => {
                 let e = c.effects.iter().find(|e| e.id == *id).and_then(|e| looks::effect(&e.kind));
-                match e.and_then(|e| Some((e, e.params.iter().find(|p| p.k == *k)?))) {
+                match e.and_then(|e| Some((e, e.param(k)?))) {
                     Some((e, p)) => {
                         (format!("{}: {}", e.name, p.label), p.unit.clone(), p.min.min(p.min * 10.0), (p.max * 10.0).max(p.max))
                     }

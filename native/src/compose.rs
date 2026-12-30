@@ -6,7 +6,7 @@ use crate::looks;
 use crate::media::{self, Color, Frame, Layout, Res};
 use crate::model::*;
 use crate::paint;
-use crate::plan::{Layer as Ref, View};
+use crate::plan::{Layer as Ref, View, Which, past_key};
 use eframe::wgpu::{self, *};
 use half::f16;
 use std::collections::HashMap;
@@ -923,6 +923,11 @@ impl Compositor {
         if self.hdr { sdr_to_hlg(rgb(h)) } else { rgb(h) }
     }
     fn effect(&mut self, src: &Pic, e: &Effect, f: f64, px: f64, edge: &[f64; 4], time: f64) -> Pic {
+        self.effect_of(src, e, f, px, edge, time, &[])
+    }
+    /// `old` are pictures of other moments, the latest first, with their number.
+    #[allow(clippy::too_many_arguments)]
+    fn effect_of(&mut self, src: &Pic, e: &Effect, f: f64, px: f64, edge: &[f64; 4], time: f64, old: &[(usize, Pic)]) -> Pic {
         let Some(d) = looks::effect(&e.kind).filter(|d| !d.passes.is_empty()) else { return src.clone() };
         let vignette = d.kind == "vignette";
         let set: Vec<(String, Vec<f64>)> = d
@@ -938,6 +943,24 @@ impl Compositor {
             .collect();
         let r = d.params.iter().position(|q| q.k == "r").map_or(0.0, |i| set[i].1[0]);
         let mut cur = src.clone();
+        if d.past == Some(looks::Past::Echo) {
+            for (n, pic) in old {
+                let out = self.new_pic(src.w, src.h);
+                let (size, which) = ([src.w as f64, src.h as f64], [*n as f64 + 1.0, old.len() as f64]);
+                let mut u: Vec<(&str, V)> = set.iter().map(|(k, v)| (k.as_str(), V::L(v))).collect();
+                u.extend([
+                    ("u_size", V::L(&size)),
+                    ("u_time", V::F(time)),
+                    ("u_px", V::F(px)),
+                    ("u_down", V::F(1.0)),
+                    ("u_dir", V::L(&which)),
+                    ("u_box", V::L(edge)),
+                ]);
+                self.pass(&format!("fx-{}-0", d.kind), &out, &[("u_tex", Some(&cur.view)), ("u_orig", Some(&pic.view))], &u);
+                cur = out;
+            }
+            return cur;
+        }
         for (i, ps) in d.passes.iter().enumerate() {
             let s = r * 0.5 * px;
             let down = match ps.down {
@@ -964,6 +987,19 @@ impl Compositor {
         }
         cur
     }
+    /// Fades an effect, or blends it with the picture from before it.
+    fn mixed(&mut self, src: &Pic, new: Pic, e: &Effect, f: f64) -> Pic {
+        let (k, blend) = strength(e, f);
+        if Rc::ptr_eq(src, &new) || (k >= 1.0 && blend == Blend::Normal) {
+            return new;
+        }
+        if blend != Blend::Normal {
+            return self.over(src, &new, &[Self::whole(src)], blend, k, &[0.0, 0.0, 1.0, 1.0], false);
+        }
+        let out = self.new_pic(src.w, src.h);
+        self.pass("FX_MIX", &out, &[("u_a", Some(&src.view)), ("u_b", Some(&new.view))], &[("u_k", V::F(k))]);
+        out
+    }
     fn blur(&mut self, src: &Pic, r: f64, px: f64, edge: &[f64; 4]) -> Pic {
         let e = Effect {
             mask: None,
@@ -980,11 +1016,33 @@ impl Compositor {
     /// Picture, color and effects of a clip, before it is placed in the frame.
     #[allow(clippy::too_many_arguments)]
     fn layer(&mut self, p: &Project, s: &Sequence, r: &Ref, tw: u32, get: &Pictures, key: &str, opt: &Opts, depth: u32) -> Option<Layer> {
+        self.layer_until(p, s, r, tw, get, key, opt, depth, usize::MAX)
+    }
+    /// The same with the first `upto` effects only, for effects that show other moments.
+    #[allow(clippy::too_many_arguments)]
+    fn layer_until(
+        &mut self,
+        p: &Project,
+        s: &Sequence,
+        r: &Ref,
+        tw: u32,
+        get: &Pictures,
+        key: &str,
+        opt: &Opts,
+        depth: u32,
+        upto: usize,
+    ) -> Option<Layer> {
         let (c, f) = (&*r.clip, r.local);
         let (sw, sh) = (s.width as f64, s.height as f64);
         let rs = tw as f64 / sw;
         let fps = s.fps.val();
-        let fx = effects_of(c, opt);
+        let every = effects_of(c, opt);
+        let fx = until(c, &every, upto);
+        let mut past = |me: &mut Self, e: &Effect, i: usize, t: f64| {
+            let n = c.effects.iter().position(|x| x.id == e.id)?;
+            let (r, opt) = (Ref { clip: r.clip.clone(), local: t }, Opts { mask_view: None, ..opt.clone() });
+            me.layer_until(p, s, &r, tw, get, &past_key(key, e, i), &opt, depth + 1, n).map(|l| l.pic)
+        };
         let crop = [&c.tf.crop_l, &c.tf.crop_t, &c.tf.crop_r, &c.tf.crop_b].map(|x| x.at(f) / 100.0);
         let flip = [c.tf.flip_h as u8 as f64, c.tf.flip_v as u8 as f64];
         let hdr = self.hdr as i32;
@@ -1003,7 +1061,7 @@ impl Compositor {
                 let kq = (need / cw.max(ch) * (cw / qw).max(ch / qh)).max(0.05).min(most);
                 let (w, h) = (((qw * kq).round() as u32).max(2), ((qh * kq).round() as u32).max(2));
                 let at = (p.source_second(c, &m, f, fps) * q.fps.val() + 0.01).floor() as i64;
-                let only = (m.kind == MediaKind::Multicam).then(|| c.angle.unwrap_or(0));
+                let only = if m.kind == MediaKind::Multicam { Which::Angle(c.angle.unwrap_or(0)) } else { Which::All };
                 let inner = Opts { no_fx: None, ..opt.clone() };
                 pic = Some(self.sequence(p, &q, at, w, h, get, &inner, &format!("{key}/"), only, depth + 1));
             } else if let Some(g) = get.get(key) {
@@ -1031,7 +1089,7 @@ impl Compositor {
             let pic = pic?;
             let (w, h) = (pic.w as f64, pic.h as f64);
             let px = h / ch * sh / 1080.0;
-            let pad = fx.iter().map(|e| room(e, f)).fold(0.0, f64::max) * px;
+            let pad = every.iter().map(|e| room(e, f)).fold(0.0, f64::max) * px;
             let pad = pad.ceil().min((h * 0.75).round());
             let rt = self.new_pic((w + 2.0 * pad) as u32, (h + 2.0 * pad) as u32);
             let (rw, rh) = (rt.w as f64, rt.h as f64);
@@ -1088,7 +1146,7 @@ impl Compositor {
                     let rt = self.new_pic(w, h);
                     self.clear(&rt, [r, g, b, 1.0]);
                     l = Layer { pic: rt, edge, cw: sw, ch: sh, px };
-                    self.process(p, &mut l, c, f, &fx, f / fps, key, opt, get, true);
+                    self.process(p, &mut l, c, f, &fx, fps, key, opt, get, true, &mut past);
                     return Some(l);
                 }
                 ClipKind::Text => {
@@ -1119,7 +1177,7 @@ impl Compositor {
             );
             l = Layer { pic: rt, edge, cw: sw, ch: sh, px };
         }
-        self.process(p, &mut l, c, f, &fx, f / fps, key, opt, get, true);
+        self.process(p, &mut l, c, f, &fx, fps, key, opt, get, true, &mut past);
         Some(l)
     }
     /// Takes the background away, or blurs it.
@@ -1158,17 +1216,39 @@ impl Compositor {
         c: &Clip,
         f: f64,
         fx: &[&Effect],
-        time: f64,
+        fps: f64,
         key: &str,
         opt: &Opts,
         get: &Pictures,
         cut: bool,
+        past: &mut dyn FnMut(&mut Self, &Effect, usize, f64) -> Option<Pic>,
     ) -> Option<Pic> {
         let masks = self.mask_set(key, l, c, f, get, opt);
         let pick = |id: &str| masks.get(id).and_then(|m| m.clone());
         let early = |e: &Effect| looks::effect(&e.kind).is_some_and(|d| d.first);
-        let run = |me: &mut Self, l: &mut Layer, e: &Effect| {
-            let new = me.effect(&l.pic, e, f, l.px, &l.edge, time);
+        let mut done = false;
+        let mut run = |me: &mut Self, l: &mut Layer, e: &Effect| {
+            let old = looks::moments(e, f, fps);
+            // Other moments are cut out by the mask of their own moment, so this one is too.
+            if !old.is_empty()
+                && cut
+                && !done
+                && let Some(m) = pick("#cut")
+            {
+                me.masked(l, &m);
+                done = true;
+            }
+            let whole = l.pic.clone();
+            let old: Vec<(usize, Pic)> = old
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, t)| Some((i, if t == f { whole.clone() } else { past(me, e, i, t)? })))
+                .collect();
+            let new = match looks::effect(&e.kind).and_then(|d| d.past) {
+                Some(looks::Past::Hold) => old.first().map_or(l.pic.clone(), |o| o.1.clone()),
+                _ => me.effect_of(&l.pic, e, f, l.px, &l.edge, f / fps, &old),
+            };
+            let new = me.mixed(&l.pic, new, e, f);
             me.only(l, new, e.mask.as_ref().and_then(|m| pick(m)), e.mask_invert);
         };
         for e in fx.iter().filter(|e| early(e)) {
@@ -1194,10 +1274,15 @@ impl Compositor {
         if !cut {
             return Some(m);
         }
+        if !done {
+            self.masked(l, &m);
+        }
+        None
+    }
+    fn masked(&mut self, l: &mut Layer, m: &Pic) {
         let o = self.new_pic(l.pic.w, l.pic.h);
         self.pass("MASK", &o, &[("u_tex", Some(&l.pic.view)), ("u_mask", Some(&m.view))], &[("u_box", V::L(&l.edge))]);
         l.pic = o;
-        None
     }
     /// Takes over a changed picture, but only where a mask allows it.
     fn only(&mut self, l: &mut Layer, new: Pic, mask: Option<Pic>, invert: bool) {
@@ -1256,6 +1341,39 @@ impl Compositor {
         let o = (t.opacity.at(f) / 100.0).clamp(0.0, 1.0);
         self.over(acc, &l.pic, &inv, c.blend, o, &[0.0, 0.0, 1.0, 1.0], hq && n == 1)
     }
+    /// Effects of an adjustment layer. When they show other moments, everything below is drawn again for them.
+    #[allow(clippy::too_many_arguments)]
+    fn look_back(
+        &mut self,
+        p: &Project,
+        s: &Sequence,
+        l: &mut Layer,
+        c: &Clip,
+        f: f64,
+        fx: &[&Effect],
+        fps: f64,
+        key: &str,
+        opt: &Opts,
+        get: &Pictures,
+        depth: u32,
+        below: Which,
+    ) -> Option<Pic> {
+        let (w, h) = (l.pic.w, l.pic.h);
+        let mut past = |me: &mut Self, e: &Effect, i: usize, t: f64| {
+            if depth > 8 {
+                return None;
+            }
+            let n = c.effects.iter().position(|x| x.id == e.id)?;
+            let (key, opt) = (past_key(key, e, i), Opts { mask_view: None, ..opt.clone() });
+            let pic = me.sequence(p, s, c.start + t as i64, w, h, get, &opt, &format!("{key}/"), below, depth + 1);
+            let mut l = Layer { pic, edge: [0.0, 0.0, 1.0, 1.0], cw: s.width as f64, ch: s.height as f64, px: h as f64 / 1080.0 };
+            let fx: Vec<&Effect> =
+                until(c, fx, n).into_iter().filter(|e| looks::effect(&e.kind).is_none_or(|d| d.past.is_none())).collect();
+            me.process(p, &mut l, c, t, &fx, fps, &key, &opt, get, false, &mut |_, _, _, _| None);
+            Some(l.pic)
+        };
+        self.process(p, l, c, f, fx, fps, key, opt, get, false, &mut past)
+    }
     /// Fills the bars beside a clip with a large, soft version of itself.
     fn backfill(&mut self, acc: &Pic, s: &Sequence, l: &Layer, e: &Effect, f: f64) -> Pic {
         let d = looks::effect("bars").unwrap();
@@ -1269,7 +1387,8 @@ impl Compositor {
         let b = self.blur(&a, q("r"), h / 1080.0, &[0.0, 0.0, 1.0, 1.0]);
         let dark = self.new_pic(b.w, b.h);
         self.pass("dim", &dark, &[("u_tex", Some(&b.view))], &[("u_d", V::F(q("dim") / 100.0))]);
-        self.over(acc, &dark, &[Self::whole(acc)], Blend::Normal, 1.0, &[0.0, 0.0, 1.0, 1.0], false)
+        let (k, blend) = strength(e, f);
+        self.over(acc, &dark, &[Self::whole(acc)], blend, k, &[0.0, 0.0, 1.0, 1.0], false)
     }
     #[allow(clippy::too_many_arguments)]
     fn put(
@@ -1283,13 +1402,15 @@ impl Compositor {
         prefix: &str,
         opt: &Opts,
         depth: u32,
+        below: Which,
     ) -> Pic {
         let c = &*r.clip;
         let key = format!("{prefix}{}", c.id);
         if c.kind == ClipKind::Adjustment {
             let mut l =
                 Layer { pic: acc.clone(), edge: [0.0, 0.0, 1.0, 1.0], cw: s.width as f64, ch: s.height as f64, px: acc.h as f64 / 1080.0 };
-            let m = self.process(p, &mut l, c, r.local, &effects_of(c, opt), r.local / s.fps.val(), &key, opt, get, false);
+            let (every, fps) = (effects_of(c, opt), s.fps.val());
+            let m = self.look_back(p, s, &mut l, c, r.local, &every, fps, &key, opt, get, depth, below);
             let o = self.new_pic(acc.w, acc.h);
             self.pass(
                 "MIXM",
@@ -1321,15 +1442,16 @@ impl Compositor {
         get: &Pictures,
         opt: &Opts,
         prefix: &str,
-        only: Option<usize>,
+        only: Which,
         depth: u32,
     ) -> Pic {
         let mut acc = self.blank(w, h);
-        for t in s.visible(only) {
+        for (row, t) in s.visible(only).into_iter().enumerate() {
+            let below = only.below(row);
             let (x, u, a, b) = match t.view(frame) {
                 None => continue,
                 Some(View::Clip(l)) => {
-                    acc = self.put(acc, p, s, &l, true, get, prefix, opt, depth);
+                    acc = self.put(acc, p, s, &l, true, get, prefix, opt, depth, below);
                     continue;
                 }
                 Some(View::Trans { x, p, a, b }) => (x, p, a, b),
@@ -1338,7 +1460,7 @@ impl Compositor {
             let [a, b] = [a, b].map(|side| {
                 let z = self.blank(w, h);
                 match side {
-                    Some(l) => self.put(z, p, s, &l, false, get, prefix, opt, depth),
+                    Some(l) => self.put(z, p, s, &l, false, get, prefix, opt, depth, below),
                     None => z,
                 }
             });
@@ -1359,7 +1481,7 @@ impl Compositor {
             self.pass(&format!("tr-{}", d.kind), &o, &[("u_a_", Some(&a.view)), ("u_b_", Some(&b.view))], &set);
             acc = self.over(&acc, &o, &[Self::whole(&acc)], blend, 1.0, &[0.0, 0.0, 1.0, 1.0], false);
         }
-        if only.is_none() && !opt.no_captions {
+        if only == Which::All && !opt.no_captions {
             for t in s.tracks.iter().filter(|t| t.kind == TrackKind::Caption && !t.muted) {
                 let (Some(style), Some(c)) = (&t.caption, t.clip_at(frame)) else { continue };
                 let Some(text) = &c.text else { continue };
@@ -1398,7 +1520,7 @@ impl Compositor {
     }
     /// Draws a frame of a sequence. The result still has its transparency.
     #[allow(clippy::too_many_arguments)]
-    pub fn frame(&mut self, p: &Project, s: &Sequence, f: i64, w: u32, h: u32, get: &Pictures, opt: &Opts, only: Option<usize>) -> Pic {
+    pub fn frame(&mut self, p: &Project, s: &Sequence, f: i64, w: u32, h: u32, get: &Pictures, opt: &Opts, only: Which) -> Pic {
         self.hdr = s.hdr;
         self.tick += 1;
         self.trouble = None;
@@ -1430,7 +1552,24 @@ fn effects_of<'a>(c: &'a Clip, opt: &Opts) -> Vec<&'a Effect> {
     if opt.no_fx.as_ref() == Some(&c.id) {
         return vec![];
     }
-    c.effects.iter().filter(|e| e.enabled && looks::effect(&e.kind).is_some_and(|d| !d.passes.is_empty())).collect()
+    let shown = |e: &&Effect| e.enabled && looks::effect(&e.kind).is_some_and(|d| !d.passes.is_empty() || d.past.is_some());
+    c.effects.iter().filter(shown).collect()
+}
+/// The effects that come before number `upto` of the clip. Keying always comes first, wherever it is in the list.
+fn until<'a>(c: &'a Clip, fx: &[&'a Effect], upto: usize) -> Vec<&'a Effect> {
+    let before = |e: &&&Effect| {
+        looks::effect(&e.kind).is_some_and(|d| d.first) || c.effects.iter().position(|x| x.id == e.id).is_some_and(|i| i < upto)
+    };
+    fx.iter().filter(before).copied().collect()
+}
+/// How much of an effect is seen, from 0 to 1, and how it is blended.
+pub fn strength(e: &Effect, f: f64) -> (f64, Blend) {
+    let k = number(e.params.get(looks::MIX), &looks::Def::Num(100.0), f) / 100.0;
+    let blend = match e.params.get(looks::BLEND) {
+        Some(Value::Text(t)) => Blend::of(t),
+        _ => Blend::Normal,
+    };
+    (k.clamp(0.0, 1.0), blend)
 }
 /// The value of a setting at a frame, or its usual value.
 pub fn number(v: Option<&Value>, def: &looks::Def, f: f64) -> f64 {
@@ -1459,6 +1598,7 @@ fn room(e: &Effect, f: f64) -> f64 {
         "outline" => q("w") + 2.0,
         "corner" => ["x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"].iter().map(|k| q(k).abs()).fold(0.0, f64::max) * 10.8,
         "wave" => q("a"),
-        _ => 0.0,
+        "echo" => q("n") * q("dx").abs().max(q("dy").abs()),
+        _ => d.reach.iter().map(|(k, by)| q(k).abs() * by).sum(),
     }
 }

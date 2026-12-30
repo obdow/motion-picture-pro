@@ -4,6 +4,7 @@ use crate::feed::{FeedOpts, Feeder};
 use crate::gpu::{Gpu, SCREEN};
 use crate::media::Res;
 use crate::model::{Project, Sequence};
+use crate::plan::Which;
 use std::sync::Arc;
 
 pub fn png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Res<()> {
@@ -33,11 +34,11 @@ pub fn run(gpu: &Gpu, project: &str, out: &str, step: i64) -> Res<()> {
     let (o, opt) = (FeedOpts::default(), Opts { hq: true, ..Default::default() });
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     for (i, f) in (0..s.duration()).step_by(step as usize).enumerate() {
-        let get = feed.get(&p.needs(&s, f, None), &o);
+        let get = feed.get(&p.needs(&s, f, Which::All), &o);
         for (m, e) in feed.errors.drain() {
             println!("{f} {m}: {e}");
         }
-        let pic = c.frame(&p, &s, f, s.width, s.height, &get, &opt, None);
+        let pic = c.frame(&p, &s, f, s.width, s.height, &get, &opt, Which::All);
         let to = gpu.target(s.width, s.height, SCREEN);
         if s.hdr {
             c.finish(&pic, &to, &s.bg, true, false);
@@ -57,8 +58,8 @@ pub fn still(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, to: &str) 
     let gpu = progs.gpu.clone();
     let mut c = Compositor::new(progs);
     let mut feed = Feeder::new(8);
-    let get = feed.get(&p.needs(s, f, None), &FeedOpts::default());
-    let pic = c.frame(p, s, f, s.width, s.height, &get, &Opts { hq: true, ..Default::default() }, None);
+    let get = feed.get(&p.needs(s, f, Which::All), &FeedOpts::default());
+    let pic = c.frame(p, s, f, s.width, s.height, &get, &Opts { hq: true, ..Default::default() }, Which::All);
     let t = gpu.target(s.width, s.height, SCREEN);
     c.finish(&pic, &t, &s.bg, s.hdr, false);
     c.submit();
@@ -78,11 +79,11 @@ pub fn several(progs: Arc<Programs>, p: &Project, s: &Sequence, l: &[i64], w: u3
     let t = gpu.target(w, h, SCREEN);
     let mut out = vec![];
     for f in l {
-        let get = feed.get(&p.needs(s, *f, None), &FeedOpts::default());
+        let get = feed.get(&p.needs(s, *f, Which::All), &FeedOpts::default());
         if let Some(e) = feed.errors.values().next() {
             return Err(e.clone());
         }
-        let pic = c.frame(p, s, *f, w, h, &get, &Opts::default(), None);
+        let pic = c.frame(p, s, *f, w, h, &get, &Opts::default(), Which::All);
         c.finish(&pic, &t, "#000000", false, false);
         c.submit();
         out.push(gpu.read(&t));
