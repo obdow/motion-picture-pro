@@ -8,7 +8,7 @@ A free, open source video editor for Windows 10 and 11 (64-bit).
 
 **Edit.** Multi-track timeline with ripple, roll, slip and slide trimming, linked picture and sound, three-point editing from a source monitor, markers, nested sequences, and multicam synced by sound. Find shots, cut to the beat, switch angles by speaker, and save templates for reuse. Timelines go to and from Premiere Pro and DaVinci Resolve as Final Cut Pro 7 XML.
 
-**Motion.** Keyframes with an editable graph, speed ramps, motion tracking, stabilization, motion blur, animated titles, background removal without a green screen, auto reframe for vertical video, 33 effects and 20 transitions.
+**Motion.** Keyframes in the timeline and in an editable graph, ready-made movements, paths drawn on the picture, speed ramps, motion tracking, stabilization, motion blur, animated titles that you type on the picture, background removal without a green screen, auto reframe for vertical video, 33 effects and 20 transitions.
 
 **Masks.** Magic select that finds and follows anything you click, pen, lasso, brush, gradient, color and brightness masks, masks on single effects and grades, face blurring, and object erase.
 
@@ -24,31 +24,28 @@ A free, open source video editor for Windows 10 and 11 (64-bit).
 
 ## Documentation
 
-Press F1 in the app, or open `public/help/index.html` after a build. The source is in `docs/`: guides for common kinds of video, a full manual, a visual list of every effect, shortcuts, troubleshooting, and notes for developers.
+Press F1 in the app. The source is in `docs/` and `native/guide/`: guides for common kinds of video, a full manual, a visual list of every effect, shortcuts, troubleshooting, and notes for developers.
 
 ## Build it
 
-You need Node.js 22 or newer.
+The app is written in Rust, in the folder `native/`. The Windows version is built on Linux, for example in WSL. You need Rust, Node.js 22, `gcc-mingw-w64-x86-64`, `libclang-dev` and `nsis`.
 
 ```
-npm install
-node build/fetch-vendor.mjs   # FFmpeg, speech and vision engines, models
-npm start                     # build and run
-npm test                      # unit tests and edit fuzzing
-npm run test:e2e              # work through the real app
-npm run docs                  # rebuild the guide
-npm run dist                  # Windows installer in release/
+npm ci
+. native/env.sh linux          # fetch FFmpeg and point the build at it
+cd native && cargo test        # unit tests and edit fuzzing
+bash package.sh                # Windows app and installer, in native/dist
 ```
 
-Building the installer on Linux or macOS also works and needs `7z` and `unzip`. On a fresh Linux machine, `bash build/setup-linux.sh` installs everything the tests need.
+GitHub builds every change and tries it on Windows. Raising the version in `native/Cargo.toml` prepares a draft release with the installer.
 
-GitHub tests every change on Linux and Windows. Raising the version in `package.json` builds the installer and prepares a draft release.
-
-How the code is organized, how to add an effect, and the project file format are in the guide under For developers (`docs/pages/developers.md`).
+How the code is organized and the project file format are in the guide under For developers (`native/guide/developers.md`).
 
 ## Status
 
-Motion Picture Pro was called Reelwright up to version 1.1. Automated tests cover editing, color, sound and export on Linux, and the main features plus the installer on Windows. Hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
+Version 2 is in beta. It was rewritten from version 1.4, which used Electron. That code is still in `src/` and `electron/`, but it gets no more changes. Up to version 1.1, the app was called Reelwright.
+
+Automated tests cover editing, color, sound and export on Linux, and the main features plus the installer on Windows. Playback speed, hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
 
 ## License
 
