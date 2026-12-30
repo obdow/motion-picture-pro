@@ -59,6 +59,45 @@ Read results with `gh run list` and `gh run view <id> --log-failed`. If GitHub's
 
 Cloud sessions can push branches but not tags, which is why releases follow the version number.
 
+## Version 2, in Rust
+
+The owner decided on 2026-12-29 to rewrite the whole app in Rust, for Windows only, on the branch `claude/version-2-rust`, so that the working version stays separate. It lives in `native/`, beside the current app, which gets no new features meanwhile. It must run on weak PCs with integrated graphics and still suit professional work: hardware decoding and encoding when they work, the processor when not, and no limits on quality. Small differences in looks are fine. Projects from the current app must open and look the same. Nothing is merged into `main` without asking.
+
+| | |
+| --- | --- |
+| `. native/env.sh linux` | Fetches FFmpeg's libraries and sets the variables that cargo needs. Do this first, in every new shell |
+| `cd native && cargo test` | Unit tests with 60,000 random edits |
+| `motion-picture-pro files…` | The app. Works on Linux with `xvfb-run` and a Vulkan driver, for example `mesa-vulkan-drivers` |
+| `--selftest .test/m/camA.mp4` | Edits, exports, and checks every frame and the sound. About a minute, no window |
+| `--formats .test/m/camA.mp4` | Exports in every format and reads the files again |
+| `--ai .test/m/person.mp4 .test/m/voice10.wav` | Runs every AI tool once |
+| `--record folder` | Records two seconds of the screen in every way there is |
+| `--probe out.txt files…` | Plays in the real window and writes down how it went |
+| `--measure file` | Speeds, for comparing PCs |
+| `xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4` | The Windows version on Linux, with DirectX. After `package.sh app` |
+| `node native/compare.mjs` | Draws the same projects with both versions and compares the pictures |
+| `node build/make-docs.mjs native` | The guide for version 2. Checks its labels and shortcuts against `native/src` |
+| `bash native/package.sh` | The Windows version in `native/dist/app` and the installer. `bash native/package.sh app` skips the installer. Needs `gcc-mingw-w64-x86-64`, `libclang-dev`, `nsis` and `npm ci` |
+
+- The engine (`model`, `ops`, `plan`, `compose`, `player`, `export`, `mixer`) does not know the interface (`ui/`). Keep it that way: egui, the interface library, is the youngest part and may have to be replaced one day.
+- Sound is the clock. Pictures that come too late are skipped, never the sound.
+- `src/stretch.rs` changes the speed of sound. The tests in `mixer.rs` measure tones, count beats and look for clicks at many speeds. Mix sound without gaps: a jump makes effects and changed speeds start over, which clicks and costs time.
+- `src/shaders.wgsl` uses the formulas of `src/render/glsl.ts`. The effects are translated from `src/render/effects.ts` by `port-effects.mjs`. Keep them equal, and run `compare.mjs` after changes.
+- Windows compiles the graphics programs with Microsoft's old compiler (FXC). It computes both sides of most conditions, so one program with many options becomes huge: the first `pack` took 13 seconds to compile and came out wrong on Windows' software graphics, while Linux showed nothing. Use `override` constants and several small programs. `MPP_HLSL=folder cargo test every_program` writes what the compiler gets.
+- `src/pack.rs` packs pictures for the encoder on the graphics chip and compares some of them with the processor's result. When they differ, the export starts again with the processor. Keep that check, and keep both versions of the formulas equal.
+- Decoded pictures are copied to normal memory and up again. That works on every chip. Keeping them on the chip would be faster, and can only be tested on the owner's PC.
+- The window redraws only when something changes. Anything that asks for a redraw all the time costs weak PCs a lot, so look at the processor use of the idle app after changes.
+- `patched/egui-wgpu` is egui's own library with one change: the window waits for other graphics work before it changes its size. Without it, resizing during playback crashed. So send work to the chip only with `Gpu::submit`, and carry the change over when egui is updated (see its README).
+- Keyframes and ready-made movements are in `src/anim.rs`, titles with several styles in `src/rich.rs`, typing on the picture in `src/ui/typing.rs`. Old titles must keep their look: `TEXT_SUMS=file cargo test old_texts` writes checksums, so compare them from before and after a change to `paint.rs` or `fonts.rs`.
+- `assets/looks.json` is made by `port-effects.mjs`. Titles and caption styles that only version 2 has are in `assets/titles.json`. Their pictures for the guide come from `TITLES_FOLDER=folder cargo test templates_fit`.
+- The compiler is pinned in `rust-toolchain.toml`: version 1.101.0 with the MinGW linker makes programs that crash at the start on real Windows. `check-exe.py` finds that fault. Run it before trusting a newer compiler.
+- AI models run in helper processes (`--helper`), so that a crash there never takes the editor along. `MPP_MODELS` and `MPP_AI` name the folders of models and engines when they are not beside the program.
+- Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
+- `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
+- File dialogs can be answered in tests: `MPP_PICK` names a text file with one path per line.
+- `native/wine.sh` runs the Windows version here, with DirectX 12 and Microsoft's shader compiler, the window included. Use it after changes to graphics, before spending build minutes. It is still not Windows: sound, recording and fonts differ. The window also keeps half a core busy under Wine, even an empty one. On real Windows it rests at 0 %, which `--probe` measures.
+- `.github/workflows/native.yml` builds it, installs it on real Windows and tries it there (`native/test-windows.ps1`). The installer is an artifact of the run.
+
 ## Name
 
 The app was called Reelwright until 1.1. The code still says `rw` in places (`window.__rw`, `RW_TEST`, `.rwproj`). Old projects and settings must keep working, so leave those names alone.

@@ -1,4 +1,5 @@
 // Builds the guide: docs/pages/*.md -> public/help. The app ships the result, and it works on any web server.
+// With the word native it builds the guide of version 2 (folder native) into native/dist/guide, and compares it with that app.
 // Shortcuts, effect settings, presets and formats come from the source, and the build stops if a page names a button, menu, shortcut, link or picture that does not exist.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,10 +8,13 @@ import { build } from 'esbuild';
 import { pathToFileURL } from 'node:url';
 const root = path.resolve(import.meta.dirname, '..'),
   P = (...a) => path.join(root, ...a),
-  out = P('public/help'),
+  native = process.argv[2] === 'native',
+  out = P(native ? 'native/dist/guide' : 'public/help'),
   errors = [],
   bad = (m) => errors.push(m);
-const { version } = JSON.parse(fs.readFileSync(P('package.json'), 'utf8')),
+const version = native
+    ? /^version = "([^"]+)"/m.exec(fs.readFileSync(P('native/Cargo.toml'), 'utf8'))[1]
+    : JSON.parse(fs.readFileSync(P('package.json'), 'utf8')).version,
   nav = JSON.parse(fs.readFileSync(P('docs/nav.json'), 'utf8')),
   blurbs = JSON.parse(fs.readFileSync(P('docs/blurbs.json'), 'utf8'));
 // ---- facts from the app ----
@@ -47,20 +51,44 @@ await build({
   ],
   define: { 'import.meta.url': '"file:///x"' },
 });
-const A = await import(pathToFileURL(tmp).href);
+const A = { ...(await import(pathToFileURL(tmp).href)) };
+// Version 2 has more titles and shortcuts.
+if (native) {
+  A.TITLES = [...A.TITLES, ...JSON.parse(fs.readFileSync(P('native/assets/titles.json'), 'utf8')).titles];
+  const all = [];
+  let group = '';
+  for (const l of fs.readFileSync(P('native/src/cmd.rs'), 'utf8').split('\n')) {
+    const g = /^ {4}"([^"]+)": \{$/.exec(l),
+      c = /^ {8}"(\w+)" "([^"]+)" (\[.*?\]) \|a\|/.exec(l);
+    if (g) group = g[1];
+    if (c && !A.COMMANDS.some((x) => x.id === c[1])) all.push({ id: c[1], label: c[2], group, keys: JSON.parse(c[3]) });
+  }
+  A.COMMANDS = [...A.COMMANDS, ...all];
+}
 fs.rmSync(tmp);
 const read = (d) =>
     fs
       .readdirSync(P(d), { withFileTypes: true })
       .flatMap((e) =>
-        e.isDirectory() ? read(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [fs.readFileSync(P(d, e.name), 'utf8')] : [],
+        e.isDirectory()
+          ? read(`${d}/${e.name}`)
+          : /\.(tsx?|rs|json)$/.test(e.name)
+            ? [fs.readFileSync(P(d, e.name), 'utf8')]
+            : [],
       ),
   // line breaks and trailing commas from the formatter don't matter here
-  SRC = [...read('src'), ...read('electron')]
-    .join('\n')
-    .replace(/\s+/g, ' ')
-    .replace(/([[(]) /g, '$1')
-    .replace(/,? ([\])])/g, '$1');
+  flat = (l) =>
+    l
+      .join('\n')
+      .replace(/\s+/g, ' ')
+      .replace(/([[(]) /g, '$1')
+      .replace(/,? ([\])])/g, '$1'),
+  SRC = flat([...read('src'), ...read('electron')]),
+  NAMES = native ? flat([...read('native/src'), ...read('native/assets')]).replace(/\\"/g, '"') : SRC;
+if (native)
+  for (const c of A.COMMANDS)
+    if (!NAMES.includes(`"${c.id}" "${c.label}" [${c.keys.map((k) => JSON.stringify(k).replace(/\\"/g, '"')).join(', ')}]`))
+      bad(`shortcut ${c.id} differs: ${c.label} ${c.keys.join(', ')}`);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
   slug = (s) =>
     s
@@ -84,7 +112,7 @@ const cmd = (id) => {
   return `<span class="k">${kbd(c.keys[0])}</span>`;
 };
 const label = (s, where) => {
-  if (!SRC.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
+  if (!NAMES.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
   return esc(s);
 };
 const have = new Set(fs.readdirSync(P('docs/images'))),
@@ -187,7 +215,15 @@ const ids = nav.flatMap((g) => g.pages),
   pages = {};
 for (const f of fs.readdirSync(P('docs/pages'))) if (!ids.includes(f.replace('.md', ''))) bad(`${f} is not in docs/nav.json`);
 for (const id of ids) {
-  let md = fs.readFileSync(P('docs/pages', id + '.md'), 'utf8');
+  const own = P('native/guide', id + '.md');
+  let md = fs.readFileSync(native && fs.existsSync(own) ? own : P('docs/pages', id + '.md'), 'utf8');
+  if (native)
+    md = md
+      .replace(/%APPDATA%\\Motion Picture Pro(?=[\\`])/g, id === 'install' ? '$&' : '$& 2')
+      .replace(
+        '"This computer does not offer WebGL 2", or the picture stays black.',
+        "The app doesn't start, or the picture stays black.",
+      );
   const title = /^# (.+)/.exec(md)[1];
   md = md.replace(/^# .+\n/, '');
   md = md
@@ -209,7 +245,7 @@ for (const id of ids) {
   md = md.replace(
     /!\[([^\]]*)\]\(shot:([\w-]+)\)/g,
     (_, a, n) =>
-      `<figure><button type="button" class="zoom" aria-label="Enlarge picture: ${esc(a)}">${pic(n, a, /^(dlg|panel|start|keyframes)/.test(n) ? 'small' : '')}</button></figure>`,
+      `<figure><button type="button" class="zoom" aria-label="Enlarge picture: ${esc(a)}">${pic(n, a, /^(dlg|panel|start|keyframes|v2-titles)/.test(n) ? 'small' : '')}</button></figure>`,
   );
   md = md
     .replace(
@@ -270,7 +306,7 @@ for (const [pkg, f] of [
     P(`node_modules/@fontsource/${pkg}/files/${f}.woff2`),
     path.join(out, f.replace(/-latin|-normal/g, '') + '.woff2'),
   );
-fs.copyFileSync(P('public/icon.svg'), path.join(out, 'icon.svg'));
+fs.copyFileSync(P(native ? 'native/assets/icon.svg' : 'public/icon.svg'), path.join(out, 'icon.svg'));
 const side = nav
   .map(
     (g) =>
@@ -292,4 +328,8 @@ const body = ids
 const t = fs.readFileSync(P('docs/template.html'), 'utf8'),
   html = t.replace(/%(VERSION|SIDE|HOME|BODY)%/g, (_, k) => ({ VERSION: version, SIDE: side, HOME: home, BODY: body })[k]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
+// Windows drops what follows # when a program opens a file, so version 2 opens these.
+if (native)
+  for (const i of ids)
+    fs.writeFileSync(path.join(out, `${i}.html`), `<!doctype html><meta http-equiv="refresh" content="0;url=index.html#${i}">\n`);
 console.log(`Guide: ${ids.length} pages, ${used.size} pictures, ${(html.length / 1024).toFixed(0)} KB of HTML`);

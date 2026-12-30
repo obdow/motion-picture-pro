@@ -1,0 +1,117 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod ai;
+mod anim;
+mod app;
+mod bench;
+mod captions;
+mod cmd;
+mod compose;
+mod derive;
+mod doc;
+mod dsp;
+mod erase;
+mod export;
+mod feed;
+mod fonts;
+mod frames;
+mod glsl;
+mod gpu;
+mod hear;
+mod library;
+mod looks;
+mod lut;
+mod masks;
+mod media;
+mod mixer;
+mod model;
+mod models;
+mod ops;
+mod pack;
+mod paint;
+mod perf;
+mod plan;
+mod player;
+mod prefs;
+mod previews;
+mod record;
+mod rich;
+mod settings;
+mod share;
+mod sherpa;
+mod smart;
+mod speech;
+mod stretch;
+mod time;
+mod ui;
+mod vision;
+mod work;
+mod xmeml;
+
+/// A mistake in the app is written down and shown, so that it can be reported.
+fn note_mistakes() {
+    static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let silent = std::env::args_os().nth(1).is_some_and(|a| a.to_string_lossy().starts_with("--"));
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        before(i);
+        let f = std::env::temp_dir().join("motion-picture-pro-2-error.txt");
+        let t = std::thread::current().name().unwrap_or("?").to_string();
+        let text =
+            format!("Motion Picture Pro {}\nThread: {t}\n{i}\n\n{}", env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        _ = std::fs::write(&f, text);
+        if !silent && !SHOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Motion Picture Pro 2")
+                .set_description(format!("Something went wrong. Save your project under another name, then start the app again.\n\nThe details are in this file. Please send it along when you report this:\n{}", f.display()))
+                .show();
+        }
+    }));
+}
+
+fn main() {
+    let started = std::time::Instant::now();
+    note_mistakes();
+    media::quiet();
+    // The AV1 encoder writes about itself otherwise.
+    unsafe { std::env::set_var("SVT_LOG", "1") };
+    // Microsoft's AI engine reports to Microsoft unless this is set before it starts. The app sends nothing.
+    unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| a == "--helper") {
+        return ai::helper();
+    }
+    let tmp = std::env::temp_dir();
+    let r = match args.first().map(String::as_str) {
+        Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
+        Some("--formats") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, Some(args.get(2).map_or("all", |a| a)))),
+        Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
+        // --ai film voice: runs every AI tool once.
+        Some("--ai") => bench::ai(&args[1], &args[2], &tmp),
+        // --record folder: records two seconds of the screen in every way there is.
+        Some("--record") => record::test(args[1].as_ref()),
+        // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.
+        Some("--frames") => gpu::Gpu::headless().and_then(|g| frames::run(&g, &args[1], &args[2], args[3].parse().unwrap_or(30))),
+        // --probe result.txt files: plays them in the real window and writes down how it went.
+        Some("--probe") => {
+            let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![], busy: 0.0, window: 0.0, drawn: 0 };
+            app::run(args[2..].to_vec(), started, Some(p))
+        }
+        _ => {
+            // The folder that the app was started from may change.
+            let full = |a: &String| std::path::absolute(a).map_or(a.clone(), |p| p.to_string_lossy().into_owned());
+            app::run(args.iter().map(full).collect(), started, None)
+        }
+    };
+    if let Err(e) = r {
+        if args.first().is_none_or(|a| !a.starts_with("--")) {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Motion Picture Pro 2")
+                .set_description(format!("The app could not start: {e}\n\nA newer graphics driver may help."))
+                .show();
+        }
+        println!("{e}");
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,50 @@
+# Version 2, in Rust (folder native). Builds the Windows program and its installer on Linux, which costs half the minutes,
+# then installs, tries and uninstalls it on real Windows (native/test-windows.ps1).
+# The installer is under "Artifacts" at the bottom of the run's page.
+name: Version 2
+on:
+  push: { branches: [main], paths: ['native/**', '.github/workflows/native.yml'] }
+  pull_request: { paths: ['native/**', '.github/workflows/native.yml'] }
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts # for the guide
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64 libclang-dev libasound2-dev nsis
+      - run: cd native && rustup toolchain install # the one in rust-toolchain.toml
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target
+          key: native-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}
+      - run: cd native && cargo fmt --check
+      - run: cd native && . ./env.sh linux && cargo test --locked
+      - run: bash native/package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: Motion-Picture-Pro-2-Setup, path: native/dist/*.exe, retention-days: 14, compression-level: 0 }
+  windows:
+    name: Try it (Windows)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Motion-Picture-Pro-2-Setup, path: setup }
+      - run: node build/get-assets.mjs media
+        shell: bash
+      - run: native/test-windows.ps1
+        shell: pwsh

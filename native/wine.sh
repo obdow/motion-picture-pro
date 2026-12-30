@@ -1,0 +1,27 @@
+#!/bin/bash
+# Runs the Windows version on Linux with DirectX 12 and Microsoft's own shader compiler, which finds faults that Linux hides:
+#   bash native/package.sh app
+#   xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4
+# Give paths from the root of the repository. Needs: wine64, and a Vulkan driver, for example mesa-vulkan-drivers.
+# This is much closer to Windows than the Linux version, and still not Windows.
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd)
+w=$root/.test/wine
+mkdir -p "$w"
+if [ ! -f "$w/d3dcompiler_47.dll" ]; then
+  # Electron ships the compiler. It is only used here and never becomes part of the app.
+  v=$(node -p "require('$root/node_modules/electron/package.json').version")
+  curl -sfL -o "$w/e.zip" "https://github.com/electron/electron/releases/download/v$v/electron-v$v-win32-x64.zip"
+  unzip -qo "$w/e.zip" d3dcompiler_47.dll -d "$w"
+  rm "$w/e.zip"
+fi
+cp "$w/d3dcompiler_47.dll" "$root/native/dist/app/"
+trap 'rm -f "$root/native/dist/app/d3dcompiler_47.dll"' EXIT
+# Wine's OpenGL sometimes hangs when the app asks whether the graphics chip decodes video, so that is switched off here.
+mkdir -p "$w/data"
+echo '{"noHw":true}' > "$w/data/settings.json"
+args=()
+for a in "$@"; do [[ $a = --* ]] && args+=("$a") || args+=("Z:$(realpath -m "$a")"); done
+# With an empty environment, because variables of the Linux build confuse Wine.
+env -i HOME="$w" DISPLAY="$DISPLAY" PATH=/usr/bin:/bin:/usr/lib/wine WINEPREFIX="$w/prefix" WINEDEBUG="${WINEDEBUG:--all}" \
+  WINEDLLOVERRIDES="d3dcompiler_47=n" WGPU_BACKEND=dx12 MPP_DATA="Z:$w/data" wine64 "$root/native/dist/app/Motion Picture Pro 2.exe" "${args[@]}"
