@@ -34,7 +34,7 @@ pub struct Place2 {
     pub b: [f64; 4],
 }
 impl Place2 {
-    fn of(a: &App, c: &Arc<Clip>) -> Self {
+    pub fn of(a: &App, c: &Arc<Clip>) -> Self {
         let s = a.seq();
         let (w, h) = (s.width as f64, s.height as f64);
         let f = (a.playhead() - c.start) as f64;
@@ -122,7 +122,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     }
     let id = ui.scope_id().with("overlay");
     let resp = ui.interact(r.expand(26.0).intersect(ui.clip_rect()), id, Sense::click_and_drag());
-    let mouse = ui.input(|i| i.pointer.latest_pos());
+    let mouse = mouse_at(ui);
     let on = |q: [f64; 2]| r.min + vec2((q[0] * k) as f32, (q[1] * k) as f32);
     let back = |q: Pos2| [((q.x - r.left()) as f64) / k, ((q.y - r.top()) as f64) / k];
     if let Some(f) = a.ui.picking.clone() {
@@ -176,6 +176,17 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     {
         ui.data_mut(|d| d.remove::<Hold>(id));
         return;
+    }
+    if let Some(y) = &a.ui.typing {
+        let l = place.as_ref().filter(|l| l.c.id == y.clip && a.ui.overlay == Overlay::Transform && !a.program.playing);
+        match l {
+            Some(l) => {
+                if super::typing::show(a, ui, r, k, &resp, l) {
+                    return;
+                }
+            }
+            None => a.ui.typing = None,
+        }
     }
     let mut grips: Vec<(Grip, Pos2, f32, bool)> = vec![];
     let gold = Stroke::new(1.5, MARK);
@@ -346,15 +357,24 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
             }
             _ => {}
         }
-    } else if resp.double_clicked()
+    }
+    // On a slow computer, pressing and letting go can arrive together.
+    if resp.double_clicked()
         && let Some(l) = a.first(Some(TrackKind::Video)).map(|c| Place2::of(a, &c))
     {
+        if hold.take().is_some() {
+            a.doc.cancel();
+        }
         let line = mouse.filter(|_| a.ui.overlay == Overlay::Transform).and_then(|q| on_trail(a, &l, back(q), 7.0 / k));
         if let Some(t) = line {
             a.patch("Add point to the path", &[l.c.id.clone()], false, |c| c.tf.add_stop(t));
             choose_stop(a, &l.c, t);
         } else if l.c.kind == ClipKind::Text && a.ui.overlay == Overlay::Transform {
-            a.ui.tab = Tab::Text;
+            a.start_typing(&l.c.id, false);
+            // When the text has to be shown at another moment, nobody knows which word was meant.
+            let here = f == a.playhead();
+            a.ui.typing.iter_mut().filter(|_| here).for_each(|t| t.at = mouse);
+            ui.ctx().request_repaint();
         } else if let Some(q) = mouse.filter(|_| a.ui.overlay == Overlay::Mask) {
             add_point(a, &l, back(q));
         }
@@ -530,7 +550,9 @@ fn middle(a: &App, c: &Clip, t: f64) -> [f64; 2] {
     [s.width as f64 / 2.0 + c.tf.anchor_x.at(t), s.height as f64 / 2.0 + c.tf.anchor_y.at(t)]
 }
 fn is_chosen(a: &App, id: Option<&crate::model::Id>, t: f64) -> bool {
-    a.ui.keys.iter().any(|d| Some(&d.clip) == id && matches!(d.spot, Spot::Tf(crate::anim::X | crate::anim::Y)) && crate::anim::same(d.t, t))
+    a.ui.keys
+        .iter()
+        .any(|d| Some(&d.clip) == id && matches!(d.spot, Spot::Tf(crate::anim::X | crate::anim::Y)) && crate::anim::same(d.t, t))
 }
 /// Chooses the keyframes of a point. Says whether there are any.
 fn choose_stop(a: &mut App, c: &Clip, t: f64) -> bool {
@@ -794,7 +816,13 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
             a.prefs.preview = v;
             a.prefs.save();
         }
-        let o = [(Overlay::Transform, "Move and scale"), (Overlay::Path, "Draw path"), (Overlay::Crop, "Crop"), (Overlay::Mask, "Masks"), (Overlay::None, "No handles")];
+        let o = [
+            (Overlay::Transform, "Move and scale"),
+            (Overlay::Path, "Draw path"),
+            (Overlay::Crop, "Crop"),
+            (Overlay::Mask, "Masks"),
+            (Overlay::None, "No handles"),
+        ];
         if let Some(v) = choose(ui, "handles", &a.ui.overlay, &options(&o), 112.0) {
             a.ui.overlay = v;
         }

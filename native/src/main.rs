@@ -34,6 +34,7 @@ mod player;
 mod prefs;
 mod previews;
 mod record;
+mod rich;
 mod settings;
 mod share;
 mod sherpa;

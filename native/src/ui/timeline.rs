@@ -1,7 +1,7 @@
 //! The timeline: tracks, clips, and everything the mouse does with them.
 use super::pre::*;
-use crate::anim;
 use super::shell::{cmd, item, plain, tag};
+use crate::anim;
 use crate::library::Peaks;
 use crate::looks::LOOKS;
 use crate::ops::{Ids, Limits, Trim, linked};
@@ -57,8 +57,7 @@ fn rows(app: &App) -> Rows {
     let mut put = |t: Arc<Track>, y: &mut f32| {
         let h = t.height as f32;
         // One empty row shows that they are open.
-        let lanes =
-            if open.contains(&t.id) { t.clips.iter().map(|c| anim::moving(c).len()).max().unwrap_or(0).max(1) } else { 0 };
+        let lanes = if open.contains(&t.id) { t.clips.iter().map(|c| anim::moving(c).len()).max().unwrap_or(0).max(1) } else { 0 };
         let r = Row { t, y: *y, h, lanes };
         *y += r.full() + GAP;
         list.push(r);
@@ -226,17 +225,51 @@ enum Mode {
     Scroll(f64, f64),
     Marker(Marker),
     Scrub,
-    Band { from: (f64, f32), add: Vec<Id> },
+    Band {
+        from: (f64, f32),
+        add: Vec<Id>,
+    },
     /// Selects keyframes with a frame.
-    KeyBand { from: (f64, f32), add: Vec<Dot> },
+    KeyBand {
+        from: (f64, f32),
+        add: Vec<Dot>,
+    },
     /// Moves keyframes, or copies of them. The first one was grabbed.
-    Keys { dots: Vec<Dot>, copy: bool, was: bool, keys: bool },
-    Transition { track: Id, t: Transition, edge: Edge },
+    Keys {
+        dots: Vec<Dot>,
+        copy: bool,
+        was: bool,
+        keys: bool,
+    },
+    Transition {
+        track: Id,
+        t: Transition,
+        edge: Edge,
+    },
     Fade(Arc<Clip>, bool),
-    Gain { c: Arc<Clip>, key: Option<usize>, h: f32, y: f32, at: i64 },
+    Gain {
+        c: Arc<Clip>,
+        key: Option<usize>,
+        h: f32,
+        y: f32,
+        at: i64,
+    },
     Slip(Ids, bool),
-    Trim { c: Arc<Clip>, ids: Ids, edge: Edge, how: Trim },
-    Move { c: Arc<Clip>, ids: Ids, kind: TrackKind, track: Id, copy: bool, was: bool, keys: bool },
+    Trim {
+        c: Arc<Clip>,
+        ids: Ids,
+        edge: Edge,
+        how: Trim,
+    },
+    Move {
+        c: Arc<Clip>,
+        ids: Ids,
+        kind: TrackKind,
+        track: Id,
+        copy: bool,
+        was: bool,
+        keys: bool,
+    },
 }
 #[derive(Clone)]
 struct Drag {
@@ -933,7 +966,18 @@ fn lanes(a: &App, p: &Painter, v: &View, c: &Clip, row: &Row, on: bool) {
             inside.hline(x(first).max(seen.0 - 2.0)..=x(last).min(seen.1 + 2.0), y, Stroke::new(1.0, color.gamma_multiply(0.45)));
         }
         let g = inside.layout_no_wrap(s.name(c), font.clone(), white(if on { 190 } else { 130 }));
-        let b = Rect::from_min_size(pos2(seen.0 + 11.0, y - g.size().y / 2.0), g.size());
+        // The name stands in the first gap between the keyframes that is wide enough.
+        let mut left = seen.0 + 11.0;
+        for q in k.iter().map(x).filter(|q| *q > seen.0 - 8.0) {
+            if q - 7.0 > left + g.size().x {
+                break;
+            }
+            left = left.max(q + 10.0);
+        }
+        if left + g.size().x > seen.1 {
+            left = seen.0 + 11.0;
+        }
+        let b = Rect::from_min_size(pos2(left, y - g.size().y / 2.0), g.size());
         inside.rect_filled(b.expand2(vec2(2.0, 0.0)), 2.0, Color32::from_rgba_unmultiplied(0x2c, 0x2c, 0x2c, 215));
         inside.galley(b.min, g, Color32::WHITE);
         for (j, q) in k.iter().enumerate() {
@@ -1718,16 +1762,16 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             if h.lane.as_ref().is_some_and(|l| l.2.is_some()) {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             } else {
-            ui.ctx().set_cursor_icon(match (a.ui.tool, &h.trans, h.zone) {
-                (Tool::Razor, ..) => CursorIcon::Crosshair,
-                (Tool::Hand, ..) => CursorIcon::Grab,
-                (Tool::Slip | Tool::Slide, ..) => CursorIcon::ResizeHorizontal,
-                (_, Some((_, None)), _) => CursorIcon::PointingHand,
-                (_, Some(_), _) | (_, _, Some(Zone::In | Zone::Out)) => CursorIcon::ResizeColumn,
-                (_, _, Some(Zone::Gain(_))) => CursorIcon::ResizeVertical,
-                (_, _, Some(Zone::FadeIn | Zone::FadeOut)) => CursorIcon::ResizeHorizontal,
-                _ => CursorIcon::Default,
-            });
+                ui.ctx().set_cursor_icon(match (a.ui.tool, &h.trans, h.zone) {
+                    (Tool::Razor, ..) => CursorIcon::Crosshair,
+                    (Tool::Hand, ..) => CursorIcon::Grab,
+                    (Tool::Slip | Tool::Slide, ..) => CursorIcon::ResizeHorizontal,
+                    (_, Some((_, None)), _) => CursorIcon::PointingHand,
+                    (_, Some(_), _) | (_, _, Some(Zone::In | Zone::Out)) => CursorIcon::ResizeColumn,
+                    (_, _, Some(Zone::Gain(_))) => CursorIcon::ResizeVertical,
+                    (_, _, Some(Zone::FadeIn | Zone::FadeOut)) => CursorIcon::ResizeHorizontal,
+                    _ => CursorIcon::Default,
+                });
             }
         }
     } else if st.drag.is_none() {

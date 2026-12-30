@@ -14,6 +14,7 @@ pub mod record;
 pub mod shell;
 pub mod sound;
 pub mod timeline;
+pub mod typing;
 pub mod viewer;
 
 /// What every panel needs. Names that egui and the project share are settled here: `Id` is the project's.

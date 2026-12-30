@@ -400,7 +400,9 @@ impl App {
         let l0 = (f0 - b.start) as f64;
         let from = b.tf.pos(l0);
         let keys = |i: usize| -> Vec<Key> {
-            (f0..a.end().min(b.end())).map(|f| Key { t: (f - b.start) as f64, v: from[i] + at(f)[i] - o[i], e: Ease::Linear, s: None }).collect()
+            (f0..a.end().min(b.end()))
+                .map(|f| Key { t: (f - b.start) as f64, v: from[i] + at(f)[i] - o[i], e: Ease::Linear, s: None })
+                .collect()
         };
         let (kx, ky) = (Arc::new(keys(0)), Arc::new(keys(1)));
         if kx.is_empty() {

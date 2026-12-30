@@ -739,6 +739,9 @@ pub fn style_rows(a: &mut App, ui: &mut Ui, s: &TextStyle, cap: bool, set: &dyn 
                     set(a, "Italic", &|q| q.italic = v);
                 }
             });
+            if let Some(v) = row(ui, "Underline", |ui| toggle(ui, s.underline, "")) {
+                set(a, "Underline", &|q| q.underline = v);
+            }
             num!(a, ui, "Size", size, span(8.0, 500.0).def(96.0));
             num!(a, ui, "Letter spacing", tracking, span(-100.0, 500.0).def(0.0));
             num!(a, ui, "Line spacing", leading, span(0.6, 2.5).step(0.01).def(1.15));
@@ -815,11 +818,37 @@ pub fn style_rows(a: &mut App, ui: &mut Ui, s: &TextStyle, cap: bool, set: &dyn 
                     set(a, "Background", &|q| q.box_full = v);
                 }
             });
+            if s.boxed && !cap && !s.box_full {
+                if let Some(v) = row(ui, "Shape", |ui| seg(ui, s.box_lines, &[(false, "One box"), (true, "Every line")])) {
+                    set(a, "Background", &|q| q.box_lines = v);
+                }
+            }
             if s.boxed {
                 tint!(a, ui, "Box color", box_color);
                 num!(a, ui, "Box opacity", box_opacity, span(0.0, 100.0).def(80.0).unit("%"));
                 num!(a, ui, "Padding", box_pad, span(0.0, 200.0).def(24.0));
                 num!(a, ui, "Corners", box_radius, span(0.0, 100.0).def(8.0));
+            }
+        },
+    );
+    if cap {
+        return;
+    }
+    section(
+        a,
+        ui,
+        "Accent line",
+        |_, _| (),
+        |a, ui| {
+            let l =
+                options(&[(Bar::None, "None"), (Bar::Left, "Left"), (Bar::Right, "Right"), (Bar::Under, "Below"), (Bar::Over, "Above")]);
+            if let Some(v) = row(ui, "Place", |ui| choose(ui, "bar", &s.bar, &l, 0.0)) {
+                set(a, "Accent line", &|q| q.bar = v);
+            }
+            if s.bar != Bar::None {
+                tint!(a, ui, "Line color", bar_color);
+                num!(a, ui, "Thickness", bar_size, span(1.0, 60.0).def(10.0));
+                num!(a, ui, "Distance", bar_gap, span(0.0, 150.0).def(24.0));
             }
         },
     );
@@ -829,13 +858,46 @@ fn title(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let mut s = t.text.clone();
     fonts_for(ui.ctx(), &s);
     ui.add_space(2.0);
-    let e = ui.add(TextEdit::multiline(&mut s).id_salt("title text").desired_rows(3).desired_width(f32::INFINITY));
-    if e.changed() {
-        a.patch("Edit text", &[c.id.clone()], true, |c| c.text.as_mut().into_iter().for_each(|t| t.text = s.clone()));
+    let id = std::slice::from_ref(&c.id);
+    let e = TextEdit::multiline(&mut s).id_salt("title text").desired_rows(3).desired_width(f32::INFINITY).show(ui);
+    if e.response.response.changed() {
+        a.patch("Edit text", id, true, |c| c.text.as_mut().into_iter().for_each(|t| t.set_text(&s)));
     }
+    if let Some(q) = e.cursor_range.filter(|_| e.response.response.has_focus()) {
+        a.ui.typing = None;
+        a.ui.letters = Some((c.id.clone(), q.secondary.index.0, q.primary.index.0));
+    }
+    let letters = a.letters_of(c);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        match &letters {
+            Some(r) => {
+                let n = r.len();
+                ui.label(
+                    RichText::new(if n == 1 { "1 letter chosen".into() } else { format!("{n} letters chosen") }).size(12.0).color(MARK),
+                );
+                if link(ui, "Change whole title").clicked() {
+                    a.ui.letters = None;
+                }
+                let own = t.parts.iter().any(|p| p.from < r.end && p.to > r.start);
+                if own && link(ui, "Same as the rest").clicked() {
+                    let r = r.clone();
+                    a.patch("Plain letters", id, false, |c| c.text.as_mut().into_iter().for_each(|t| t.plain(r.clone())));
+                }
+            }
+            None => _ = ui.label(dim("Select letters to change only them").size(12.0)),
+        }
+    });
     ui.add_space(4.0);
     let up = |a: &mut App, n: &str, f: &dyn Fn(&mut TextProps)| a.tune(n, |c| c.text.as_mut().into_iter().for_each(f));
-    style_rows(a, ui, &t.style, false, &|a, n, f| up(a, n, &|t| f(&mut t.style)));
+    let look = letters.as_ref().map_or_else(|| t.style.clone(), |r| t.style_at(r.start));
+    let me = c.id.clone();
+    style_rows(a, ui, &look, false, &|a, n, f| {
+        a.tune(n, |c| {
+            let r = letters.clone().filter(|_| c.id == me);
+            c.text.as_mut().into_iter().for_each(|t| t.restyle(r.clone(), f))
+        })
+    });
     section(
         a,
         ui,
@@ -848,12 +910,20 @@ fn title(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 (Fade, "Fade"),
                 (SlideUp, "Slide up"),
                 (SlideDown, "Slide down"),
-                (SlideLeft, "Slide sideways"),
+                (SlideLeft, "Slide from right"),
                 (Pop, "Pop"),
                 (Rise, "Rise from line"),
                 (Blur, "Blur"),
                 (Spin, "Spin"),
                 (Typewriter, "Typewriter"),
+                (SlideRight, "Slide from left"),
+                (Bounce, "Bounce"),
+                (Drop, "Drop"),
+                (Grow, "Grow"),
+                (Shrink, "Shrink"),
+                (Flip, "Flip open"),
+                (Wipe, "Wipe"),
+                (Spread, "Letters move together"),
             ]);
             if let Some(v) = row(ui, "In", |ui| choose(ui, "anim in", &t.anim_in, &l, 0.0)) {
                 up(a, "Animate in", &|t| t.anim_in = v);
@@ -871,6 +941,23 @@ fn title(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
             }
             if let Some(v) = sld(ui, "Stagger", t.stagger, span(0.0, 30.0).def(2.0).unit("fr")) {
                 up(a, "Animation stagger", &|t| t.stagger = v);
+            }
+            let l = options(&[
+                (TextLoop::None, "None"),
+                (TextLoop::Wave, "Wave"),
+                (TextLoop::Pulse, "Pulse"),
+                (TextLoop::Float, "Float"),
+                (TextLoop::Swing, "Swing"),
+                (TextLoop::Shake, "Shake"),
+                (TextLoop::Blink, "Blink"),
+            ]);
+            if let Some(v) = row(ui, "All the time", |ui| choose(ui, "anim loop", &t.anim_loop, &l, 0.0)) {
+                up(a, "Animate all the time", &|t| t.anim_loop = v);
+            }
+            if t.anim_loop != TextLoop::None
+                && let Some(v) = sld(ui, "One round", t.loop_dur, span(4.0, 240.0).def(45.0).unit("fr"))
+            {
+                up(a, "Animation speed", &|t| t.loop_dur = v);
             }
         },
     );

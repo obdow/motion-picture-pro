@@ -817,7 +817,9 @@ fn settle(p: &Project, s: &mut Sequence, later: &HashMap<Id, Later>) {
                 let of = |i: usize, z: f64| -> Param {
                     match q {
                         [one] => round(one[i] * z, 10.0).into(),
-                        _ => Param::Keys(Arc::new(q.iter().map(|v| Key { t: v[0], v: round(v[i] * z, 10.0), e: Ease::Linear, s: None }).collect())),
+                        _ => Param::Keys(Arc::new(
+                            q.iter().map(|v| Key { t: v[0], v: round(v[i] * z, 10.0), e: Ease::Linear, s: None }).collect(),
+                        )),
                     }
                 };
                 if !q.is_empty() {
@@ -875,7 +877,10 @@ mod tests {
         };
         let mut a = clip(0, 60, 1.0, Some("l"));
         a.tf.x = 128.0.into();
-        a.tf.opacity = Param::Keys(Arc::new(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear, s: None }, Key { t: 20.0, v: 100.0, e: Ease::Linear, s: None }]));
+        a.tf.opacity = Param::Keys(Arc::new(vec![
+            Key { t: 0.0, v: 0.0, e: Ease::Linear, s: None },
+            Key { t: 20.0, v: 100.0, e: Ease::Linear, s: None },
+        ]));
         let mut b = clip(60, 45, 4.0, None);
         (b.speed, b.reverse) = (2.0.into(), true);
         let sound = Clip { audio: ClipAudio { gain: (-6.0).into(), ..Default::default() }, ..clip(0, 60, 1.0, Some("l")) };

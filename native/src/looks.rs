@@ -120,8 +120,19 @@ pub struct TitleLook {
     pub cat: String,
     pub text: crate::model::TextProps,
 }
-pub static LOOKS: LazyLock<Looks> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../assets/looks.json")).expect("assets/looks.json is damaged"));
+/// Titles and caption styles that only this version has.
+#[derive(Deserialize)]
+struct More {
+    titles: Vec<TitleLook>,
+    captions: Vec<serde_json::Value>,
+}
+pub static LOOKS: LazyLock<Looks> = LazyLock::new(|| {
+    let mut l: Looks = serde_json::from_str(include_str!("../assets/looks.json")).expect("assets/looks.json is damaged");
+    let more: More = serde_json::from_str(include_str!("../assets/titles.json")).expect("assets/titles.json is damaged");
+    l.looks.titles.extend(more.titles);
+    l.looks.captions.extend(more.captions);
+    l
+});
 static EFFECT: LazyLock<HashMap<&str, &EffectDef>> = LazyLock::new(|| LOOKS.effects.iter().map(|e| (e.kind.as_str(), e)).collect());
 static TRANS: LazyLock<HashMap<&str, &TransDef>> = LazyLock::new(|| LOOKS.transitions.iter().map(|e| (e.kind.as_str(), e)).collect());
 pub fn effect(kind: &str) -> Option<&'static EffectDef> {

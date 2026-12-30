@@ -30,7 +30,9 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `smart.rs`, `masks.rs`, `captions.rs`, `hear.rs`, `record.rs`, `share.rs`, `xmeml.rs` | The larger tools |
 | `app.rs`, `cmd.rs`, `work.rs` | The app, commands and background jobs |
 | `ui/` | Interface |
-| `assets/looks.json` | Effects, transitions, presets, looks and titles |
+| `anim.rs`, `rich.rs` | Keyframes and movements, and titles whose letters have their own style |
+| `assets/looks.json` | Effects, transitions, presets, looks and titles. Made from version 1.4, so don't edit it |
+| `assets/titles.json` | Titles and caption styles that only version 2 has |
 
 ## How it fits together
 

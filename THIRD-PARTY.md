@@ -31,7 +31,7 @@ Version 2 has no Electron, Chromium, Mediabunny or React. It ships the same FFmp
 
 | Component | Use | License |
 | --- | --- | --- |
-| egui, eframe, winit, accesskit, rfd | Window, controls, screen readers, file dialogs | MIT or Apache-2.0 |
+| egui, eframe (`egui-wgpu` with a small change, in `native/patched`), winit, accesskit, rfd | Window, controls, screen readers, file dialogs | MIT or Apache-2.0 |
 | wgpu, naga | Drawing on the graphics chip | MIT or Apache-2.0 |
 | rusty_ffmpeg | Connects to FFmpeg | MIT |
 | cpal, rtrb | Sound in and out | Apache-2.0, MIT |

@@ -94,6 +94,10 @@ pub struct Ui {
     pub sel_trans: Option<Id>,
     pub sel_media: HashSet<Id>,
     pub sel_mask: Option<Id>,
+    /// The title that is written on the picture right now.
+    pub typing: Option<crate::ui::typing::Typing>,
+    /// Chosen letters of a title: where the choice began, and where the cursor is.
+    pub letters: Option<(Id, usize, usize)>,
     pub cap: crate::ui::captions::State,
     pub mask_tool: MaskTool,
     pub mask_view: MaskView,
@@ -157,6 +161,8 @@ impl Default for Ui {
             sel_trans: None,
             sel_media: HashSet::new(),
             sel_mask: None,
+            typing: None,
+            letters: None,
             cap: Default::default(),
             mask_tool: MaskTool::Edit,
             mask_view: MaskView::Off,

@@ -32,6 +32,7 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     if !blocked && !egui::Popup::is_any_open(ui.ctx()) {
         super::masks::keys(a, ui.ctx());
         super::captions::keys(a, ui.ctx());
+        super::typing::keys(a, ui.ctx());
         a.shortcuts();
     }
     let w = a.ui.workspace;
@@ -290,7 +291,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         ui.separator();
         cmd(a, ui, "cut", "", has, false);
         cmd(a, ui, "copy", "", has, false);
-        cmd(a, ui, "paste", "", a.has_attrs(), false);
+        cmd(a, ui, "paste", "", a.has_attrs() || !a.copied_keys.is_empty(), false);
         cmd(a, ui, "pasteIns", "", a.has_attrs(), false);
         cmd(a, ui, "pasteAttr", "Paste attributes…", has && a.has_attrs(), false);
         cmd(a, ui, "dup", "", has, false);

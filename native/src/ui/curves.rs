@@ -51,7 +51,13 @@ impl Curves {
     }
 }
 fn short(v: f64) -> String {
-    let t = if v.abs() >= 100.0 { format!("{v:.0}") } else if v.abs() >= 10.0 { format!("{v:.1}") } else { format!("{v:.2}") };
+    let t = if v.abs() >= 100.0 {
+        format!("{v:.0}")
+    } else if v.abs() >= 10.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.2}")
+    };
     let t = if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').to_string() } else { t };
     if t == "-0" { "0".into() } else { t }
 }
@@ -148,8 +154,15 @@ fn header(a: &mut App, ui: &mut Ui, g: &mut Curves, c: Option<&Clip>) {
             Way::Hold => "Hold: stays, then jumps to the next keyframe",
         };
         let t = ui.painter().layout_no_wrap(n.into(), FontId::proportional(12.0), if on { INK } else { DIM });
-        let (r, resp) = ui.allocate_exact_size(vec2(if wide { t.size().x + 23.0 } else { 20.0 }, 20.0), if on { Sense::click() } else { Sense::hover() });
-        let fill = if now == Some(w) { Color32::from_rgb(0x6d, 0x5d, 0x25) } else if resp.hovered() && on { RAISE2 } else { RAISE };
+        let (r, resp) = ui
+            .allocate_exact_size(vec2(if wide { t.size().x + 23.0 } else { 20.0 }, 20.0), if on { Sense::click() } else { Sense::hover() });
+        let fill = if now == Some(w) {
+            Color32::from_rgb(0x6d, 0x5d, 0x25)
+        } else if resp.hovered() && on {
+            RAISE2
+        } else {
+            RAISE
+        };
         ui.painter().rect_filled(r, 3.0, fill);
         sign(ui.painter(), pos2(r.left() + 10.0, r.center().y), 4.5, Some(w), if on { INK } else { Color32::from_gray(0x66) }, false);
         if wide {
@@ -226,7 +239,13 @@ fn names(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                 let v = p.layout_no_wrap(short(s.value(c, f)), FontId::proportional(11.5), DIM);
                 let x1 = b.right() - v.size().x - 7.0;
                 p.galley(pos2(x1, b.center().y - v.size().y / 2.0), v, DIM);
-                let ink = if g.active.as_ref() == Some(s) { Color32::WHITE } else if on { INK } else { DIM };
+                let ink = if g.active.as_ref() == Some(s) {
+                    Color32::WHITE
+                } else if on {
+                    INK
+                } else {
+                    DIM
+                };
                 let name = s.name(c);
                 let p = p.with_clip_rect(b.with_max_x(x1 - 4.0).intersect(p.clip_rect()));
                 p.text(pos2(eye.right(), b.center().y), Align2::LEFT_CENTER, &name, FontId::proportional(12.0), ink);
@@ -284,7 +303,7 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
     let view = g.view.unwrap_or(whole);
     let body = Rect::from_min_max(pos2(area.left() + 46.0, area.top() + RULER + 12.0), pos2(area.right() - 14.0, area.bottom() - 12.0));
     let m = Map { r: body, t: view };
-    let (at, keys) = ui.input(|i| (i.pointer.latest_pos(), i.modifiers));
+    let (at, keys) = (mouse_at(ui), ui.input(|i| i.modifiers));
     if resp.hovered() && g.pull.is_none() {
         let (d, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta() as f64));
         let zoom = if keys.alt && d.y != 0.0 { (d.y as f64 * 0.005).exp() } else { zoom };
@@ -337,7 +356,10 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
     p.rect_filled(ruler, 0.0, Color32::from_gray(0x23));
     let per = body.width() as f64 / (m.t.1 - m.t.0);
     let one = fps.round().max(1.0);
-    let steps = [1.0, 2.0, 5.0, 10.0].into_iter().filter(|s| *s < one).chain([0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0, 1800.0].map(|s| (s * one).round()));
+    let steps = [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .filter(|s| *s < one)
+        .chain([0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0, 1800.0].map(|s| (s * one).round()));
     let gap = steps.into_iter().find(|s| s * per >= 74.0).unwrap_or(one * 3600.0);
     let mut t = (m.t.0 / gap).ceil() * gap;
     while t <= m.t.1 {
@@ -382,7 +404,9 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                 continue;
             }
             for after in [false, true] {
-                let Some(j) = (if after { Some(i) } else { i.checked_sub(1) }).filter(|j| j + 1 < k.len() && k[*j].e != Ease::Hold) else { continue };
+                let Some(j) = (if after { Some(i) } else { i.checked_sub(1) }).filter(|j| j + 1 < k.len() && k[*j].e != Ease::Hold) else {
+                    continue;
+                };
                 let (o, e) = (&k[j], &k[j + 1]);
                 let mut b = anim::bezier(o.e);
                 // A handle that hides in its keyframe is shown on the straight line, so that it can be grabbed.
@@ -439,7 +463,13 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
     resp.context_menu(|ui| key_menu(a, ui));
     if g.pull.is_none() && resp.contains_pointer() {
         let knob = knobs.iter().find(|k| (k.at - q).length() < 8.0);
-        let icon = if knob.is_some() { CursorIcon::Grab } else if grab(&dots).is_some() { CursorIcon::PointingHand } else { CursorIcon::Default };
+        let icon = if knob.is_some() {
+            CursorIcon::Grab
+        } else if grab(&dots).is_some() {
+            CursorIcon::PointingHand
+        } else {
+            CursorIcon::Default
+        };
         ui.ctx().set_cursor_icon(icon);
         if ui.input(|i| i.pointer.primary_pressed()) {
             a.ui.focus = Focus::Timeline;
@@ -539,7 +569,11 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                     } else {
                         let mut b = anim::bezier(k[j].e);
                         let y = if dv == 0.0 { if *after { 0.0 } else { 1.0 } } else { ((v - k[j].v) / dv).clamp(-3.0, 4.0) };
-                        if *after { (b[0], b[1]) = (x, y) } else { (b[2], b[3]) = (x, y) }
+                        if *after {
+                            (b[0], b[1]) = (x, y)
+                        } else {
+                            (b[2], b[3]) = (x, y)
+                        }
                         k[j].e = anim::ease_of(b);
                     }
                     p.set_keys(k, 0.0);

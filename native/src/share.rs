@@ -447,7 +447,7 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
         (c.start, c.dur) = (at + a, b - a);
         if k != 1.0 || w / h != tw / th {
             if let Some(x) = &mut c.text {
-                x.style.size = (x.style.size * k).round();
+                x.scale(k);
                 x.pos_x *= w / tw;
                 x.pos_y *= h / th;
             }

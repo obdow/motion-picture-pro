@@ -719,9 +719,12 @@ impl Default for Grade {
 names!(
     TextAnim {
         None = "none", Fade = "fade", SlideUp = "slideUp", SlideDown = "slideDown", SlideLeft = "slideLeft", Pop = "pop",
-        Typewriter = "typewriter", Blur = "blur", Rise = "rise", Spin = "spin"
+        Typewriter = "typewriter", Blur = "blur", Rise = "rise", Spin = "spin", SlideRight = "slideRight", Bounce = "bounce", Drop = "drop", Grow = "grow", Shrink = "shrink",
+        Flip = "flip", Wipe = "wipe", Spread = "spread"
     }
 );
+names!(TextLoop { None = "none", Wave = "wave", Pulse = "pulse", Shake = "shake", Swing = "swing", Float = "float", Blink = "blink" });
+names!(Bar { None = "none", Left = "left", Right = "right", Under = "under", Over = "over" });
 names!(Align { Center = "center", Left = "left", Right = "right" });
 names!(VAlign { Middle = "middle", Top = "top", Bottom = "bottom" });
 names!(Unit { All = "all", Line = "line", Word = "word", Char = "char" });
@@ -732,6 +735,7 @@ pub struct TextStyle {
     pub size: f64,
     pub weight: f64,
     pub italic: bool,
+    pub underline: bool,
     pub color: String,
     pub color2: String,
     pub gradient: bool,
@@ -753,6 +757,13 @@ pub struct TextStyle {
     pub box_pad: f64,
     pub box_radius: f64,
     pub box_full: bool,
+    /// The background follows every line.
+    pub box_lines: bool,
+    /// A line beside the text.
+    pub bar: Bar,
+    pub bar_color: String,
+    pub bar_size: f64,
+    pub bar_gap: f64,
     pub max_width: f64,
 }
 impl Default for TextStyle {
@@ -763,6 +774,7 @@ impl Default for TextStyle {
             size: 96.0,
             weight: 700.0,
             italic: false,
+            underline: false,
             color: "#ffffff".into(),
             color2: "#ffd34d".into(),
             gradient: false,
@@ -783,6 +795,11 @@ impl Default for TextStyle {
             box_pad: 24.0,
             box_radius: 8.0,
             box_full: false,
+            box_lines: false,
+            bar: Bar::None,
+            bar_color: "#f2c744".into(),
+            bar_size: 10.0,
+            bar_gap: 24.0,
             max_width: 85.0,
         }
     }
@@ -799,6 +816,12 @@ pub struct TextProps {
     pub stagger: f64,
     pub pos_x: f64,
     pub pos_y: f64,
+    /// A movement that repeats itself, and how many frames one round takes.
+    pub anim_loop: TextLoop,
+    pub loop_dur: f64,
+    /// Letters that look different.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::rich::Part>,
 }
 impl Default for TextProps {
     fn default() -> Self {
@@ -812,6 +835,9 @@ impl Default for TextProps {
             stagger: 2.0,
             pos_x: 0.0,
             pos_y: 0.0,
+            anim_loop: TextLoop::None,
+            loop_dur: 45.0,
+            parts: vec![],
         }
     }
 }

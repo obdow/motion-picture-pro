@@ -321,6 +321,8 @@ pub struct Glyph {
 pub struct Shaped {
     pub glyphs: Vec<Glyph>,
     pub w: f32,
+    /// How long the line under it is.
+    pub under: f32,
 }
 impl Shaped {
     /// Bold made by us is drawn in two steps, which would show when the letters are transparent.

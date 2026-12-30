@@ -48,6 +48,7 @@ impl App {
         self.ui.sel = l.into_iter().collect();
         self.ui.sel_trans = None;
         self.ui.keys.clear();
+        (self.ui.typing, self.ui.letters) = (None, None);
     }
     /// Selects clips together with the sound or picture that belongs to them.
     pub fn pick(&mut self, l: impl IntoIterator<Item = Id>) {
@@ -588,7 +589,7 @@ impl App {
             if let Some(t) = &mut c.text {
                 let k = s.width.min(s.height) as f64 / 1080.0;
                 if k != 1.0 {
-                    t.style.size = (t.style.size * k).round();
+                    t.scale(k);
                     t.pos_x *= s.width as f64 / 1920.0;
                     t.pos_y *= s.height as f64 / 1080.0;
                 }
@@ -713,7 +714,12 @@ impl App {
             return self.ui.lanes.clear();
         }
         let own = |t: &&Arc<Track>| {
-            t.kind != TrackKind::Caption && if sel.is_empty() { t.clips.iter().any(|c| !anim::moving(c).is_empty()) } else { t.clips.iter().any(|c| sel.contains(&c.id)) }
+            t.kind != TrackKind::Caption
+                && if sel.is_empty() {
+                    t.clips.iter().any(|c| !anim::moving(c).is_empty())
+                } else {
+                    t.clips.iter().any(|c| sel.contains(&c.id))
+                }
         };
         let l: Vec<Id> = s.tracks.iter().filter(own).map(|t| t.id.clone()).collect();
         if l.is_empty() {
@@ -1175,7 +1181,10 @@ cmds! {
         "match" "Match frame" ["F"] |a| a.match_frame();
         "title" "Add title" ["Ctrl+T"] |a| {
             let f = a.playhead();
-            a.add_made(ClipKind::Text, None, f, None);
+            if let Some(id) = a.add_made(ClipKind::Text, None, f, None) {
+                // The first letter that is typed takes the place of the example.
+                a.start_typing(&id, true);
+            }
         };
     }
     "General": {

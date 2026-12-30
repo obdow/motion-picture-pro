@@ -468,6 +468,10 @@ pub fn section(a: &mut App, ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ap
 }
 
 // ---- settings of a clip that can be animated ---------------------------------------
+/// Where the mouse is. When a button was just pressed: where that happened, even if the mouse has moved on since.
+pub fn mouse_at(ui: &Ui) -> Option<Pos2> {
+    ui.input(|i| if i.pointer.primary_pressed() { i.pointer.press_origin().or(i.pointer.latest_pos()) } else { i.pointer.latest_pos() })
+}
 /// Finds a setting inside a clip.
 #[derive(Clone)]
 pub struct Path(pub Arc<dyn Fn(&mut Clip) -> Option<&mut Param> + Send + Sync>);

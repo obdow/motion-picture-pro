@@ -1,9 +1,10 @@
 //! Titles, captions, shapes and masks, drawn like in version 1: into a picture that the graphics chip then uses.
 use crate::fonts::{FONTS, Face, Shaped, shape};
 use crate::model::{
-    Align, CaptionAnim, CaptionStyle, Highlight, Mask, MaskKind, MaskMode, MaskPoint, Param, ShapeKind, ShapeProps, TextAnim, TextProps,
-    TextStyle, Unit, VAlign,
+    Align, Bar, CaptionAnim, CaptionStyle, Highlight, Mask, MaskKind, MaskMode, MaskPoint, Param, ShapeKind, ShapeProps, TextAnim,
+    TextLoop, TextProps, TextStyle, Unit, VAlign,
 };
+use crate::rich::Part;
 use std::f64::consts::PI;
 use std::sync::Arc;
 use tiny_skia::{
@@ -105,43 +106,118 @@ fn blur_bytes(b: &mut [u8], w: usize, h: usize, n: usize, sigma: f32) {
 }
 
 // ---- text layout -------------------------------------------------------------------
+/// Letters that look alike.
+struct Look {
+    st: TextStyle,
+    face: Arc<Face>,
+    size: f32,
+    gap: f32,
+}
+/// A part of a word with one look.
+struct Run {
+    s: Shaped,
+    text: String,
+    /// Where it begins in its word, in letters and in pixels.
+    at: usize,
+    x: f32,
+    look: usize,
+}
 struct Word {
     text: String,
-    /// Where it begins in its paragraph.
+    /// Where it begins in the whole text. Counted in the letters that are shown.
     at: usize,
     x: f32,
     w: f32,
     i: usize,
-    s: Shaped,
+    runs: Vec<Run>,
 }
 struct Line {
     words: Vec<Word>,
     w: f32,
     y: f32,
+    /// Its height, and the size of its largest letters.
+    h: f32,
+    sz: f32,
+}
+impl Line {
+    /// Where the letters stand, when the text begins at `top`.
+    fn base(&self, top: f32) -> f32 {
+        top + self.y + (self.h - self.sz) / 2.0 + self.sz * 0.76 + self.sz * 0.1
+    }
 }
 struct Layout {
     lines: Vec<Line>,
-    lh: f32,
     w: f32,
     h: f32,
-    asc: f32,
-    face: Arc<Face>,
-    gap: f32,
+    looks: Vec<Look>,
+    /// The letter of the title for every letter that is shown. Capitals can be longer.
+    from: Vec<usize>,
 }
 /// Scripts that are written without spaces.
 fn dense(s: &str) -> bool {
     s.chars().any(|c| matches!(c as u32, 0x3040..=0x30ff | 0x3400..=0x9fff | 0x0e00..=0x0e7f))
 }
-fn layout(text: &str, s: &TextStyle, max: f32, k: f32) -> Layout {
-    let face = FONTS.pick(s);
-    let size = s.size as f32 * k;
-    let gap = s.tracking as f32 / 1000.0 * size;
-    let text = if s.upper { text.to_uppercase() } else { text.to_string() };
-    let make = |t: &str| shape(t, &face, s, size, gap);
-    let space = make(" ").w + (s.stroke.min(s.size * 0.12) * 1.3) as f32 * k;
+fn layout(text: &str, s: &TextStyle, parts: &[Part], max: f32, k: f32) -> Layout {
+    let mut looks: Vec<Look> = vec![];
+    for own in [None].into_iter().chain(parts.iter().map(|p| Some(&p.own))) {
+        let st = own.map_or_else(|| s.clone(), |o| o.on(s));
+        let size = st.size as f32 * k;
+        looks.push(Look { face: FONTS.pick(&st), size, gap: st.tracking as f32 / 1000.0 * size, st });
+    }
+    // The look of every letter.
+    let mut full = String::with_capacity(text.len());
+    let (mut from, mut look): (Vec<usize>, Vec<usize>) = (vec![], vec![]);
+    let mut next = 0;
+    for (i, c) in text.chars().enumerate() {
+        while next < parts.len() && parts[next].to <= i {
+            next += 1;
+        }
+        let l = if parts.get(next).is_some_and(|p| p.from <= i) { next + 1 } else { 0 };
+        let before = full.len();
+        if looks[l].st.upper {
+            full.extend(c.to_uppercase());
+        } else {
+            full.push(c);
+        }
+        for _ in full[before..].chars() {
+            from.push(i);
+            look.push(l);
+        }
+    }
+    let make = |t: &str, l: usize| shape(t, &looks[l].face, &looks[l].st, looks[l].size, looks[l].gap);
+    let spaces: Vec<f32> =
+        (0..looks.len()).map(|l| make(" ", l).w + (looks[l].st.stroke.min(looks[l].st.size * 0.12) * 1.3) as f32 * k).collect();
+    // The look of a letter, and of the one before the end.
+    let of = |i: usize| look.get(i).or(look.last()).copied().unwrap_or(0);
+    let word = |t: &str, at: usize| -> (Vec<Run>, f32) {
+        let n = t.chars().count();
+        let whole = parts.is_empty() || joined(t) || (at..at + n).all(|i| of(i) == of(at));
+        if whole {
+            let s = make(t, of(at));
+            let w = s.w;
+            return (vec![Run { s, text: t.into(), at: 0, x: 0.0, look: of(at) }], w);
+        }
+        let mut l: Vec<(String, usize, usize)> = vec![];
+        let mut i = 0;
+        for g in t.graphemes(true) {
+            match l.last_mut() {
+                Some(q) if q.2 == of(at + i) => q.0 += g,
+                _ => l.push((g.into(), i, of(at + i))),
+            }
+            i += g.chars().count();
+        }
+        let mut x = 0.0;
+        let runs = l.into_iter().map(|(text, at, look)| {
+            let s = make(&text, look);
+            x += s.w;
+            Run { x: x - s.w, s, text, at, look }
+        });
+        (runs.collect(), x)
+    };
     let mut lines: Vec<Line> = vec![];
     let mut n = 0;
-    for para in text.split('\n') {
+    let mut start = 0;
+    for para in full.split('\n') {
         let packed = dense(para);
         let words: Vec<&str> = if packed {
             para.split_word_bounds().collect()
@@ -160,37 +236,63 @@ fn layout(text: &str, s: &TextStyle, max: f32, k: f32) -> Layout {
         let (mut cur, mut x): (Vec<Word>, f32) = (vec![], 0.0);
         let push = |cur: &mut Vec<Word>, lines: &mut Vec<Line>| {
             let w = cur.last().map_or(0.0, |w| w.x + w.w);
-            lines.push(Line { words: std::mem::take(cur), w, y: 0.0 });
+            lines.push(Line { words: std::mem::take(cur), w, y: 0.0, h: 0.0, sz: 0.0 });
         };
+        // Bytes and letters go on together.
+        let (mut byte, mut letter) = (0, start);
         for t in words {
-            let sh = make(t);
-            if !cur.is_empty() && x + sh.w > max {
+            let b = t.as_ptr() as usize - para.as_ptr() as usize;
+            letter += para[byte..b].chars().count();
+            byte = b;
+            let (runs, w) = word(t, letter);
+            if !cur.is_empty() && x + w > max {
                 push(&mut cur, &mut lines);
                 x = 0.0;
             }
-            let w = sh.w;
-            cur.push(Word { text: t.into(), at: t.as_ptr() as usize - para.as_ptr() as usize, x, w, i: n, s: sh });
+            cur.push(Word { text: t.into(), at: letter, x, w, i: n, runs });
             n += 1;
-            x += w + if packed { 0.0 } else { space };
+            x += w + if packed { 0.0 } else { spaces[of(letter + t.chars().count())] };
         }
         push(&mut cur, &mut lines);
         // Lines with Arabic or Hebrew: put the words in the order in which they are seen.
         let bidi = unicode_bidi::BidiInfo::new(para, None);
         if bidi.has_rtl() {
+            let byte = |i: usize| para.char_indices().nth(i - start).map_or(para.len(), |x| x.0);
             for l in &mut lines[first..] {
-                let levels: Vec<_> = l.words.iter().map(|w| bidi.levels.get(w.at).copied().unwrap_or(unicode_bidi::Level::ltr())).collect();
+                let levels: Vec<_> =
+                    l.words.iter().map(|w| bidi.levels.get(byte(w.at)).copied().unwrap_or(unicode_bidi::Level::ltr())).collect();
                 let mut x = 0.0;
                 for i in unicode_bidi::BidiInfo::reorder_visual(&levels) {
-                    l.words[i].x = x;
-                    x += l.words[i].w + if packed { 0.0 } else { space };
+                    let w = &mut l.words[i];
+                    w.x = x;
+                    x += w.w + if packed { 0.0 } else { spaces[of(w.at + w.text.chars().count())] };
+                    if levels[i].is_rtl() && w.runs.len() > 1 {
+                        w.runs.iter_mut().for_each(|r| r.x = w.w - r.x - r.s.w);
+                    }
                 }
             }
         }
+        start += para.chars().count() + 1;
     }
-    let lh = size * s.leading as f32;
-    lines.iter_mut().enumerate().for_each(|(i, l)| l.y = i as f32 * lh);
+    let mut y = 0.0;
+    for (i, l) in lines.iter_mut().enumerate() {
+        let big = l.words.iter().flat_map(|w| &w.runs).map(|r| looks[r.look].size).fold(0f32, f32::max);
+        l.sz = if parts.is_empty() || big == 0.0 { looks[0].size } else { big };
+        l.h = l.sz * s.leading as f32;
+        l.y = if parts.is_empty() { i as f32 * l.h } else { y };
+        y += l.h;
+        // Lines under the letters go on between the words.
+        for w in 0..l.words.len() {
+            let to = l.words.get(w + 1).filter(|n| looks[n.runs[0].look].st.underline).map_or(0.0, |n| n.x);
+            let (x, last) = (l.words[w].x, l.words[w].runs.len() - 1);
+            for (i, r) in l.words[w].runs.iter_mut().enumerate().filter(|(_, r)| looks[r.look].st.underline) {
+                r.s.under = if i == last && to > x { to - x - r.x } else { r.s.w };
+            }
+        }
+    }
     let w = lines.iter().fold(0f32, |m, l| m.max(l.w));
-    Layout { lh, w, h: lines.len() as f32 * lh, asc: size * 0.76, lines, face, gap }
+    let h = if parts.is_empty() { lines.len() as f32 * looks[0].size * s.leading as f32 } else { y };
+    Layout { w, h, lines, looks, from }
 }
 
 // ---- drawing glyphs ----------------------------------------------------------------
@@ -207,6 +309,19 @@ fn shader_of(i: &Ink) -> Shader<'static> {
 }
 /// Draws glyphs that start at x on the baseline y. Everything is moved by `t` afterwards.
 fn glyphs(px: &mut PixmapMut, s: &Shaped, size: f32, x: f32, y: f32, t: Transform, ink: &Ink, alpha: f32) {
+    if s.under > 0.0
+        && let Some(r) = Rect::from_xywh(x, y + size * 0.11, s.under, size * 0.065)
+    {
+        let mut shader = shader_of(ink);
+        shader.apply_opacity(alpha);
+        let (p, paint) = (PathBuilder::from_rect(r), Paint { shader, anti_alias: true, ..Default::default() });
+        match ink {
+            Ink::Fill(_) => px.fill_path(&p, &paint, FillRule::Winding, t, None),
+            Ink::Stroke(_, w) => {
+                px.stroke_path(&p, &paint, &Stroke { width: *w, line_join: LineJoin::Round, ..Default::default() }, t, None)
+            }
+        }
+    }
     for g in &s.glyphs {
         let local = g.face.place(size, x + g.x, y + g.y);
         if let Ink::Fill(_) = ink
@@ -241,7 +356,7 @@ fn glyphs(px: &mut PixmapMut, s: &Shaped, size: f32, x: f32, y: f32, t: Transfor
 }
 /// Where glyphs can be, with room around them.
 fn area(px: &PixmapMut, s: &Shaped, size: f32, x: f32, y: f32, t: Transform, room: f32) -> Option<IntRect> {
-    let r = Rect::from_ltrb(x - size * 0.4, y - size * 1.4, x + s.w + size * 0.4, y + size * 0.7)?;
+    let r = Rect::from_ltrb(x - size * 0.4, y - size * 1.4, x + s.w.max(s.under) + size * 0.4, y + size * 0.7)?;
     let r = r.transform(t)?.outset(room, room)?;
     let whole = IntRect::from_xywh(0, 0, px.width(), px.height())?;
     whole.intersect(&r.round_out()?)
@@ -266,6 +381,7 @@ fn special(
     soft: f32,
     shadow: Option<&Shadow>,
     rows: Option<(f32, f32)>,
+    cols: Option<(f32, f32)>,
 ) {
     let wide = inks.iter().fold(0f32, |m, i| if let Ink::Stroke(_, w) = i { m.max(*w) } else { m });
     let far = shadow.map_or(0.0, |d| d.sigma * 3.0 + d.x.abs().max(d.y.abs()));
@@ -274,6 +390,17 @@ fn special(
     let Some(mut l) = Pixmap::new(w, h) else { return };
     let t = t.post_translate(-r.x() as f32, -r.y() as f32);
     let cut = |l: &mut Pixmap| {
+        if let Some((a, b)) = cols {
+            // Soft edges, because this one moves slowly.
+            let (a, b) = (a - r.x() as f32, b - r.x() as f32);
+            for (i, p) in l.data_mut().chunks_exact_mut(4).enumerate() {
+                let x = (i % w as usize) as f32;
+                let k = (x + 1.0 - a).clamp(0.0, 1.0) * (b - x).clamp(0.0, 1.0);
+                if k < 1.0 {
+                    p.iter_mut().for_each(|v| *v = (*v as f32 * k + 0.5) as u8);
+                }
+            }
+        }
         let Some((a, b)) = rows else { return };
         let (a, b) = (((a - r.y() as f32).round().max(0.0) as usize).min(h as usize), (b - r.y() as f32).round().max(0.0) as usize);
         let row = w as usize * 4;
@@ -345,9 +472,49 @@ struct State {
     s: f32,
     r: f32,
     b: f32,
+    /// How wide and how high it is besides, and how much of it is uncovered.
+    w: f32,
+    h: f32,
+    cut: f32,
+    /// How far the letters are pushed apart.
+    far: f32,
+}
+const STILL: State = State { a: 1.0, dx: 0.0, dy: 0.0, s: 1.0, r: 0.0, b: 0.0, w: 1.0, h: 1.0, cut: 1.0, far: 0.0 };
+/// Something that falls and is thrown up again, a little less high each time.
+fn bounce(p: f32) -> f32 {
+    let q = |a: f32, b: f32| 7.5625 * (p - a).powi(2) + b;
+    if p < 1.0 / 2.75 {
+        q(0.0, 0.0)
+    } else if p < 2.0 / 2.75 {
+        q(1.5 / 2.75, 0.75)
+    } else if p < 2.5 / 2.75 {
+        q(2.25 / 2.75, 0.9375)
+    } else {
+        q(2.625 / 2.75, 0.984_375)
+    }
+}
+/// A movement that goes on all the time. `u` counts the rounds.
+fn around(a: TextLoop, u: f32, sz: f32, i: usize) -> State {
+    let mut o = STILL;
+    let turn = 2.0 * PI as f32;
+    match a {
+        TextLoop::None => {}
+        TextLoop::Wave => o.dy = -((u - i as f32 * 0.09) * turn).sin() * sz * 0.12,
+        TextLoop::Pulse => o.s = 1.0 + (0.5 - 0.5 * ((u - i as f32 * 0.05) * turn).cos()) * 0.09,
+        TextLoop::Float => o.dy = -(u * turn + i as f32 * 1.7).sin() * sz * 0.06,
+        TextLoop::Swing => o.r = ((u - i as f32 * 0.07) * turn).sin() * 0.09,
+        TextLoop::Blink => o.a = if (u - i as f32 * 0.04).rem_euclid(1.0) < 0.6 { 1.0 } else { 0.0 },
+        TextLoop::Shake => {
+            // Eight places in every round, the same on every computer.
+            let n = (u * 8.0).floor() as i64 * 31 + i as i64 * 7;
+            let of = |k: i64| ((n * 7919 + k * 104_729).rem_euclid(2003) as f32 / 1001.0) - 1.0;
+            (o.dx, o.dy, o.r) = (of(1) * sz * 0.03, of(2) * sz * 0.03, of(3) * 0.03);
+        }
+    }
+    o
 }
 fn moving(a: TextAnim, p: f32, sz: f32, sign: f32) -> State {
-    let mut o = State { a: 1.0, dx: 0.0, dy: 0.0, s: 1.0, r: 0.0, b: 0.0 };
+    let mut o = STILL;
     if a == TextAnim::None || p >= 1.0 {
         return o;
     }
@@ -365,11 +532,30 @@ fn moving(a: TextAnim, p: f32, sz: f32, sign: f32) -> State {
         TextAnim::Rise => (o.dy, o.a) = (q * sz * 1.1 * sign, shown),
         TextAnim::Spin => (o.r, o.s) = (q * 0.9 * sign, 0.4 + 0.6 * (1.0 - q)),
         TextAnim::Typewriter => o.a = shown,
+        TextAnim::SlideRight => o.dx = -q * sz * 1.2 * sign,
+        TextAnim::Bounce => o.dy = -(1.0 - bounce(p)) * sz * 1.4,
+        TextAnim::Drop => (o.s, o.a) = (1.0 + 1.6 * (1.0 - p).powi(2), p),
+        TextAnim::Grow => (o.s, o.a) = (1.0 - q * 0.6, p),
+        TextAnim::Shrink => (o.s, o.a) = (1.0 + q * 0.5, p),
+        TextAnim::Flip => o.h = (1.0 - q).max(0.001),
+        TextAnim::Wipe => (o.cut, o.a) = (1.0 - (1.0 - p).powi(2), shown),
+        TextAnim::Spread => (o.far, o.a) = (q * 0.5, p),
     }
     o
 }
+/// A better frame for writing in a title, when its letters are moving in or out at frame f.
+pub fn still_frame(t: &TextProps, f: i64, dur: i64) -> Option<i64> {
+    let span = (t.anim_dur + t.stagger * t.text.chars().count() as f64 + 1.0) as i64;
+    let first = if t.anim_in == TextAnim::None { 0 } else { span };
+    let last = if t.anim_out == TextAnim::None { dur - 1 } else { dur - 1 - span };
+    let to = if first > last { dur / 2 } else { f.clamp(first, last) };
+    (to != f).then_some(to)
+}
 /// Whether a title looks different from frame to frame at this moment.
 pub fn text_moves(t: &TextProps, f: f64, dur: i64) -> bool {
+    if t.anim_loop != TextLoop::None {
+        return true;
+    }
     let span = t.anim_dur + t.stagger * t.text.encode_utf16().count() as f64 + 2.0;
     (t.anim_in != TextAnim::None && f < span) || (t.anim_out != TextAnim::None && f > dur as f64 - span)
 }
@@ -378,17 +564,68 @@ fn joined(s: &str) -> bool {
     s.chars().any(|c| matches!(c as u32, 0x0590..=0x0dff | 0x0f00..=0x109f | 0x1780..=0x17ff | 0xfb1d..=0xfefc))
 }
 struct Piece<'a> {
-    parts: Vec<(&'a Shaped, f32)>,
-    own: Option<Shaped>,
+    /// Glyphs, where they begin, and their look.
+    parts: Vec<(&'a Shaped, f32, usize)>,
+    own: Option<(Shaped, usize)>,
     x: f32,
     y: f32,
     w: f32,
+    /// The size of its largest letters.
+    sz: f32,
+    /// The middle of its line.
+    mid: f32,
+}
+fn title_layout(t: &TextProps, sw: f64, k: f32) -> Layout {
+    layout(&t.text, &t.style, &t.parts, sw as f32 * k * t.style.max_width as f32 / 100.0, k)
 }
 /// Where the text of a title is, in pixels of the sequence.
 pub fn title_box(t: &TextProps, sw: f64, sh: f64) -> [f64; 4] {
-    let l = layout(&t.text, &t.style, (sw * t.style.max_width / 100.0) as f32, 1.0);
+    let l = layout(&t.text, &t.style, &t.parts, (sw * t.style.max_width / 100.0) as f32, 1.0);
     let (x, top) = title_place(t, &l, sw as f32, sh as f32, 1.0);
     [x(l.w) as f64, top as f64, l.w as f64, l.h as f64]
+}
+/// Where the cursor stands before a letter: x, the top, and the height of the line.
+pub type Caret = [f64; 3];
+/// The places of the cursor before every letter and at the end, in pixels of the sequence.
+pub fn carets(t: &TextProps, sw: f64, sh: f64) -> Vec<Caret> {
+    let l = title_layout(t, sw, 1.0);
+    let (at, top) = title_place(t, &l, sw as f32, sh as f32, 1.0);
+    let n = t.text.chars().count();
+    let mut out: Vec<Option<Caret>> = vec![None; n + 1];
+    let shown = l.from.len();
+    let mut put = |i: usize, c: Caret| {
+        // Letter i of the shown text. The end belongs to the last letter.
+        let i = if i >= shown { n } else { l.from[i] };
+        out[i].get_or_insert(c);
+    };
+    for q in &l.lines {
+        let x0 = at(q.w);
+        let c = |x: f32| [(x0 + x) as f64, (top + q.y) as f64, q.h as f64];
+        for w in &q.words {
+            let count = w.text.chars().count();
+            for r in &w.runs {
+                let look = &l.looks[r.look];
+                let rtl = unicode_bidi::BidiInfo::new(&r.text, None).has_rtl();
+                let mut i = 0;
+                for (b, g) in r.text.grapheme_indices(true) {
+                    let x = shape(&r.text[..b], &look.face, &look.st, look.size, look.gap).w;
+                    put(w.at + r.at + i, c(w.x + if rtl { r.x + r.s.w - x } else { r.x + x }));
+                    i += g.chars().count();
+                }
+                if r.at + i == count {
+                    put(w.at + count, c(w.x + if rtl { r.x } else { r.x + r.s.w }));
+                }
+            }
+        }
+    }
+    // Letters that have no place of their own, like the second of two spaces.
+    let mut last = [at(0.0) as f64, top as f64, l.lines.first().map_or(0.0, |l| l.h) as f64];
+    out.into_iter()
+        .map(|c| {
+            last = c.unwrap_or(last);
+            last
+        })
+        .collect()
 }
 fn title_place(t: &TextProps, l: &Layout, sw: f32, sh: f32, k: f32) -> (impl Fn(f32) -> f32 + use<>, f32) {
     let s = &t.style;
@@ -407,47 +644,99 @@ fn title_place(t: &TextProps, l: &Layout, sw: f32, sh: f32, k: f32) -> (impl Fn(
     };
     (at, top)
 }
+/// The line beside a text. It grows together with the first letters.
+fn accent(px: &mut PixmapMut, s: &TextStyle, b: [f32; 4], k: f32, shown: f32) {
+    let (w, gap) = (s.bar_size as f32 * k, s.bar_gap as f32 * k);
+    let ([x0, y0, x1, y1], u) = (b, 1.0 - (1.0 - shown).powi(3));
+    let (mw, mh) = ((x1 - x0) * u, (y1 - y0) * u);
+    let from = match s.align {
+        Align::Left => x0,
+        Align::Right => x1 - mw,
+        Align::Center => (x0 + x1 - mw) / 2.0,
+    };
+    let r = match s.bar {
+        Bar::None => return,
+        Bar::Left => (x0 - gap - w, y0 + (y1 - y0 - mh) / 2.0, w, mh),
+        Bar::Right => (x1 + gap, y0 + (y1 - y0 - mh) / 2.0, w, mh),
+        Bar::Under => (from, y1 + gap, mw, w),
+        Bar::Over => (from, y0 - gap - w, mw, w),
+    };
+    if let Some(r) = Rect::from_xywh(r.0, r.1, r.2.max(0.01), r.3.max(0.01)).filter(|_| shown > 0.0) {
+        px.fill_path(&PathBuilder::from_rect(r), &solid(color(&s.bar_color, 1.0)), FillRule::Winding, Transform::identity(), None);
+    }
+}
 /// Draws a title. `k` is the size of a sequence pixel, `f` the frame of the clip.
 pub fn title(px: &mut PixmapMut, t: &TextProps, sw: f64, sh: f64, k: f64, f: f64, dur: i64) {
+    let l = title_layout(t, sw, k as f32);
     let (sw, sh, k, f, dur) = (sw as f32, sh as f32, k as f32, f as f32, dur as f32);
     let s = &t.style;
-    let l = layout(&t.text, s, sw * k * s.max_width as f32 / 100.0, k);
-    let sz = s.size as f32 * k;
     let (at, top) = title_place(t, &l, sw, sh, k);
     let typed = t.anim_in == TextAnim::Typewriter || t.anim_out == TextAnim::Typewriter;
     let unit = if typed { Unit::Char } else { t.anim_unit };
     let mut us: Vec<Piece> = vec![];
     for q in &l.lines {
         let x0 = at(q.w);
-        let y = top + q.y + (l.lh - sz) / 2.0 + l.asc + sz * 0.1;
+        let y = q.base(top);
+        let mid = x0 + q.w / 2.0;
         if matches!(unit, Unit::All | Unit::Line) {
             if !q.words.is_empty() {
-                us.push(Piece { parts: q.words.iter().map(|w| (&w.s, w.x)).collect(), own: None, x: x0, y, w: q.w });
+                let parts = q.words.iter().flat_map(|w| w.runs.iter().map(|r| (&r.s, w.x + r.x, r.look))).collect();
+                us.push(Piece { parts, own: None, x: x0, y, w: q.w, sz: q.sz, mid });
             }
             continue;
         }
         for w in &q.words {
             if unit == Unit::Word || joined(&w.text) {
-                us.push(Piece { parts: vec![(&w.s, 0.0)], own: None, x: x0 + w.x, y, w: w.w });
+                let sz = w.runs.iter().map(|r| l.looks[r.look].size).fold(0f32, f32::max);
+                let parts = w.runs.iter().map(|r| (&r.s, r.x, r.look)).collect();
+                us.push(Piece { parts, own: None, x: x0 + w.x, y, w: w.w, sz, mid });
                 continue;
             }
-            let mut a = 0.0;
-            for (i, g) in w.text.grapheme_indices(true) {
-                let b = shape(&w.text[..i + g.len()], &l.face, s, sz, l.gap).w;
-                us.push(Piece { parts: vec![], own: Some(shape(g, &l.face, s, sz, l.gap)), x: x0 + w.x + a, y, w: b - a });
-                a = b;
+            for r in &w.runs {
+                let look = &l.looks[r.look];
+                let make = |t: &str| shape(t, &look.face, &look.st, look.size, look.gap);
+                let mut a = 0.0;
+                for (i, g) in r.text.grapheme_indices(true) {
+                    let end = i + g.len();
+                    let b = make(&r.text[..end]).w;
+                    let mut own = make(g);
+                    if r.s.under > 0.0 {
+                        own.under = if end == r.text.len() { r.s.under - a } else { b - a };
+                    }
+                    us.push(Piece { parts: vec![], own: Some((own, r.look)), x: x0 + w.x + r.x + a, y, w: b - a, sz: look.size, mid });
+                    a = b;
+                }
             }
         }
     }
     let n = if unit == Unit::All { 1 } else { us.len() };
     let step = |a: TextAnim| (t.stagger as f32).max(if a == TextAnim::Typewriter { 1.0 } else { 0.0 });
     let d = (t.anim_dur as f32).max(1.0);
+    let round = (t.loop_dur as f32).max(2.0);
+    let mut start = 0f32;
     let states: Vec<State> = (0..us.len())
-        .map(|i| {
-            let i = if unit == Unit::All { 0 } else { i };
-            let a = moving(t.anim_in, ((f + 1.0 - i as f32 * step(t.anim_in)) / d).clamp(0.0, 1.0), sz, 1.0);
-            let b = moving(t.anim_out, ((dur - f - (n - 1 - i) as f32 * step(t.anim_out)) / d).clamp(0.0, 1.0), sz, -1.0);
-            State { a: a.a * b.a, dx: a.dx + b.dx, dy: a.dy + b.dy, s: a.s * b.s, r: a.r + b.r, b: a.b + b.b }
+        .map(|j| {
+            let i = if unit == Unit::All { 0 } else { j };
+            // Lines that belong together move by the same amount.
+            let sz = if unit == Unit::All { l.looks[0].size } else { us[j].sz };
+            let (p0, p1) = ((f + 1.0 - i as f32 * step(t.anim_in)) / d, (dur - f - (n - 1 - i) as f32 * step(t.anim_out)) / d);
+            let a = moving(t.anim_in, p0.clamp(0.0, 1.0), sz, 1.0);
+            let b = moving(t.anim_out, p1.clamp(0.0, 1.0), sz, -1.0);
+            let still = |a: TextAnim, p: f32| if a == TextAnim::None { 1.0 } else { p.clamp(0.0, 1.0) };
+            start = start.max(still(t.anim_in, p0).min(still(t.anim_out, p1)));
+            let c = around(t.anim_loop, f / round, sz, i);
+            State {
+                a: a.a * b.a * c.a,
+                dx: a.dx + b.dx + c.dx,
+                dy: a.dy + b.dy + c.dy,
+                s: a.s * b.s * c.s,
+                r: a.r + b.r + c.r,
+                b: a.b + b.b,
+                w: a.w * b.w,
+                h: a.h * b.h,
+                cut: a.cut.min(b.cut),
+                far: a.far + b.far,
+            }
         })
         .collect();
     let rises = t.anim_in == TextAnim::Rise || t.anim_out == TextAnim::Rise;
@@ -457,6 +746,11 @@ pub fn title(px: &mut PixmapMut, t: &TextProps, sw: f64, sh: f64, k: f64, f: f64
         let mut b = PathBuilder::new();
         if s.box_full {
             round_rect(&mut b, 0.0, top - pad, sw * k, l.h + pad * 2.0, 0.0);
+        } else if s.box_lines {
+            for q in l.lines.iter().filter(|q| q.w > 0.0) {
+                // A little taller than the line, so that no gap can be seen between them.
+                round_rect(&mut b, at(q.w) - pad, top + q.y - pad * 0.25, q.w + 2.0 * pad, q.h + pad * 0.5, s.box_radius as f32 * k);
+            }
         } else {
             round_rect(&mut b, at(l.w) - pad, top - pad * 0.6, l.w + pad * 2.0, l.h + pad * 1.2, s.box_radius as f32 * k);
         }
@@ -465,42 +759,67 @@ pub fn title(px: &mut PixmapMut, t: &TextProps, sw: f64, sh: f64, k: f64, f: f64
             px.fill_path(&p, &solid(c), FillRule::Winding, Transform::identity(), None);
         }
     }
-    let plain = Shader::SolidColor(color(&s.color, 1.0));
-    let fill = if s.gradient {
-        let stops = vec![GradientStop::new(0.0, color(&s.color, 1.0)), GradientStop::new(1.0, color(&s.color2, 1.0))];
-        let (a, b) = (Point::from_xy(0.0, top), Point::from_xy(0.0, top + l.h.max(1.0)));
-        LinearGradient::new(a, b, stops, SpreadMode::Pad, Transform::identity()).unwrap_or(plain)
-    } else {
-        plain
-    };
-    let width = s.stroke as f32 * 2.0 * k;
-    let dark = Shader::SolidColor(color(&s.shadow_color, 1.0));
-    let mut each = |inks: &[Ink], shadow: Option<&Shadow>| {
+    let x = at(l.w);
+    accent(px, s, [x, top, x + l.w, top + l.h], k, start);
+    let plain = |c: &str| Shader::SolidColor(color(c, 1.0));
+    let fills: Vec<Shader> = l
+        .looks
+        .iter()
+        .map(|q| {
+            if !q.st.gradient {
+                return plain(&q.st.color);
+            }
+            let stops = vec![GradientStop::new(0.0, color(&s.color, 1.0)), GradientStop::new(1.0, color(&s.color2, 1.0))];
+            let (a, b) = (Point::from_xy(0.0, top), Point::from_xy(0.0, top + l.h.max(1.0)));
+            LinearGradient::new(a, b, stops, SpreadMode::Pad, Transform::identity()).unwrap_or(plain(&s.color))
+        })
+        .collect();
+    let dark = plain(&s.shadow_color);
+    let mut each = |inks: &[Vec<Ink>], shadow: Option<&Shadow>| {
         for (u, q) in us.iter().zip(&states).filter(|(_, q)| q.a > 0.001) {
-            let (cx, cy) = (u.x + u.w / 2.0, u.y - sz * 0.35);
-            let t = Transform::from_translate(cx + q.dx, cy + q.dy)
+            let (cx, cy) = (u.x + u.w / 2.0, u.y - u.sz * 0.35);
+            let (dx, wide) = match unit {
+                // Words and letters move apart, whole lines get wider.
+                Unit::Word | Unit::Char => (q.dx + (cx - u.mid) * q.far, 1.0),
+                _ => (q.dx, 1.0 + q.far * 0.5),
+            };
+            let t = Transform::from_translate(cx + dx, cy + q.dy)
                 .pre_concat(Transform::from_rotate(q.r.to_degrees()))
-                .pre_scale(q.s, q.s)
+                .pre_scale(q.s * q.w * wide, q.s * q.h)
                 .pre_translate(-cx, -cy);
-            let rows = rises.then(|| (u.y - l.asc - sz * 0.22, u.y - l.asc + sz * 1.06));
-            for (g, x) in u.parts.iter().copied().chain(u.own.iter().map(|g| (g, 0.0))) {
-                if q.b <= 0.3 && shadow.is_none() && rows.is_none() && (q.a > 0.999 || !g.two_steps()) {
+            let asc = u.sz * 0.76;
+            let rows = rises.then(|| (u.y - asc - u.sz * 0.22, u.y - asc + u.sz * 1.06));
+            let edge = u.sz * 0.2;
+            let cols = (q.cut < 1.0).then(|| (u.x - edge, u.x - edge + (u.w + edge * 2.0) * q.cut));
+            for (g, x, look) in u.parts.iter().copied().chain(u.own.iter().map(|g| (&g.0, 0.0, g.1))) {
+                let (inks, sz) = (&inks[look], l.looks[look].size);
+                if inks.is_empty() {
+                    continue;
+                }
+                if q.b <= 0.3 && shadow.is_none() && rows.is_none() && cols.is_none() && (q.a > 0.999 || !g.two_steps()) {
                     inks.iter().for_each(|i| glyphs(px, g, sz, u.x + x, u.y, t, i, q.a));
                 } else {
-                    special(px, g, sz, u.x + x, u.y, t, inks, q.a, q.b, shadow, rows);
+                    special(px, g, sz, u.x + x, u.y, t, inks, q.a, q.b, shadow, rows, cols);
                 }
             }
         }
     };
-    let edge = |c: &str| (s.stroke > 0.0).then(|| Ink::Stroke(color(c, 1.0), width));
+    let edge = |i: usize, c: Option<&str>| {
+        let st = &l.looks[i].st;
+        (st.stroke > 0.0).then(|| Ink::Stroke(color(c.unwrap_or(&st.stroke_color), 1.0), st.stroke as f32 * 2.0 * k))
+    };
+    let all = 0..l.looks.len();
     if s.shadow > 0.0 || s.shadow_x != 0.0 {
         let d = Shadow { color: &s.shadow_color, sigma: s.shadow as f32 * k / 2.0, x: s.shadow_x as f32 * k, y: s.shadow_y as f32 * k };
-        each(&edge(&s.shadow_color).into_iter().chain([Ink::Fill(&dark)]).collect::<Vec<_>>(), Some(&d));
+        each(
+            &all.clone().map(|i| edge(i, Some(&s.shadow_color)).into_iter().chain([Ink::Fill(&dark)]).collect()).collect::<Vec<_>>(),
+            Some(&d),
+        );
     }
-    if let Some(e) = edge(&s.stroke_color) {
-        each(&[e], None);
+    if l.looks.iter().any(|q| q.st.stroke > 0.0) {
+        each(&all.clone().map(|i| edge(i, None).into_iter().collect()).collect::<Vec<_>>(), None);
     }
-    each(&[Ink::Fill(&fill)], None);
+    each(&all.map(|i| vec![Ink::Fill(&fills[i])]).collect::<Vec<_>>(), None);
 }
 /// Draws one caption. `sec` counts from its start.
 #[allow(clippy::too_many_arguments)]
@@ -524,7 +843,7 @@ pub fn caption(
     }
     let (sw, sh, k) = (sw as f32, sh as f32, k as f32);
     let bw = sw * k * s.max_width as f32 / 100.0;
-    let l = layout(text, s, bw, k);
+    let l = layout(text, s, &[], bw, k);
     let sz = s.size as f32 * k;
     let top = sh * k * c.pos_y as f32 / 100.0 - l.h / 2.0;
     let cx = sw * k / 2.0;
@@ -552,7 +871,7 @@ pub fn caption(
         let p = s.box_pad as f32 * k;
         let mut b = PathBuilder::new();
         for q in l.lines.iter().filter(|q| q.w > 0.0) {
-            round_rect(&mut b, at(q.w) - p, top + q.y - p * 0.25, q.w + 2.0 * p, l.lh + p * 0.5, s.box_radius as f32 * k);
+            round_rect(&mut b, at(q.w) - p, top + q.y - p * 0.25, q.w + 2.0 * p, q.h + p * 0.5, s.box_radius as f32 * k);
         }
         if let Some(b) = b.finish() {
             px.fill_path(&b, &solid(color(&s.box_color, s.box_opacity as f32 / 100.0 * alpha)), FillRule::Winding, whole, None);
@@ -566,7 +885,7 @@ pub fn caption(
                     continue;
                 }
                 let x = at(q.w) + w.x;
-                let y = top + q.y + (l.lh - sz) / 2.0 + l.asc + sz * 0.1;
+                let y = q.base(top);
                 let mut t = whole;
                 if on && c.highlight == Highlight::Scale {
                     let (a, b) = (x + w.w / 2.0, y - sz * 0.35);
@@ -579,7 +898,7 @@ pub fn caption(
     if c.highlight == Highlight::Box {
         pass(&mut |px, w, x, y, on, t| {
             let mut b = PathBuilder::new();
-            round_rect(&mut b, x - sz * 0.16, y - l.asc - sz * 0.12, w.w + sz * 0.32, sz * 1.14, sz * 0.16);
+            round_rect(&mut b, x - sz * 0.16, y - sz * 0.76 - sz * 0.12, w.w + sz * 0.32, sz * 1.14, sz * 0.16);
             if let Some(b) = b.finish().filter(|_| on) {
                 px.fill_path(&b, &solid(color(&c.highlight_color, alpha)), FillRule::Winding, t, None);
             }
@@ -588,20 +907,20 @@ pub fn caption(
     if s.shadow > 0.0 {
         let dark = Shader::SolidColor(color(&s.shadow_color, 1.0));
         let d = Shadow { color: &s.shadow_color, sigma: s.shadow as f32 * k / 2.0, x: s.shadow_x as f32 * k, y: s.shadow_y as f32 * k };
-        pass(&mut |px, w, x, y, _, t| special(px, &w.s, sz, x, y, t, &[Ink::Fill(&dark)], alpha, 0.0, Some(&d), None));
+        pass(&mut |px, w, x, y, _, t| special(px, &w.runs[0].s, sz, x, y, t, &[Ink::Fill(&dark)], alpha, 0.0, Some(&d), None, None));
     }
     if s.stroke > 0.0 {
         let ink = Ink::Stroke(color(&s.stroke_color, 1.0), s.stroke as f32 * 2.0 * k);
-        pass(&mut |px, w, x, y, _, t| glyphs(px, &w.s, sz, x, y, t, &ink, alpha));
+        pass(&mut |px, w, x, y, _, t| glyphs(px, &w.runs[0].s, sz, x, y, t, &ink, alpha));
     }
     let (off, lit) = (Shader::SolidColor(color(&s.color, 1.0)), Shader::SolidColor(color(&c.highlight_color, 1.0)));
     let marks = matches!(c.highlight, Highlight::Color | Highlight::Scale);
     pass(&mut |px, w, x, y, on, t| {
         let ink = Ink::Fill(if on && marks { &lit } else { &off });
-        if alpha > 0.999 || !w.s.two_steps() {
-            glyphs(px, &w.s, sz, x, y, t, &ink, alpha);
+        if alpha > 0.999 || !w.runs[0].s.two_steps() {
+            glyphs(px, &w.runs[0].s, sz, x, y, t, &ink, alpha);
         } else {
-            special(px, &w.s, sz, x, y, t, &[ink], alpha, 0.0, None, None);
+            special(px, &w.runs[0].s, sz, x, y, t, &[ink], alpha, 0.0, None, None, None);
         }
     });
 }
@@ -873,16 +1192,16 @@ mod tests {
         for f in &crate::looks::LOOKS.looks.fonts {
             let s = style(f, 80.0);
             assert!(FONTS.families().contains(f), "{f} is missing");
-            let l = layout("Hamburg", &s, 2000.0, 1.0);
+            let l = layout("Hamburg", &s, &[], 2000.0, 1.0);
             assert!(l.w > 100.0 && l.w < 600.0, "{f} {}", l.w);
         }
         // Whatever the font lacks comes from another one, if this computer has it.
         for t in ["Привет мир", "Ελληνικά", "Zażółć gęślą", "Tiếng Việt"] {
-            let l = layout(t, &style("IBM Plex Sans", 50.0), 2000.0, 1.0);
-            assert!(l.lines[0].words.iter().all(|w| w.s.glyphs.iter().all(|g| g.id != 0)), "{t}");
+            let l = layout(t, &style("IBM Plex Sans", 50.0), &[], 2000.0, 1.0);
+            assert!(l.lines[0].words.iter().all(|w| w.runs[0].s.glyphs.iter().all(|g| g.id != 0)), "{t}");
         }
         // Words of a language that is written from right to left.
-        let l = layout("שלום עולם", &style("IBM Plex Sans", 50.0), 2000.0, 1.0);
+        let l = layout("שלום עולם", &style("IBM Plex Sans", 50.0), &[], 2000.0, 1.0);
         assert!(l.lines[0].words[0].x > l.lines[0].words[1].x);
     }
     #[test]
@@ -897,9 +1216,40 @@ mod tests {
             }
         }
     }
-    /// Titles and captions of old projects must not change. The sums were made before texts could have several styles.
+    /// Every template can be drawn and fits into the picture, wide and tall.
     #[test]
-    fn old_texts_look_the_same() {
+    fn templates_fit() {
+        let l = &crate::looks::LOOKS.looks.titles;
+        let (cols, w, h) = (6, 320, 180);
+        let mut all = Pixmap::new(w * cols, h * (l.len() as u32).div_ceil(cols)).unwrap();
+        all.fill(color("#4a6572", 1.0));
+        for (i, t) in l.iter().enumerate() {
+            for (sw, sh) in [(1920.0, 1080.0), (1080.0, 1920.0)] {
+                let [x, y, bw, bh] = title_box(&t.text, sw, sh);
+                assert!(y > 0.0 && y + bh < sh && x > -1.0 && x + bw < sw + 1.0, "{} at {sw}x{sh}: {x} {y} {bw} {bh}", t.name);
+            }
+            let mut p = Pixmap::new(w, h).unwrap();
+            title(&mut p.as_mut(), &t.text, 1920.0, 1080.0, w as f64 / 1920.0, 60.0, 120);
+            assert!(p.data().iter().any(|v| *v > 0), "{} is empty", t.name);
+            let (x, y) = (i as u32 % cols * w, i as u32 / cols * h);
+            all.draw_pixmap(x as i32, y as i32, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        }
+        if let Ok(f) = std::env::var("TITLES_PICTURE") {
+            all.save_png(f).unwrap();
+        }
+        // Pictures for the guide: single titles without a background.
+        if let Ok(d) = std::env::var("TITLES_FOLDER") {
+            for t in l {
+                let mut p = Pixmap::new(400, 225).unwrap();
+                title(&mut p.as_mut(), &t.text, 1920.0, 1080.0, 400.0 / 1920.0, 60.0, 120);
+                p.save_png(format!("{d}/{}.png", t.name.to_lowercase().replace(' ', "-"))).unwrap();
+            }
+        }
+    }
+    /// Writes checksums of old titles and captions to the file that TEXT_SUMS names. Make one before and one after
+    /// a change of the drawing: when both are alike, old projects look the same. Other computers have other fonts.
+    #[test]
+    fn old_texts_can_be_compared() {
         let old: serde_json::Value = serde_json::from_str(include_str!("../assets/looks.json")).unwrap();
         let sum = |p: &Pixmap| p.data().iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
         let mut out = String::new();
@@ -912,7 +1262,15 @@ mod tests {
             let unit = Unit::ALL[i % Unit::ALL.len()];
             let mut t = TextProps { text: "Two lines\nof שלום text, long enough to be broken twice".into(), ..Default::default() };
             (t.anim_in, t.anim_out, t.anim_unit) = (*a, *a, unit);
-            t.style = TextStyle { stroke: 4.0, shadow: 9.0 * (i % 2) as f64, tracking: 40.0 * (i % 3) as f64, boxed: i % 4 == 0, upper: i % 5 == 0, max_width: 50.0, ..t.style };
+            t.style = TextStyle {
+                stroke: 4.0,
+                shadow: 9.0 * (i % 2) as f64,
+                tracking: 40.0 * (i % 3) as f64,
+                boxed: i % 4 == 0,
+                upper: i % 5 == 0,
+                max_width: 50.0,
+                ..t.style
+            };
             texts.push((format!("{a:?}"), t));
         }
         for (name, t) in &texts {
@@ -922,7 +1280,8 @@ mod tests {
                 out += &format!("{name} {f} {:x}\n", sum(&p));
             }
         }
-        let words: Vec<crate::model::Word> = serde_json::from_str(r#"[{"w":"Say","t0":0,"t1":0.3},{"w":"it","t0":0.3,"t1":0.6},{"w":"loud","t0":0.6,"t1":1}]"#).unwrap();
+        let words: Vec<crate::model::Word> =
+            serde_json::from_str(r#"[{"w":"Say","t0":0,"t1":0.3},{"w":"it","t0":0.3,"t1":0.6},{"w":"loud","t0":0.6,"t1":1}]"#).unwrap();
         for c in old["looks"]["captions"].as_array().unwrap().iter().take(6) {
             let s: CaptionStyle = serde_json::from_value(c["style"].clone()).unwrap();
             for t in [0.03, 0.4, 0.8] {
@@ -933,6 +1292,54 @@ mod tests {
         }
         if let Ok(f) = std::env::var("TEXT_SUMS") {
             std::fs::write(f, &out).unwrap();
+        }
+    }
+    #[test]
+    fn letters_with_their_own_style() {
+        let mut t = TextProps { text: "Small BIG small\nnext שלום line  end".into(), ..Default::default() };
+        t.style = TextStyle { size: 60.0, ..t.style };
+        let old = title_box(&t, 1920.0, 1080.0);
+        let same = |t: &TextProps| carets(t, 1920.0, 1080.0);
+        let before = same(&t);
+        // Only the color: nothing moves.
+        t.restyle(Some(6..9), &|s| s.color = "#ff0000".into());
+        assert!(same(&t).iter().zip(&before).all(|(a, b)| (0..3).all(|i| (a[i] - b[i]).abs() < 0.6)));
+        t.restyle(Some(6..9), &|s| (s.size, s.underline) = (180.0, true));
+        let new = title_box(&t, 1920.0, 1080.0);
+        assert!(new[2] > old[2] + 100.0 && (new[3] - old[3] - 120.0 * 1.15).abs() < 1.0, "{old:?} {new:?}");
+        // The cursor goes on with every letter, from line to line, and stays in the box.
+        let c = same(&t);
+        assert_eq!(c.len(), t.text.chars().count() + 1);
+        assert!((1..16).all(|i| c[i][0] > c[i - 1][0] || i == 15), "{c:?}");
+        assert!(c[16][1] > c[15][1]);
+        assert!((c[7][2] - 180.0 * 1.15).abs() < 0.1);
+        assert!(c.iter().all(|c| c[0] > new[0] - 1.0 && c[0] < new[0] + new[2] + 1.0));
+        // Hebrew runs to the left.
+        assert!(c[22][0] > c[23][0]);
+        // Capitals that are longer than the letter keep their places.
+        let mut u = TextProps { text: "Maß ab".into(), ..Default::default() };
+        u.style.upper = true;
+        assert_eq!(same(&u).len(), 7);
+        assert!(same(&u).windows(2).all(|w| w[1][0] > w[0][0]));
+        if let Ok(f) = std::env::var("STYLE_PICTURE") {
+            let mut p = Pixmap::new(1280, 720 * 3).unwrap();
+            p.fill(color("#30506a", 1.0));
+            let mut draw = |t: &TextProps, y: i32, f: f64| {
+                let mut q = Pixmap::new(1280, 720).unwrap();
+                title(&mut q.as_mut(), t, 1920.0, 1080.0, 2.0 / 3.0, f, 120);
+                p.draw_pixmap(0, y, q.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            };
+            t.text += " and more words";
+            t.restyle(Some(0..5), &|s| (s.font, s.weight) = ("Caveat".into(), 400.0));
+            t.restyle(None, &|s| (s.bar, s.align, s.shadow) = (Bar::Left, Align::Left, 12.0));
+            draw(&t, 0, 60.0);
+            t.restyle(None, &|s| (s.bar, s.align, s.boxed, s.box_lines) = (Bar::None, Align::Center, true, true));
+            (t.anim_in, t.anim_unit, t.anim_dur) = (TextAnim::Spread, Unit::Char, 30.0);
+            draw(&t, 720, 8.0);
+            (t.anim_in, t.anim_unit, t.anim_loop) = (TextAnim::Wipe, Unit::Word, TextLoop::Wave);
+            t.restyle(Some(16..60), &|s| (s.stroke, s.stroke_color, s.underline) = (6.0, "#203040".into(), true));
+            draw(&t, 1440, 24.0);
+            p.save_png(f).unwrap();
         }
     }
     /// Saves a picture to look at when TEXT_PICTURE names a file.

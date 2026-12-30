@@ -51,7 +51,20 @@ await build({
   ],
   define: { 'import.meta.url': '"file:///x"' },
 });
-const A = await import(pathToFileURL(tmp).href);
+const A = { ...(await import(pathToFileURL(tmp).href)) };
+// Version 2 has more titles and shortcuts.
+if (native) {
+  A.TITLES = [...A.TITLES, ...JSON.parse(fs.readFileSync(P('native/assets/titles.json'), 'utf8')).titles];
+  const all = [];
+  let group = '';
+  for (const l of fs.readFileSync(P('native/src/cmd.rs'), 'utf8').split('\n')) {
+    const g = /^ {4}"([^"]+)": \{$/.exec(l),
+      c = /^ {8}"(\w+)" "([^"]+)" (\[.*?\]) \|a\|/.exec(l);
+    if (g) group = g[1];
+    if (c && !A.COMMANDS.some((x) => x.id === c[1])) all.push({ id: c[1], label: c[2], group, keys: JSON.parse(c[3]) });
+  }
+  A.COMMANDS = [...A.COMMANDS, ...all];
+}
 fs.rmSync(tmp);
 const read = (d) =>
     fs
@@ -232,7 +245,7 @@ for (const id of ids) {
   md = md.replace(
     /!\[([^\]]*)\]\(shot:([\w-]+)\)/g,
     (_, a, n) =>
-      `<figure><button type="button" class="zoom" aria-label="Enlarge picture: ${esc(a)}">${pic(n, a, /^(dlg|panel|start|keyframes)/.test(n) ? 'small' : '')}</button></figure>`,
+      `<figure><button type="button" class="zoom" aria-label="Enlarge picture: ${esc(a)}">${pic(n, a, /^(dlg|panel|start|keyframes|v2-titles)/.test(n) ? 'small' : '')}</button></figure>`,
   );
   md = md
     .replace(

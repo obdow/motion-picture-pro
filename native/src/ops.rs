@@ -858,7 +858,8 @@ impl Clip {
     pub fn ramp(&mut self, name: &str) {
         if let Some(r) = RAMPS.iter().find(|r| r.0 == name) {
             let n = self.dur as f64;
-            self.speed = Param::Keys(Arc::new(r.2.iter().map(|(t, v)| Key { t: (t * n).round(), v: *v, e: Ease::Ease, s: None }).collect()));
+            self.speed =
+                Param::Keys(Arc::new(r.2.iter().map(|(t, v)| Key { t: (t * n).round(), v: *v, e: Ease::Ease, s: None }).collect()));
         }
     }
 }
@@ -990,7 +991,7 @@ pub fn reframe(s: &Sequence, w: u32, h: u32, name: &str) -> Sequence {
                 c.fit = Fit::Fill;
             }
             if let Some(x) = &mut c.text {
-                x.style.size = (x.style.size * k).round();
+                x.scale(k);
             }
             scale(&mut c.tf.x, rx);
             scale(&mut c.tf.y, ry);

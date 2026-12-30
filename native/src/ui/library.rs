@@ -606,7 +606,6 @@ fn title_card(ui: &Ui, r: Rect, name: &str, t: &TextProps) {
     let id = egui::Id::unique(("title card", name, w, h));
     let tex = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
         let mut t = t.clone();
-        t.text = t.text.lines().next().unwrap_or("").into();
         (t.pos_x, t.pos_y) = (0.0, 0.0);
         (t.style.valign, t.style.align, t.style.max_width) = (VAlign::Middle, crate::model::Align::Center, 200.0);
         let [_, _, bw, bh] = crate::paint::title_box(&t, 1920.0, 1080.0);

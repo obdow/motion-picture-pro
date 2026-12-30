@@ -131,9 +131,9 @@ impl Spot {
                 match i {
                     7 => m.expand.as_mut()?,
                     8 => m.radius.as_mut()?,
-                    _ => {
-                        [&mut m.x, &mut m.y, &mut m.w, &mut m.h, &mut m.rotation, &mut m.feather, &mut m.opacity].into_iter().nth(*i as usize)?
-                    }
+                    _ => [&mut m.x, &mut m.y, &mut m.w, &mut m.h, &mut m.rotation, &mut m.feather, &mut m.opacity]
+                        .into_iter()
+                        .nth(*i as usize)?,
                 }
             }
         })
@@ -300,7 +300,9 @@ pub fn share_ease(c: &mut Clip, s: &Spot) {
     };
     to.map_keys(|k| {
         if let Some(i) = from.iter().position(|q| same(q.t, k.t))
-            && (from[i].s.is_some_and(|s| s[1] != 0.0) || k.s.is_some_and(|s| s[1] != 0.0) || from.get(i + 1).is_some_and(|n| n.s.is_some_and(|s| s[0] != 0.0)))
+            && (from[i].s.is_some_and(|s| s[1] != 0.0)
+                || k.s.is_some_and(|s| s[1] != 0.0)
+                || from.get(i + 1).is_some_and(|n| n.s.is_some_and(|s| s[0] != 0.0)))
         {
             k.e = from[i].e;
         }
@@ -422,8 +424,20 @@ pub fn way(k: &[Key], i: usize) -> Option<Way> {
     let into = i.checked_sub(1).map(|j| k[j].e).filter(|e| *e != Ease::Hold).map(bezier).map(|b| side(1.0 - b[2], 1.0 - b[3]));
     Some(match (into, out) {
         (None, None) => Way::Linear,
-        (Some(a), None) => if a? { Way::Ease } else { Way::Linear },
-        (None, Some(b)) => if b? { Way::Ease } else { Way::Linear },
+        (Some(a), None) => {
+            if a? {
+                Way::Ease
+            } else {
+                Way::Linear
+            }
+        }
+        (None, Some(b)) => {
+            if b? {
+                Way::Ease
+            } else {
+                Way::Linear
+            }
+        }
         (Some(a), Some(b)) => match (a?, b?) {
             (true, true) => Way::Ease,
             (true, false) => Way::In,
@@ -773,9 +787,12 @@ fn fit_part(l: &[P2], t0: P2, t1: P2, error: f64, out: &mut Vec<[P2; 4]>) {
             (ha, hb) = (far, far);
         }
         let p = [a, add(a, mul(t0, ha)), add(z, mul(t1, hb)), z];
-        let miss = l.iter().zip(&u).enumerate().map(|(i, (q, t))| (len(sub(*q, on_curve(&p, *t))), i)).fold((0.0, l.len() / 2), |m, x| {
-            if x.0 > m.0 { x } else { m }
-        });
+        let miss = l
+            .iter()
+            .zip(&u)
+            .enumerate()
+            .map(|(i, (q, t))| (len(sub(*q, on_curve(&p, *t))), i))
+            .fold((0.0, l.len() / 2), |m, x| if x.0 > m.0 { x } else { m });
         if miss.0 < worst.0 {
             (worst, best) = (miss, p);
         }
@@ -787,7 +804,13 @@ fn fit_part(l: &[P2], t0: P2, t1: P2, error: f64, out: &mut Vec<[P2; 4]>) {
             let d = |t: f64| len(sub(*q, on_curve(&p, t)));
             let s = 0.02;
             let (x, y, z) = (d((*t - s).max(0.0)), d(*t), d((*t + s).min(1.0)));
-            *t = if x < y { (*t - s).max(0.0) } else if z < y { (*t + s).min(1.0) } else { *t };
+            *t = if x < y {
+                (*t - s).max(0.0)
+            } else if z < y {
+                (*t + s).min(1.0)
+            } else {
+                *t
+            };
         }
         (u[0], u[l.len() - 1]) = (0.0, 1.0);
     }
@@ -875,9 +898,7 @@ fn enter(id: &str, w: f64, h: f64) -> Vec<(u8, Steps)> {
     let from = |s: u8, o: Off, e: Ease| (s, vec![(0.0, o, e), (1.0, Times(1.0), Ease::Linear)]);
     // Both directions are written, so that another slide takes the place of this one.
     let slide = |x: f64, y: f64| vec![from(X, Add(x), SOFT), from(Y, Add(y), SOFT)];
-    let list = |s: u8, l: &[(f64, f64)], o: fn(f64) -> Off| {
-        (s, l.iter().map(|(t, v)| (*t, o(*v), Ease::Ease)).collect::<Steps>())
-    };
+    let list = |s: u8, l: &[(f64, f64)], o: fn(f64) -> Off| (s, l.iter().map(|(t, v)| (*t, o(*v), Ease::Ease)).collect::<Steps>());
     let fade = |share: f64| (OPACITY, vec![(0.0, Times(0.0), Ease::Linear), (share, Times(1.0), Ease::Linear)]);
     match id {
         "fade" => vec![from(OPACITY, Times(0.0), Ease::Ease)],
@@ -890,7 +911,8 @@ fn enter(id: &str, w: f64, h: f64) -> Vec<(u8, Steps)> {
         "bounce" => {
             // Falls faster and faster, and is thrown up a little less high each time.
             let (fall, up) = (Ease::Curve([0.5, 0.0, 0.85, 0.7]), Ease::Curve([0.15, 0.3, 0.5, 1.0]));
-            let l = [(0.0, -1.0, fall), (0.4, 0.0, up), (0.58, -0.16, fall), (0.74, 0.0, up), (0.86, -0.045, fall), (1.0, 0.0, Ease::Linear)];
+            let l =
+                [(0.0, -1.0, fall), (0.4, 0.0, up), (0.58, -0.16, fall), (0.74, 0.0, up), (0.86, -0.045, fall), (1.0, 0.0, Ease::Linear)];
             vec![from(X, Add(0.0), SOFT), (Y, l.map(|(t, v, e)| (t, Add(v * h), e)).to_vec())]
         }
         "drop" => vec![from(SCALE, Times(2.4), Ease::Curve([0.5, 0.0, 0.9, 0.6])), fade(0.5)],
@@ -921,7 +943,8 @@ impl Clip {
         for (s, l) in enter(id, w, h) {
             let p = tf_mut(&mut self.tf, s).unwrap();
             let base = p.at(if part == Part::In { d } else { n - d });
-            let mut keys: Vec<Key> = p.keys().iter().filter(|k| if part == Part::In { k.t > d + 0.5 } else { k.t < n - d - 0.5 }).copied().collect();
+            let mut keys: Vec<Key> =
+                p.keys().iter().filter(|k| if part == Part::In { k.t > d + 0.5 } else { k.t < n - d - 0.5 }).copied().collect();
             if part == Part::In {
                 keys.extend(l.iter().map(|(u, o, e)| Key { t: (u * d).round(), v: o.to(base), e: *e, s: None }));
             } else {
@@ -969,7 +992,13 @@ impl Clip {
             // Movements at the start and at the end stay.
             let a = p.keys().iter().rfind(|k| k.t <= n / 3.0 && k.t > 0.5).map_or(0.0, |k| k.t);
             let b = p.keys().iter().find(|k| k.t >= n * 2.0 / 3.0 && k.t < n - 0.5).map_or(n, |k| k.t);
-            let base = p.at(if a > 0.0 { a } else if b < n { b } else { n / 2.0 });
+            let base = p.at(if a > 0.0 {
+                a
+            } else if b < n {
+                b
+            } else {
+                n / 2.0
+            });
             let mut keys: Vec<Key> = p.keys().iter().filter(|k| (a > 0.0 && k.t < a - 0.5) || (b < n && k.t > b + 0.5)).copied().collect();
             // Whatever follows leaves from where this one ends.
             let e = |t: f64, e: Ease| if t >= n { p.keys().iter().find(|k| same(k.t, b)).map_or(e, |k| k.e) } else { e };
@@ -993,7 +1022,10 @@ impl Clip {
             };
             let mut l: Vec<Key> = p.keys().iter().filter(|k| keep(k.t, d, n)).copied().collect();
             // The value at the edge stays the same, if more keyframes follow.
-            if let Some(q) = (part != Part::While && !l.is_empty()).then(|| p.keys().iter().find(|k| same(k.t, if part == Part::In { d } else { n - d }))).flatten() {
+            if let Some(q) = (part != Part::While && !l.is_empty())
+                .then(|| p.keys().iter().find(|k| same(k.t, if part == Part::In { d } else { n - d })))
+                .flatten()
+            {
                 l.push(*q);
             }
             p.set_keys(l, v);
@@ -1079,8 +1111,20 @@ mod tests {
             }
         }
         let mut t = clip().tf;
-        t.x.set_keys(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear, s: Some([0.0, 50.0]) }, Key { t: 40.0, v: 300.0, e: Ease::Linear, s: Some([20.0, 0.0]) }], 0.0);
-        t.y.set_keys(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear, s: Some([0.0, 200.0]) }, Key { t: 40.0, v: 0.0, e: Ease::Linear, s: Some([150.0, 0.0]) }], 0.0);
+        t.x.set_keys(
+            vec![
+                Key { t: 0.0, v: 0.0, e: Ease::Linear, s: Some([0.0, 50.0]) },
+                Key { t: 40.0, v: 300.0, e: Ease::Linear, s: Some([20.0, 0.0]) },
+            ],
+            0.0,
+        );
+        t.y.set_keys(
+            vec![
+                Key { t: 0.0, v: 0.0, e: Ease::Linear, s: Some([0.0, 200.0]) },
+                Key { t: 40.0, v: 0.0, e: Ease::Linear, s: Some([150.0, 0.0]) },
+            ],
+            0.0,
+        );
         let mut q = t.clone();
         q.add_stop(13.0);
         assert_eq!(q.stops(), [0.0, 13.0, 40.0]);

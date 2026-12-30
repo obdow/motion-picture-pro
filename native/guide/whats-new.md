@@ -14,6 +14,16 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - If something in an AI tool goes wrong, the editor keeps running and tries again on the processor.
 - The part that runs the AI tools can report usage to its maker, Microsoft. That's switched off.
 
+**New tools**
+
+- [Movements in one click](#motion--add-a-movement-in-one-click): slide, pop, bounce, shake and many more, for any clip
+- [Keyframe rows](#motion--keyframes-in-the-timeline) below the clips, where you can drag, copy and paste keyframes
+- A [large graph](#motion--shape-the-movement) that shows several settings together, by value or by speed
+- [Draw a path](#motion--draw-a-path) in the picture, and the clip follows it
+- [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
+- 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
+- A new logo
+
 **Good to know**
 
 - It installs beside version 1.4 and has its own settings, so you can try it without giving anything up.
