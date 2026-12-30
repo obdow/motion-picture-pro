@@ -358,16 +358,16 @@ impl Source {
 fn rate(m: &Media) -> String {
     format!("{}/{}", m.fps.num, m.fps.den)
 }
-/// What the colors of a file mean, in the numbers that FFmpeg understands for all of them.
-fn tags(m: &Media) -> [String; 8] {
+/// Writes down what the colors of the pictures mean. The numbers stand for names that FFmpeg's options don't always know,
+/// and only a filter reaches the file in every version of FFmpeg.
+fn tags(m: &Media) -> String {
     use rusty_ffmpeg::ffi::*;
     let c = [&m.color.matrix, &m.color.trc, &m.color.prim].map(|s| cstr(s));
-    let n = unsafe {
+    let [a, b, c] = unsafe {
         [av_color_space_from_name(c[0].as_ptr()), av_color_transfer_from_name(c[1].as_ptr()), av_color_primaries_from_name(c[2].as_ptr())]
-    };
-    let [a, b, c] = n.map(|n| if n < 0 { "2".to_string() } else { n.to_string() });
-    let k = |s: &str| s.to_string();
-    [k("-color_range"), m.color.range.clone(), k("-colorspace"), a, k("-color_trc"), b, k("-color_primaries"), c]
+    }
+    .map(|n| if n < 0 { 2 } else { n });
+    format!("setparams=range={}:colorspace={a}:color_trc={b}:color_primaries={c}", m.color.range)
 }
 struct Target {
     p: Pipe,
@@ -392,12 +392,11 @@ impl Target {
             "-r",
             rate,
         ]);
-        let tags = tags(m);
-        c.args(&tags).args(["-i", "pipe:0"]);
+        c.args(["-i", "pipe:0"]);
         if sound {
             c.args(["-i", &m.path, "-map", "0:v:0", "-map", "1:a?", "-c:a", "aac", "-b:a", "384k"]);
         }
-        c.args(["-pix_fmt", &k.name()]).args(&tags);
+        c.args(["-vf", &tags(m), "-pix_fmt", &k.name()]);
         if k.alpha {
             c.args(["-c:v", "prores_ks", "-profile:v", "4444", "-alpha_bits", "16", "-vendor", "apl0", "-f", "mov"]);
         } else {
@@ -1055,9 +1054,9 @@ pub fn test(dir: &std::path::Path) -> Res<(bool, String)> {
     let [from, still, more] = ["shaky.mp4", "steady.mp4", "fluent.mp4"].map(|n| dir.join(n).to_string_lossy().into_owned());
     let t = Task::new("motion", "", None);
     let look = "geq=lum='300+(X+Y)/4+30*sin(X/19+Y/31)+30*sin(X/11-Y/27+1)+30*sin(Y/13+X/41)+30*sin(X*Y/3000)':cb=512:cr=512,loop=-1:1:0,trim=end_frame=40,setpts=N/25/TB,\
-        crop=640:360:x='40+16*sin(n*0.9)+6*sin(n*2.3)':y='40+10*sin(n*1.7)'";
+        setparams=color_trc=arib-std-b67,crop=640:360:x='40+16*sin(n*0.9)+6*sin(n*2.3)':y='40+10*sin(n*1.7)'";
     let make = ["-f", "lavfi", "-i", "color=gray:s=720x440:r=25:d=0.04,format=yuv420p10le", "-vf", look, "-c:v", "libx265"];
-    let log = ["-x265-params", "log-level=error", "-crf", "4", "-color_trc", "arib-std-b67", &from];
+    let log = ["-x265-params", "log-level=error", "-crf", "4", &from];
     t.ffmpeg(&[&make[..], &log[..]].concat(), 1.6, (0.0, 1.0), |_| ())?;
     let m = crate::media::probe(&from)?;
     stabilize(&m, &still, 12, true, &t)?;
@@ -1092,7 +1091,10 @@ pub fn test(dir: &std::path::Path) -> Res<(bool, String)> {
     let ok = a.0 > 8.0 && b.0 < 0.8 && (c.0 / a.0 - 0.5).abs() < 0.1 && (b.1, c.1) == (40, 80);
     let deep = b.2 > 300 && c.2 > 300 && kept.bit_depth == 10.0 && kept.color.trc == "arib-std-b67";
     let s = format!("shake {:.1} to {:.2} px, half of it with twice the frames {:.1} px, {} and {} frames, ", a.0, b.0, c.0, b.1, c.1);
-    Ok((ok && deep, s + &format!("{} and {} levels of {}", b.2, c.2, a.2)))
+    Ok((
+        ok && deep,
+        s + &format!("{} and {} levels of {}, {} bits, colors {} from {}", b.2, c.2, a.2, kept.bit_depth, kept.color.trc, m.color.trc),
+    ))
 }
 
 #[cfg(test)]

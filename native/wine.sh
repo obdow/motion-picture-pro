@@ -22,7 +22,7 @@ mkdir -p "$w/data"
 # MPP_SETTINGS can add more, for example: "windows":[{"part":"timeline","out":true}]
 echo "{\"noHw\":true${MPP_SETTINGS:+,$MPP_SETTINGS}}" > "$w/data/settings.json"
 args=()
-for a in "$@"; do [[ $a = --* ]] && args+=("$a") || args+=("Z:$(realpath -m "$a")"); done
+for a in "$@"; do [[ $a = --* || $a = test ]] && args+=("$a") || args+=("Z:$(realpath -m "$a")"); done
 # With an empty environment, because variables of the Linux build confuse Wine.
 env -i HOME="$w" DISPLAY="$DISPLAY" PATH=/usr/bin:/bin:/usr/lib/wine WINEPREFIX="$w/prefix" WINEDEBUG="${WINEDEBUG:--all}" \
   WINEDLLOVERRIDES="d3dcompiler_47=n" WGPU_BACKEND=dx12 MPP_DATA="Z:$w/data" wine64 "$root/native/dist/app/Motion Picture Pro.exe" "${args[@]}"
