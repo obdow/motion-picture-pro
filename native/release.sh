@@ -15,6 +15,9 @@ all=$(gh api "repos/$repo/releases?per_page=100" --jq '.[] | "\(.tag_name) \(if 
 state=$(awk -v t="$tag" '$1 == t { print $2; exit }' <<<"$all")
 notes=$(mktemp)
 node release-notes.mjs > "$notes"
+# The last line, which GitHub does not show, tells later whether somebody changed the text by hand.
+sum() { tr -d '\r' | sed -e '/^<!-- made by release.sh/d' -e 's/[[:space:]]*$//' | sed '/^$/d' | sha256sum | cut -c1-16; }
+printf '\n<!-- made by release.sh %s -->\n' "$(sum < "$notes")" >> "$notes"
 early=()
 [[ $version = *-* ]] && early=(--prerelease)
 case "$state" in
@@ -26,7 +29,16 @@ case "$state" in
       [ "$a" = "$(basename "$file")" ] || run gh release delete-asset "$tag" "$a" --yes --repo "$repo"
     done
     # The tag is made when the draft is published. It has to name the source that this installer was built from.
-    run gh release edit "$tag" --draft --target "$commit" --repo "$repo"
+    old=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .body")
+    text=()
+    now=$(sum <<<"$old")
+    # The draft of 2.0.0-beta.1 was made before there was such a line. This is its text.
+    if [[ $old = *"<!-- made by release.sh $now -->"* || $now = 3aeafb3d51947193 ]]; then
+      text=(--notes-file "$notes")
+    else
+      echo "The text of the draft was changed by hand, so it stays as it is."
+    fi
+    run gh release edit "$tag" --draft --target "$commit" "${text[@]}" --repo "$repo"
     ;;
   *) run gh release create "$tag" "$file" --draft "${early[@]}" --target "$commit" --title "Motion Picture Pro $version" --notes-file "$notes" --repo "$repo" ;;
 esac
