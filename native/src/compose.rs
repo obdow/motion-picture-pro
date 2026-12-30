@@ -1,5 +1,6 @@
 //! Puts a frame together: footage, titles, color, effects, masks, blending and transitions. Preview and export use this same code.
 //! The formulas are those of version 1. Pictures are 16-bit float, with colors multiplied by their transparency.
+use crate::films;
 use crate::glsl::{self, Kind};
 use crate::gpu::{Gpu, SCREEN, Src, WORK};
 use crate::looks;
@@ -297,6 +298,8 @@ pub struct Opts {
     pub hq: bool,
     /// Shows the masks of a clip instead of using them: clip, mask, black and white.
     pub mask_view: Option<(Id, Option<Id>, bool)>,
+    /// Another number means that plug-ins have come or gone.
+    pub turn: u64,
 }
 struct Planes {
     frame: Option<Arc<Frame>>,
@@ -338,6 +341,8 @@ pub struct Compositor {
     at: usize,
     tick: u64,
     hdr: bool,
+    /// The way back to normal memory, for plug-ins.
+    back: Option<Buffer>,
     /// What went wrong while drawing. The rest of the picture is still drawn.
     pub trouble: Option<String>,
 }
@@ -362,6 +367,7 @@ impl Compositor {
             at: 0,
             tick: 0,
             hdr: false,
+            back: None,
             trouble: None,
         }
     }
@@ -1065,6 +1071,77 @@ impl Compositor {
         cur
     }
     /// Fades an effect, or blends it with the picture from before it.
+    /// Lets a plug-in draw. It works with normal memory, so the picture makes a trip there and back.
+    #[allow(clippy::too_many_arguments)]
+    fn foreign(&mut self, l: &Layer, e: &Effect, f: f64, fps: f64, dur: f64, when: &[f64], old: &[(usize, Pic)]) -> Pic {
+        let src = l.pic.clone();
+        let (w, h) = (src.w, src.h);
+        let (mut pics, mut times) = (vec![src.clone()], vec![f]);
+        for (i, p) in old {
+            // Another moment may have another size, when the clip zooms.
+            let same = (p.w, p.h) == (w, h);
+            let fit = |me: &mut Self| {
+                let z = me.blank(w, h);
+                me.over(&z, p, &[Self::whole(&z)], Blend::Normal, 1.0, &[0.0, 0.0, 1.0, 1.0], false)
+            };
+            pics.push(if same { p.clone() } else { fit(self) });
+            times.push(when[*i]);
+        }
+        let row = (w * 8).next_multiple_of(256);
+        let one = (row * h) as u64;
+        let size = one * pics.len() as u64;
+        let b = match self.back.take().filter(|b| b.size() >= size && b.size() < size * 4) {
+            Some(b) => b,
+            None => self.gpu.device.create_buffer(&BufferDescriptor {
+                label: Some("plug-in"),
+                size,
+                usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+        };
+        for (i, p) in pics.iter().enumerate() {
+            let layout = TexelCopyBufferLayout { offset: i as u64 * one, bytes_per_row: Some(row), rows_per_image: None };
+            self.enc().copy_texture_to_buffer(p.tex.as_image_copy(), TexelCopyBufferInfo { buffer: &b, layout }, p.tex.size());
+        }
+        self.submit();
+        b.map_async(MapMode::Read, .., |_| ());
+        if self.gpu.device.poll(PollType::wait_indefinitely()).is_err() {
+            return src;
+        }
+        let edge = [l.edge[0] * w as f64, l.edge[3] * h as f64].map(|v| v.round() as i32);
+        let inner = (l.edge[3] - l.edge[1]) * h as f64;
+        let job = films::Job {
+            t: f,
+            dur,
+            fps,
+            size: [l.cw, l.ch],
+            scale: inner / l.ch.max(1.0),
+            w: w as usize,
+            h: h as usize,
+            off: [edge[0], h as i32 - edge[1]],
+            times: &times,
+        };
+        let line = w as usize * 8;
+        let mut out = None;
+        let r = {
+            let Ok(m) = b.get_mapped_range(..size) else { return src };
+            let put = |to: &crate::filmhost::Shared| {
+                for (y, from) in m.chunks_exact(row as usize).take(pics.len() * h as usize).enumerate() {
+                    to.write(y * line, &from[..line]);
+                }
+            };
+            let take = |from: &crate::filmhost::Shared, at: usize| {
+                out = Some(self.gpu.loaded(w, h, WORK, from.read(at, line * h as usize), line as u32));
+            };
+            films::draw(e, &job, put, take)
+        };
+        b.unmap();
+        self.back = Some(b);
+        if let (Err(t), true) = (r, films::exporting()) {
+            self.trouble = Some(format!("The plug-in {} did not work: {t}", films::name(e)));
+        }
+        out.map_or(src, |tex| Rc::new(Rt { view: tex.create_view(&Default::default()), tex, w, h }))
+    }
     fn mixed(&mut self, src: &Pic, new: Pic, e: &Effect, f: f64) -> Pic {
         let (k, blend) = strength(e, f);
         self.blended(src, new, k, blend)
@@ -1169,7 +1246,11 @@ impl Compositor {
             let pic = pic?;
             let (w, h) = (pic.w as f64, pic.h as f64);
             let px = h / ch * sh / 1080.0;
-            let pad = every.iter().map(|e| room(e, f)).fold(0.0, f64::max) * px;
+            let far = |e: &&Effect| match films::is(e) {
+                true => films::reach(e, f, fps, c.dur as f64, [cw, ch]) * h,
+                false => room(e, f) * px,
+            };
+            let pad = every.iter().map(far).fold(0.0, f64::max);
             let pad = pad.ceil().min((h * 0.75).round());
             let rt = self.new_pic((w + 2.0 * pad) as u32, (h + 2.0 * pad) as u32);
             let (rw, rh) = (rt.w as f64, rt.h as f64);
@@ -1319,12 +1400,14 @@ impl Compositor {
                 done = true;
             }
             let whole = l.pic.clone();
+            let when = old.clone();
             let old: Vec<(usize, Pic)> = old
                 .into_iter()
                 .enumerate()
                 .filter_map(|(i, t)| Some((i, if t == f { whole.clone() } else { past(me, e, i, t)? })))
                 .collect();
             let new = match looks::effect(&e.kind).and_then(|d| d.past) {
+                _ if films::is(e) => me.foreign(l, e, f, fps, c.dur as f64, &when, &old),
                 Some(looks::Past::Hold) => old.first().map_or(l.pic.clone(), |o| o.1.clone()),
                 _ => me.effect_of(&l.pic, e, f, l.px, &l.edge, f / fps, &old),
             };
@@ -1631,7 +1714,8 @@ fn effects_of<'a>(c: &'a Clip, opt: &Opts) -> Vec<&'a Effect> {
     if opt.no_fx.as_ref() == Some(&c.id) {
         return vec![];
     }
-    let shown = |e: &&Effect| e.enabled && looks::effect(&e.kind).is_some_and(|d| !d.passes.is_empty() || d.past.is_some());
+    let shown =
+        |e: &&Effect| e.enabled && looks::effect(&e.kind).is_some_and(|d| !d.passes.is_empty() || d.past.is_some() || d.plug.is_some());
     c.effects.iter().filter(shown).collect()
 }
 /// The effects that come before number `upto` of the clip. Keying always comes first, wherever it is in the list.

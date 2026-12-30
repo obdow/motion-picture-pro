@@ -1865,6 +1865,7 @@ dependencies = [
  "indexmap",
  "kurbo",
  "libloading 0.9.1",
+ "memmap2",
  "naga",
  "ort",
  "png",

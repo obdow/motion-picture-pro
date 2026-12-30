@@ -657,6 +657,7 @@ fn attempt(
     std::thread::scope(|sc| {
         let halt = &halt;
         let decode = sc.spawn(move || -> Res<ReadStats> {
+            crate::films::for_export();
             let mut feed = Feeder::new(24);
             let opts = FeedOpts { hw: o.hw, ..Default::default() };
             for n in 0..total {
@@ -679,6 +680,7 @@ fn attempt(
             Ok(feed.stats())
         });
         let draw = sc.spawn(move || -> Res<f64> {
+            crate::films::for_export();
             let mut c = Compositor::new(progs.clone());
             let mut k = Packer::new(gpu, shape, tone, !ON_PROCESSOR.load(Relaxed));
             for _ in 0..4 {

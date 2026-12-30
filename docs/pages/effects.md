@@ -44,6 +44,26 @@ The menu with three lines beside the name of an effect has the rest:
 - {u:Duplicate} puts a second one behind it.
 - {u:Reset} goes back to the usual settings.
 
+## Use plug-ins from other makers
+
+Many makers offer effects for the picture as OpenFX plug-ins, free and paid. DaVinci Resolve uses the same kind.
+
+1. Install the plug-in with its own installer. Motion Picture Pro looks in the usual folder, `C:\Program Files\Common Files\OFX\Plugins`.
+2. At the bottom of the {u:Effects} tab, choose {u:Find plug-ins…}. The first time, it takes a moment to look at every plug-in.
+3. The plug-ins appear in the {u:Effects} tab in groups of their own. Drag one onto a clip like any other effect.
+
+They work like the built-in ones: with keyframes, masks, {u:Mix}, {u:Blend mode} and your own presets. If a plug-in has a point in the picture, you can drag it.
+
+- **It isn't in the list:** open {m:File > Plug-ins…}. {u:Files that can't be used} says why, and under {u:Folders} you can add another folder.
+- **It crashes or hangs:** the editor and your project are safe, because plug-ins run on their own. The effect stays off until you click {u:Start it again}. An export stops and tells you, so that it never leaves out an effect without saying so.
+- **A project from another PC:** if a plug-in is missing, its settings are kept, and the picture shows without it. Before you export, install it or turn it off.
+
+What to expect:
+
+- Plug-ins work on the processor here, not on the graphics chip, so they are slower than the built-in effects. If playback struggles, [lower the preview quality](#smooth-playback).
+- Some paid plug-ins only start in programs that their maker supports. Try the free trial first.
+- Transitions, plug-ins that need a second picture, and ones that only work on the graphics chip can't be used. Curves and on-screen controls that a plug-in draws by itself aren't shown.
+
 ## Affect everything at once
 
 An **adjustment layer** applies its effects and color to every track below it. Drag it from the bottom of the {u:Effects} tab onto the track above your footage, and stretch it as long as you need.

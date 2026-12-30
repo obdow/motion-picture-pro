@@ -29,6 +29,7 @@ Motion Picture Pro is licensed under GPL-3.0-or-later. It ships with, or is buil
 | fontdb, harfrust, skrifa, unicode-bidi and similar | Text in all languages | MIT, Apache-2.0 |
 | ort, libloading | Connect to ONNX Runtime and sherpa-onnx | MIT or Apache-2.0, ISC |
 | ureq, rustls, aws-lc, webpki-roots | Downloads of optional speech models | MIT, Apache-2.0, ISC; the certificate list is under CDLA-Permissive-2.0 |
+| OpenFX 1.4 (The Open Effects Association) | The interface to video plug-ins, written after its headers | BSD-3-Clause |
 | vst3 (coupler-rs), made from Steinberg's VST3 SDK 3.8 | Runs sound plug-ins | MIT or Apache-2.0, MIT. VST is a registered trademark of Steinberg Media Technologies GmbH |
 | bzip2, tar, roxmltree, serde, windows-sys | Archives, files, Windows functions | MIT or Apache-2.0, bzip2 license |
 

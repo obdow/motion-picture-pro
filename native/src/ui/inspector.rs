@@ -937,6 +937,8 @@ fn trans(a: &mut App, ui: &mut Ui, t: &Arc<Track>, x: &Transition) {
                                 let l: Vec<_> = p.opts.iter().enumerate().map(|(i, o)| (i, o.clone())).collect();
                                 row(ui, &p.label, |ui| choose(ui, &p.k, &(n as usize), &l, 0.0)).map(|v| Value::P((v as f64).into()))
                             }
+                            // Only plug-ins have the others.
+                            _ => None,
                         };
                         if let Some(v) = new {
                             up(a, &p.label, &|y| _ = y.params.insert(p.k.clone(), v.clone()));

@@ -23,8 +23,11 @@ mkdir -p "$w/data"
 echo "{\"noHw\":true${MPP_SETTINGS:+,$MPP_SETTINGS}}" > "$w/data/settings.json"
 args=()
 for a in "$@"; do [[ $a = --* || $a = test || $a =~ ^[0-9]+$ ]] && args+=("$a") || args+=("Z:$(realpath -m "$a")"); done
-# MPP_VST3 names a folder with plug-ins for Windows.
-[ -n "$MPP_VST3" ] && more=("MPP_VST3=Z:$(realpath "$MPP_VST3")")
+# MPP_VST3 and MPP_OFX name folders with plug-ins for Windows.
+more=()
+[ -n "$MPP_VST3" ] && more+=("MPP_VST3=Z:$(realpath "$MPP_VST3")")
+[ -n "$MPP_OFX" ] && more+=("MPP_OFX=Z:$(realpath "$MPP_OFX")")
+[ -n "$MPP_PICTURES" ] && more+=("MPP_PICTURES=Z:$(realpath "$MPP_PICTURES")")
 # With an empty environment, because variables of the Linux build confuse Wine.
-env -i HOME="$w" DISPLAY="$DISPLAY" PATH=/usr/bin:/bin:/usr/lib/wine WINEPREFIX="$w/prefix" WINEDEBUG="${WINEDEBUG:--all}" \
+env -i HOME="$w" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" PATH=/usr/bin:/bin:/usr/lib/wine WINEPREFIX="$w/prefix" WINEDEBUG="${WINEDEBUG:--all}" \
   WINEDLLOVERRIDES="d3dcompiler_47=n" WGPU_BACKEND=dx12 MPP_DATA="Z:$w/data" "${more[@]}" wine64 "$root/native/dist/app/Motion Picture Pro.exe" "${args[@]}"

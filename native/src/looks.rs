@@ -11,6 +11,16 @@ pub enum PKind {
     Color,
     Bool,
     Select,
+    // Only plug-ins have these.
+    Button,
+    Text,
+    Lines,
+    File,
+    Folder,
+    Note,
+    Curves,
+    /// Never shown.
+    None,
 }
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(untagged)]
@@ -44,6 +54,11 @@ pub struct PDef {
     /// A color that can be taken from the picture.
     #[serde(default)]
     pub pick: bool,
+    /// The heading it stands under. The settings of one group follow each other.
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub hint: String,
 }
 fn one() -> f64 {
     1.0
@@ -100,14 +115,29 @@ pub struct EffectDef {
     /// How far it reaches beyond the picture: settings that are added up, each with a factor.
     #[serde(default)]
     pub reach: Vec<(String, f64)>,
+    /// It comes from another maker and runs in a process of its own.
+    #[serde(default)]
+    pub plug: Option<PlugDef>,
     #[serde(skip)]
     pub lib: bool,
 }
+#[derive(Deserialize, Clone, Debug)]
+pub struct PlugDef {
+    pub version: String,
+    /// It makes a picture of its own instead of changing one.
+    pub makes: bool,
+}
+/// The names of video plug-ins begin with this.
+pub const PLUG: &str = "ofx:";
+/// The name that a project remembers, for the case that the plug-in is missing one day.
+pub const NAME: &str = "_name";
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Past {
     Echo,
     Hold,
+    /// A plug-in says which ones.
+    Plug,
 }
 #[derive(Deserialize, Clone)]
 pub struct Preset {
@@ -238,12 +268,16 @@ pub static LOOKS: LazyLock<Looks> = LazyLock::new(|| {
 static EFFECT: LazyLock<HashMap<&str, &EffectDef>> = LazyLock::new(|| LOOKS.effects.iter().map(|e| (e.kind.as_str(), e)).collect());
 static TRANS: LazyLock<HashMap<&str, &TransDef>> = LazyLock::new(|| LOOKS.transitions.iter().map(|e| (e.kind.as_str(), e)).collect());
 pub fn effect(kind: &str) -> Option<&'static EffectDef> {
-    EFFECT.get(kind).copied()
+    if kind.starts_with(PLUG) { crate::plugs::film(kind) } else { EFFECT.get(kind).copied() }
 }
 /// An effect with its usual settings.
 pub fn new_effect(kind: &str) -> crate::model::Effect {
     use crate::model::Effect;
-    let params = effect(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), p.usual())).collect());
+    let mut params: indexmap::IndexMap<_, _> =
+        effect(kind).map_or(Default::default(), |d| d.params.iter().map(|p| (p.k.clone(), p.usual())).collect());
+    if let Some(d) = effect(kind).filter(|d| d.plug.is_some()) {
+        params.insert(NAME.into(), crate::model::Value::Text(d.name.clone()));
+    }
     Effect { mask: None, mask_invert: false, id: crate::model::uid(), kind: kind.into(), enabled: true, params }
 }
 /// Sets how an effect is laid over the picture from before it.
@@ -320,6 +354,7 @@ pub fn moments(e: &crate::model::Effect, f: f64, fps: f64, dur: f64) -> Vec<f64>
             };
             vec![t.round().min(dur - 1.0).max(0.0)]
         }
+        Past::Plug => crate::films::moments(e, f, fps, dur),
     }
 }
 pub fn audio_fx(kind: &str) -> Option<&'static AudioDef> {

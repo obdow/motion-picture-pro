@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 png = "0.18"
 half = "2"
+memmap2 = "0.9"
 bytemuck = { version = "1.25", features = ["derive"] }
 cpal = "0.18"
 crossbeam-channel = "0.5"
@@ -44,7 +45,7 @@ vst3 = "0.3.0"
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
-windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Power", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Com", "Win32_System_Memory", "Win32_Security", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Power", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse"] }
 
 
 # With one change of ours, see the README there.

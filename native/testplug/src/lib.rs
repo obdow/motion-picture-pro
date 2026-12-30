@@ -241,6 +241,7 @@ impl IAudioProcessorTrait for GainProcessor {
     }
 
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
+        chat();
         let process_data = &*data;
         let from = f64::from_bits(self.gain.load(Ordering::Relaxed));
         // Where the volume goes within this piece, as a line from point to point.
@@ -274,7 +275,8 @@ impl IAudioProcessorTrait for GainProcessor {
                             if v > 0.75 {
                                 std::thread::sleep(std::time::Duration::from_secs(600));
                             } else if v > 0.25 {
-                                std::process::abort();
+                                // Like a real one: it writes where nothing is.
+                                std::ptr::null_mut::<u8>().write_volatile(1);
                             }
                         }
                         _ => {}
@@ -684,5 +686,17 @@ mod window {
         unsafe fn checkSizeConstraint(&self, _r: *mut ViewRect) -> tresult {
             kResultOk
         }
+    }
+}
+
+/// Some plug-ins print while they work. That must not get between the editor and the process that runs them.
+fn chat() {
+    unsafe extern "C" {
+        fn puts(s: *const std::ffi::c_char) -> i32;
+        fn fflush(f: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        puts(c"The test plug-in is at work".as_ptr());
+        fflush(std::ptr::null_mut());
     }
 }

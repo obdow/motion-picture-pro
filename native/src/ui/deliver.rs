@@ -329,6 +329,17 @@ impl App {
                 }
             }
             for c in x.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.enabled) {
+                for e in c.effects.iter().filter(|e| e.enabled && crate::films::is(e)) {
+                    if crate::looks::effect(&e.kind).is_none() {
+                        let n = crate::films::name(e);
+                        self.error(format!("The plug-in {n} on {} is not installed. Install it, or turn it off before exporting.", c.name));
+                        return false;
+                    }
+                    // One that crashed gets another chance.
+                    if crate::films::failed(e).is_some() {
+                        crate::films::again(e);
+                    }
+                }
                 let Some(m) = p.media_of(c) else { continue };
                 if self.offline(&m.id) {
                     self.error(format!("{} is missing. Relink it before exporting.", m.name));

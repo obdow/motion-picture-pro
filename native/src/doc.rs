@@ -50,6 +50,10 @@ impl Doc {
         self.last = Some(Instant::now());
         r
     }
+    /// The name of the last step.
+    pub fn step(&self) -> Option<&String> {
+        self.past.last().map(|l| &l.label)
+    }
     /// Adds to the last step what belongs to it but came later, and gives it a new name. Says no when that step was another one.
     pub fn amend(&mut self, label: &str, new: &str, f: impl FnOnce(&mut Project)) -> bool {
         let Some(l) = self.past.last_mut().filter(|l| l.label == label) else { return false };

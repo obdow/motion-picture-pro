@@ -7,7 +7,7 @@ use crate::plugs::{self, Event, Known};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn say(ok: bool, t: &str) -> Res<()> {
+pub fn say(ok: bool, t: &str) -> Res<()> {
     println!("{} {t}", if ok { "ok  " } else { "BAD " });
     if ok { Ok(()) } else { Err(t.into()) }
 }
@@ -230,7 +230,7 @@ pub fn run(dir: &str) -> Res<()> {
     }
     std::thread::sleep(Duration::from_millis(100));
     let l = plugs::list();
-    println!("{} effects found", l.len());
+    println!("{} sound effects found", l.len());
     plugs::troubles().iter().for_each(|(p, e)| println!("     {p}: {e}"));
     let mut bad = 0;
     for k in &l {
@@ -248,9 +248,11 @@ pub fn run(dir: &str) -> Res<()> {
         plugs::want(&[]);
         plugs::tidy();
     }
+    let (films, worse) = crate::filmtest::run()?;
+    bad += worse;
     if bad > 0 {
         Err(format!("{bad} plug-ins did not work"))
-    } else if l.is_empty() {
+    } else if l.len() + films == 0 {
         Err("No plug-in found".into())
     } else {
         Ok(())

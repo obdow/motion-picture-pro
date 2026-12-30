@@ -109,7 +109,11 @@ fn weight(a: &App, p: &Project, c: &Clip, depth: u32) -> f64 {
         .effects
         .iter()
         .filter(|e| e.enabled)
-        .map(|e| 0.35 * looks::effect(&e.kind).map_or(2, |d| d.passes.len() + d.heavy as usize * 4 + d.past.is_some() as usize * 3) as f64)
+        .map(|e| {
+            0.35 * looks::effect(&e.kind)
+                .map_or(2, |d| d.passes.len() + d.heavy as usize * 4 + d.past.is_some() as usize * 3 + d.plug.is_some() as usize * 7)
+                as f64
+        })
         .sum::<f64>();
     w += c.grade.as_ref().filter(|g| g.enabled).map_or(0.0, |g| 0.4 * g.order().len() as f64);
     w += if c.masks.iter().any(|m| m.enabled) { 0.5 } else { 0.0 };
@@ -151,6 +155,10 @@ fn chunks(a: &App, p: &Project, s: &Sequence) -> Vec<Chunk> {
                         };
                         json(&bare)
                     }));
+                    // A preview without a missing plug-in is of no use once it is there.
+                    for e in c.effects.iter().filter(|e| crate::films::is(e)) {
+                        k.add(looks::effect(&e.kind).and_then(|d| d.plug.as_ref()).map_or("-", |p| &p.version));
+                    }
                     if let Some(m) = p.media_of(c) {
                         media_key(p, m, &mut k, 0);
                     }

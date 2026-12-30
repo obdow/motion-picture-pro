@@ -68,15 +68,43 @@ fn unpack(b: &[u8]) -> Option<Piece> {
 
 // ---- pipes -------------------------------------------------------------------------------
 /// Takes the pipes to the editor for itself, so that a plug-in that prints something doesn't get in between.
-fn pipes() -> Res<(std::fs::File, std::fs::File)> {
+pub fn pipes() -> Res<(std::fs::File, std::fs::File)> {
     #[cfg(windows)]
     unsafe {
-        use std::os::windows::io::FromRawHandle;
+        use std::os::windows::io::{FromRawHandle, IntoRawHandle};
+        use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
         use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
-        let (i, o) = (GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE));
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let me = GetCurrentProcess();
+        let own = |h: HANDLE| {
+            let mut to: HANDLE = std::ptr::null_mut();
+            match DuplicateHandle(me, h, me, &mut to, 0, 0, DUPLICATE_SAME_ACCESS) {
+                0 => Err(std::io::Error::last_os_error().to_string()),
+                _ => Ok(std::fs::File::from_raw_handle(to)),
+            }
+        };
+        let r = (own(GetStdHandle(STD_INPUT_HANDLE))?, own(GetStdHandle(STD_OUTPUT_HANDLE))?);
+        // What a plug-in prints goes nowhere. Libraries of C that are loaded already have noted the old place.
+        let nowhere = std::fs::OpenOptions::new().write(true).open("NUL").map_err(|e| e.to_string())?;
+        SetStdHandle(STD_OUTPUT_HANDLE, nowhere.into_raw_handle());
         SetStdHandle(STD_INPUT_HANDLE, std::ptr::null_mut());
-        SetStdHandle(STD_OUTPUT_HANDLE, std::ptr::null_mut());
-        Ok((std::fs::File::from_raw_handle(i), std::fs::File::from_raw_handle(o)))
+        for lib in [c"msvcrt.dll", c"ucrtbase.dll"] {
+            let m = GetModuleHandleA(lib.as_ptr() as *const u8);
+            if m.is_null() {
+                continue;
+            }
+            let get = |n: &std::ffi::CStr| GetProcAddress(m, n.as_ptr() as *const u8);
+            if let (Some(open), Some(dup2)) = (get(c"_open"), get(c"_dup2")) {
+                let open: unsafe extern "C" fn(*const std::ffi::c_char, i32, ...) -> i32 = std::mem::transmute(open);
+                let dup2: unsafe extern "C" fn(i32, i32) -> i32 = std::mem::transmute(dup2);
+                let n = open(c"NUL".as_ptr(), 1);
+                if n >= 0 {
+                    dup2(n, 1);
+                }
+            }
+        }
+        Ok(r)
     }
     #[cfg(not(windows))]
     unsafe {
@@ -95,15 +123,19 @@ fn pipes() -> Res<(std::fs::File, std::fs::File)> {
 pub fn scan(file: &str) {
     let Ok((_, mut out)) = pipes() else { return };
     init();
-    let j = match File::open(Path::new(file)) {
-        Ok(f) => json!({ "ok": f.list() }),
-        Err(e) => json!({ "err": e }),
+    let path = Path::new(file);
+    let video = file.to_lowercase().trim_end_matches(['/', '\\']).ends_with(".ofx.bundle");
+    let j = if video {
+        crate::ofx::File::open(path).map(|f| f.list()).map(|(l, bad)| json!({ "ok": [], "films": l, "bad": bad }))
+    } else {
+        File::open(path).map(|f| json!({ "ok": f.list() }))
     };
+    let j = j.unwrap_or_else(|e| json!({ "err": e }));
     _ = send(&mut out, TALK, 0, &[j.to_string().as_bytes()]);
     // Without cleaning up: some plug-ins crash while they are unloaded.
     end();
 }
-fn end() -> ! {
+pub fn end() -> ! {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
@@ -119,7 +151,7 @@ fn end() -> ! {
     #[allow(unreachable_code)]
     std::process::exit(0)
 }
-fn init() {
+pub fn init() {
     #[cfg(windows)]
     unsafe {
         windows_sys::Win32::System::Ole::OleInitialize(std::ptr::null());
@@ -420,7 +452,7 @@ fn work(
 // ---- windows ----------------------------------------------------------------------------------
 /// The app is for Windows, so only there plug-ins show their own windows. Linux is for tests.
 #[cfg(not(windows))]
-mod win {
+pub mod win {
     use super::*;
     use vst3::{ComPtr, Steinberg::IPlugView};
     pub const WORKS: bool = false;
@@ -451,7 +483,7 @@ mod win {
     }
 }
 #[cfg(windows)]
-mod win {
+pub mod win {
     use super::*;
     use std::cell::Cell;
     use std::ptr::{null, null_mut};

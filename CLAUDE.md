@@ -19,7 +19,7 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 | `--formats .test/m/camA.mp4` | Exports in every format and reads the files again |
 | `--ai .test/m/person.mp4 .test/m/voice10.wav` | Runs every AI tool once |
 | `--record folder` | Records two seconds of the screen in every way there is |
-| `--plugin-test folder` | Tries every VST3 plug-in in a folder, and checks ours closely, which `bash native/testplug.sh linux` (or `windows`) builds into `native/dist/testplug` |
+| `--plugin-test folder` | Tries every VST3 and OpenFX plug-in in a folder (`MPP_PICTURES=folder` saves what the video ones draw), and checks ours closely, which `bash native/testplug.sh linux` (or `windows`) builds into `native/dist/testplug` |
 | `--probe out.txt files…` | Plays in the real window and writes down how it went |
 | `--measure file` | Speeds, for comparing PCs |
 | `xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4` | The Windows version on Linux, with DirectX. After `package.sh app` |
@@ -56,6 +56,7 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 - AI models run in helper processes (`--helper`), so that a crash there never takes the editor along. `MPP_MODELS` and `MPP_AI` name the folders of models and engines when they are not beside the program.
 - Microsoft's ONNX Runtime reports to Microsoft unless `ORT_DISABLE_TELEMETRY=1` is set before it starts. `main.rs` does that. The guide promises that nothing is sent, so check new versions of the engines for this.
 - Sound plug-ins run in processes of their own, one for each file, and again one for exports (`src/plughost.rs`). `src/plugs.rs` keeps them ready, passes sound and settings, and turns one off that crashes or hangs. Their windows exist only on Windows, so try those with `wine.sh` and `MPP_VST3=folder`, on a display with one screen. The settings of all sound effects can have keyframes: while they move, built-in effects get new values every 8 samples, and `sound_effects_can_move` listens for clicks.
+- Video plug-ins (OpenFX) become ordinary effects whose kind starts with `ofx:`, so keyframes, masks, presets and handles need nothing extra. `src/ofx.rs` speaks OpenFX in the helper process, `src/filmhost.rs` runs it there and passes pictures through shared memory, `src/films.rs` is the editor's side. Only the player's and the export's threads wait for a plug-in, never the window. In an export, a plug-in that fails stops the export. `MPP_OFX=folder` replaces the usual folders, and `MPP_LOUD=1` prints what a plug-in asked for and didn't get. Natron's free collection is a good test.
 - `src/sherpa.rs` is made by bindgen from the header of sherpa-onnx. Don't edit it by hand.
 - Captions move softly when their style says `smooth`. Styles from before don't, and must keep their look, which `old_texts` also covers. `CAPTIONS_PICTURE=file cargo test captions_move` draws all styles over time.
 - The settings folder is still `%APPDATA%\Motion Picture Pro 2`, because version 1's folder has the name without the 2 and projects use caches in it.

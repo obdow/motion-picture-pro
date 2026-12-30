@@ -1,6 +1,7 @@
 //! Sound plug-ins, seen from the editor: which ones there are, and the ones at work in other processes.
 //! `plughost.rs` is the other side. Nothing here loads a plug-in, so a bad one can never take the editor along.
 use crate::dsp::{Proc, Set};
+use crate::looks::EffectDef;
 use crate::media::Res;
 use crate::model::{AudioFx, Plug, uid};
 use crate::plughost::{SOUND, TALK, pack, receive, send};
@@ -26,6 +27,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Seen {
     time: u64,
     list: Vec<About>,
+    /// Video effects, as `looks.rs` reads them.
+    films: Vec<Json>,
+    /// Effects of the file that can't be used, with the reason.
+    bad: Vec<String>,
     /// Why nothing in it can be used.
     err: Option<String>,
 }
@@ -62,17 +67,21 @@ fn save_shelf() {
 /// Where plug-ins are installed. The makers agreed on these places.
 pub fn places() -> Vec<PathBuf> {
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-    if let Some(d) = env("MPP_VST3") {
-        return vec![d];
+    let tests: Vec<PathBuf> = [env("MPP_VST3"), env("MPP_OFX")].into_iter().flatten().collect();
+    if !tests.is_empty() {
+        return tests;
     }
-    if cfg!(windows) {
+    let more: Vec<PathBuf> = std::env::var_os("OFX_PLUGIN_PATH").map_or(vec![], |p| std::env::split_paths(&p).collect());
+    let mut l: Vec<PathBuf> = if cfg!(windows) {
         let all =
             env("CommonProgramW6432").or_else(|| env("CommonProgramFiles")).unwrap_or_else(|| r"C:\Program Files\Common Files".into());
         let mine = env("LOCALAPPDATA").map(|d| d.join("Programs").join("Common").join("VST3"));
-        [Some(all.join("VST3")), mine].into_iter().flatten().collect()
+        [Some(all.join("VST3")), mine, Some(all.join("OFX").join("Plugins"))].into_iter().flatten().collect()
     } else {
-        vec![crate::prefs::home(".vst3"), "/usr/local/lib/vst3".into(), "/usr/lib/vst3".into()]
-    }
+        vec![crate::prefs::home(".vst3"), "/usr/local/lib/vst3".into(), "/usr/lib/vst3".into(), "/usr/OFX/Plugins".into()]
+    };
+    l.extend(more);
+    l
 }
 pub fn folders() -> Vec<String> {
     SHELF.read().unwrap().folders.clone()
@@ -83,15 +92,19 @@ pub fn set_folders(l: Vec<String>) {
 }
 fn find(d: &Path, deep: usize, l: &mut Vec<PathBuf>) {
     for f in std::fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()) {
-        if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3")) {
+        if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3")) || is_film(&f) {
             l.push(f);
         } else if deep > 0 && f.is_dir() {
             find(&f, deep - 1, l);
         }
     }
 }
+fn is_film(p: &Path) -> bool {
+    p.to_string_lossy().to_lowercase().ends_with(".ofx.bundle")
+}
 fn changed_at(p: &Path) -> u64 {
-    let t = std::fs::metadata(crate::vst::program(p)).and_then(|m| m.modified()).ok();
+    let f = if is_film(p) { crate::ofx::program(p) } else { crate::vst::program(p) };
+    let t = std::fs::metadata(f).and_then(|m| m.modified()).ok();
     t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 /// All effects, by name. Instruments are left out: they make sound, but change none.
@@ -111,7 +124,39 @@ pub fn list() -> Vec<Known> {
 }
 /// Files that can't be used, and why.
 pub fn troubles() -> Vec<(String, String)> {
-    SHELF.read().unwrap().files.iter().filter_map(|(p, f)| Some((p.clone(), f.err.clone()?))).collect()
+    let s = SHELF.read().unwrap();
+    s.files.iter().flat_map(|(p, f)| f.err.iter().chain(&f.bad).map(|e| (p.clone(), e.clone())).collect::<Vec<_>>()).collect()
+}
+// ---- video effects -----------------------------------------------------------------------
+type Films = HashMap<String, (Json, &'static EffectDef)>;
+static FILMS: LazyLock<RwLock<Films>> = LazyLock::new(|| RwLock::new(read_films(&Films::new())));
+/// Descriptions stay in memory for good, because the rest of the app treats them like those of the built-in effects.
+fn read_films(old: &Films) -> Films {
+    let mut l = Films::new();
+    for j in SHELF.read().unwrap().files.values().flat_map(|f| &f.films) {
+        let Some(k) = j["type"].as_str() else { continue };
+        let def = match old.get(k).filter(|o| o.0 == *j) {
+            Some(o) => o.1,
+            None => match serde_json::from_value::<EffectDef>(j.clone()) {
+                Ok(d) => Box::leak(Box::new(d)),
+                Err(_) => continue,
+            },
+        };
+        l.entry(k.into()).or_insert((j.clone(), def));
+    }
+    l
+}
+pub fn film(kind: &str) -> Option<&'static EffectDef> {
+    FILMS.read().unwrap().get(kind).map(|f| f.1)
+}
+/// All video effects, by group and name.
+pub fn films() -> Vec<&'static EffectDef> {
+    let mut l: Vec<_> = FILMS.read().unwrap().values().map(|f| f.1).collect();
+    l.sort_by_cached_key(|d| (d.cat.is_empty(), d.cat.to_lowercase(), d.name.to_lowercase()));
+    l
+}
+pub fn film_path(kind: &str) -> Option<String> {
+    SHELF.read().unwrap().files.iter().find(|f| f.1.films.iter().any(|j| j["type"] == kind)).map(|f| f.0.clone())
 }
 /// Why the last export had to go without a plug-in.
 static LOST: Mutex<Option<String>> = Mutex::new(None);
@@ -154,7 +199,7 @@ fn look_now(all: bool) {
         s.files.retain(|p, _| there.contains(p));
         for p in &l {
             let (k, t) = (p.to_string_lossy().into_owned(), changed_at(p));
-            if s.files.get(&k).is_none_or(|f| f.time != t || all && f.err.is_some()) {
+            if s.files.get(&k).is_none_or(|f| f.time != t || all && (f.err.is_some() || !f.bad.is_empty())) {
                 todo.push((k, t));
             }
         }
@@ -166,11 +211,8 @@ fn look_now(all: bool) {
         for _ in 0..3.min(todo.len()) {
             s.spawn(|| {
                 while let Some((p, time)) = todo.get(next.fetch_add(1, Relaxed)) {
-                    let (list, err) = match look_at(p) {
-                        Ok(l) => (l, None),
-                        Err(e) => (vec![], Some(e)),
-                    };
-                    SHELF.write().unwrap().files.insert(p.clone(), Seen { time: *time, list, err });
+                    let seen = look_at(p).unwrap_or_else(|e| Seen { err: Some(e), ..Default::default() });
+                    SHELF.write().unwrap().files.insert(p.clone(), Seen { time: *time, ..seen });
                     LOOKING.0.fetch_add(1, Relaxed);
                     wake();
                 }
@@ -178,9 +220,12 @@ fn look_now(all: bool) {
         }
     });
     save_shelf();
+    let new = read_films(&FILMS.read().unwrap());
+    *FILMS.write().unwrap() = new;
+    crate::films::TURN.fetch_add(1, Relaxed);
     SEEN.fetch_add(1, Relaxed);
 }
-fn process(what: &str, file: &str) -> Res<(Child, ChildStdin, std::process::ChildStdout)> {
+pub fn process(what: &str, file: &str) -> Res<(Child, ChildStdin, std::process::ChildStdout)> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = Command::new(exe);
     c.args([what, file]).stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -195,7 +240,7 @@ fn process(what: &str, file: &str) -> Res<(Child, ChildStdin, std::process::Chil
     let (i, o) = (c.stdin.take().unwrap(), c.stdout.take().unwrap());
     Ok((c, i, o))
 }
-fn look_at(p: &str) -> Res<Vec<About>> {
+fn look_at(p: &str) -> Res<Seen> {
     let (mut c, _in, mut out) = process("--plugin-scan", p)?;
     let (tx, rx) = bounded(1);
     std::thread::spawn(move || _ = tx.send(receive(&mut out)));
@@ -210,7 +255,11 @@ fn look_at(p: &str) -> Res<Vec<About>> {
     let j: Json = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
     match j["err"].as_str() {
         Some(e) => Err(e.into()),
-        None => serde_json::from_value(j["ok"].clone()).map_err(|e| e.to_string()),
+        None => {
+            let list = serde_json::from_value(j["ok"].clone()).map_err(|e| e.to_string())?;
+            let films = j["films"].as_array().cloned().unwrap_or_default();
+            Ok(Seen { list, films, bad: serde_json::from_value(j["bad"].clone()).unwrap_or_default(), ..Default::default() })
+        }
     }
 }
 
@@ -241,7 +290,7 @@ static WAKE: RwLock<Option<Wake>> = RwLock::new(None);
 pub fn on_news(f: impl Fn() + Send + Sync + 'static) {
     *WAKE.write().unwrap() = Some(Box::new(f));
 }
-fn wake() {
+pub fn wake() {
     if let Some(f) = &*WAKE.read().unwrap() {
         f();
     }

@@ -64,6 +64,27 @@ pub fn program(p: &Path) -> PathBuf {
     let l = std::fs::read_dir(&d).into_iter().flatten().flatten().map(|f| f.path());
     l.into_iter().find(|f| f.extension().is_some_and(|e| e == end)).unwrap_or(f)
 }
+/// Loads a program library for good.
+pub fn library(f: &Path) -> Res<&'static libloading::Library> {
+    let no = |e: libloading::Error| {
+        let why = std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| s.to_string());
+        #[cfg(windows)]
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(126) => return "It can't be loaded, because another file that it needs is missing. Try installing it again".to_string(),
+            Some(193) => return "It isn't made for 64-bit Windows".to_string(),
+            _ => {}
+        }
+        format!("It can't be loaded: {why}")
+    };
+    #[cfg(windows)]
+    let lib: libloading::Library = unsafe {
+        use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+        Library::load_with_flags(f, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(no)?.into()
+    };
+    #[cfg(not(windows))]
+    let lib = unsafe { libloading::Library::new(f) }.map_err(no)?;
+    Ok(Box::leak(Box::new(lib)))
+}
 impl File {
     /// Loads the file for good: many plug-ins don't survive being unloaded, and the process ends soon enough.
     pub fn open(path: &Path) -> Res<File> {
@@ -71,15 +92,8 @@ impl File {
         if !f.exists() {
             return Err("It has no version for 64-bit Windows".into());
         }
+        let lib = library(&f)?;
         unsafe {
-            #[cfg(windows)]
-            let lib: libloading::Library = {
-                use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
-                Library::load_with_flags(&f, LOAD_WITH_ALTERED_SEARCH_PATH).map_err(|e| format!("It can't be loaded: {e}"))?.into()
-            };
-            #[cfg(not(windows))]
-            let lib = libloading::Library::new(&f).map_err(|e| format!("It can't be loaded: {e}"))?;
-            let lib: &'static libloading::Library = Box::leak(Box::new(lib));
             #[cfg(windows)]
             if let Ok(init) = lib.get::<unsafe extern "system" fn() -> bool>(b"InitDll\0")
                 && !init()

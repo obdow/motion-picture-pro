@@ -92,7 +92,9 @@ impl App {
         if self.ui.plugs_of.as_ref().is_none_or(|p| !Arc::ptr_eq(p, &self.doc.p)) {
             self.ui.plugs_of = Some(self.doc.p.clone());
             let l = plugs_in(self.seq());
-            if self.ui.looked.is_none() && l.iter().any(|p| plugs::trouble(&p.1).is_some()) {
+            let films = self.doc.p.sequences.values().flat_map(|s| s.clips()).flat_map(|c| &c.effects);
+            let lost = films.filter(|e| crate::films::is(e)).any(|e| crate::looks::effect(&e.kind).is_none());
+            if self.ui.looked.is_none() && (lost || l.iter().any(|p| plugs::trouble(&p.1).is_some())) {
                 self.ui.looked = Some(true);
                 plugs::look(false);
             }
@@ -321,7 +323,7 @@ impl App {
 impl App {
     fn pick_plugin_folder(&mut self) {
         self.work.aside(
-            || rfd::FileDialog::new().set_title("Choose a folder with VST3 plug-ins").ask_folder(),
+            || rfd::FileDialog::new().set_title("Choose a folder with plug-ins").ask_folder(),
             |_, d| {
                 let Some(d) = d.map(|d| d.to_string_lossy().into_owned()) else { return };
                 let mut l = plugs::folders();
@@ -334,13 +336,41 @@ impl App {
         );
     }
 }
+struct Line {
+    name: String,
+    by: String,
+    sort: String,
+    path: String,
+    sound: Option<Known>,
+}
 /// The window with all plug-ins. Says whether it stays open.
 pub fn shop(a: &mut App, ctx: &Context, mut s: Shop) -> Option<Shop> {
     use super::dialogs::{boxed, first, shut};
-    let l = plugs::list();
+    // Without a place for the chosen one, the list is for looking and also shows effects for the picture.
+    let mut l: Vec<Line> = plugs::list()
+        .into_iter()
+        .map(|k| Line {
+            name: k.about.name.clone(),
+            by: k.about.vendor.clone(),
+            sort: kind(&k.about.sort),
+            path: k.path.clone(),
+            sound: Some(k),
+        })
+        .collect();
+    if s.to.is_none() {
+        l.iter_mut().for_each(|x| x.sort = if x.sort.is_empty() { "Sound".into() } else { format!("Sound: {}", x.sort) });
+        let film = |d: &'static crate::looks::EffectDef| Line {
+            name: d.name.clone(),
+            by: d.cat.clone(),
+            sort: "Video".into(),
+            path: plugs::film_path(&d.kind).unwrap_or_default(),
+            sound: None,
+        };
+        l.extend(plugs::films().into_iter().map(film));
+    }
     let words: Vec<String> = s.find.to_lowercase().split_whitespace().map(String::from).collect();
-    let fits = |k: &&Known| {
-        let t = format!("{} {} {}", k.about.name, k.about.vendor, k.about.sort).to_lowercase();
+    let fits = |k: &&Line| {
+        let t = format!("{} {} {}", k.name, k.by, k.sort).to_lowercase();
         words.iter().all(|w| t.contains(w))
     };
     let enter = ctx.input(|i| i.key_pressed(Press::Enter));
@@ -351,7 +381,7 @@ pub fn shop(a: &mut App, ctx: &Context, mut s: Shop) -> Option<Shop> {
         first(ui.add(
             TextEdit::singleline(&mut s.find).hint_text("Search by name, maker or kind").desired_width(w).margin(Margin::symmetric(8, 5)),
         ));
-        let shown: Vec<&Known> = l.iter().filter(fits).collect();
+        let shown: Vec<&Line> = l.iter().filter(fits).collect();
         ScrollArea::vertical().max_height(300.0).min_scrolled_height(300.0).auto_shrink([false, false]).show_rows(
             ui,
             24.0,
@@ -367,25 +397,23 @@ pub fn shop(a: &mut App, ctx: &Context, mut s: Shop) -> Option<Shop> {
                         let g = g.into_galley(ui, Some(egui::TextWrapMode::Truncate), w, Font::Body);
                         ui.painter().galley(pos2(r.left() + x, r.center().y - g.size().y / 2.0), g, c);
                     };
-                    part(8.0, 230.0, &k.about.name, INK);
-                    part(248.0, 150.0, &k.about.vendor, DIM);
-                    part(408.0, 130.0, &kind(&k.about.sort), DIM);
-                    resp.widget_info(|| {
-                        WidgetInfo::labeled(Role::Button, s.to.is_some(), format!("{} by {}", k.about.name, k.about.vendor))
-                    });
+                    part(8.0, 230.0, &k.name, INK);
+                    part(248.0, 150.0, &k.by, DIM);
+                    part(408.0, 130.0, &k.sort, DIM);
+                    resp.widget_info(|| WidgetInfo::labeled(Role::Button, s.to.is_some(), format!("{} by {}", k.name, k.by)));
                     if resp.on_hover_text(&k.path).clicked() && s.to.is_some() {
-                        chosen = Some((*k).clone());
+                        chosen = k.sound.clone();
                     }
                 }
             },
         );
         // Enter takes the first one that was found.
         if enter && !words.is_empty() && s.to.is_some() && chosen.is_none() {
-            chosen = shown.first().map(|k| (*k).clone());
+            chosen = shown.first().and_then(|k| k.sound.clone());
         }
         if shown.is_empty() {
             let t = if l.is_empty() {
-                "No VST3 effects found yet. Install some, or add the folder they are in."
+                "No plug-ins found yet. Install some, or add the folder they are in. The app can use VST3 effects for sound and OpenFX effects for the picture."
             } else {
                 "No plug-in fits this search."
             };
@@ -414,6 +442,10 @@ pub fn shop(a: &mut App, ctx: &Context, mut s: Shop) -> Option<Shop> {
                     }
                 });
             });
+        }
+        if s.to.is_none() {
+            note(ui, "Add video effects from the Effects tab, and sound effects in the sound settings of a clip or track.");
+            ui.add_space(4.0);
         }
         ui.collapsing("Folders", |ui| {
             for d in plugs::places() {

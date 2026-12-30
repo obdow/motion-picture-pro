@@ -12,6 +12,9 @@ mod dsp;
 mod erase;
 mod export;
 mod feed;
+mod filmhost;
+mod films;
+mod filmtest;
 mod fonts;
 mod frames;
 mod glsl;
@@ -27,6 +30,7 @@ mod model;
 mod models;
 mod motion;
 mod nodes;
+mod ofx;
 mod ops;
 mod pack;
 mod paint;
@@ -75,6 +79,20 @@ fn note_mistakes() {
     }));
 }
 
+/// A helper that crashes has to be gone at once, because the editor waits for it. Windows would first keep it for a report,
+/// or show a message about a missing file.
+fn crash_at_once() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::{Diagnostics::Debug::*, Threading::*};
+        unsafe extern "system" fn gone(_: *const EXCEPTION_POINTERS) -> i32 {
+            unsafe { TerminateProcess(GetCurrentProcess(), 3) };
+            0
+        }
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+        SetUnhandledExceptionFilter(Some(gone));
+    }
+}
 fn main() {
     let started = std::time::Instant::now();
     note_mistakes();
@@ -84,12 +102,16 @@ fn main() {
     // Microsoft's AI engine reports to Microsoft unless this is set before it starts. The app sends nothing.
     unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| ["--helper", "--plugins", "--video-plugins", "--plugin-scan"].contains(&a.as_str())) {
+        crash_at_once();
+    }
     if args.first().is_some_and(|a| a == "--helper") {
         return ai::helper();
     }
     // The process that runs plug-ins, and the one that looks what a file offers.
     match (args.first().map(String::as_str), args.get(1)) {
         (Some("--plugins"), Some(f)) => return plughost::host(f),
+        (Some("--video-plugins"), Some(f)) => return filmhost::host(f),
         (Some("--plugin-scan"), Some(f)) => return plughost::scan(f),
         _ => {}
     }

@@ -1,7 +1,8 @@
 //! The panel on the left: media, effects, transitions, titles and templates.
 use super::pre::*;
 use super::shell::{item, plain};
-use crate::looks::LOOKS;
+use crate::looks::{self, LOOKS};
+use crate::plugs;
 use crate::work::Ask as _;
 use crate::work::Task;
 
@@ -549,6 +550,35 @@ fn effects(a: &mut App, ui: &mut Ui) {
                 }
             }
         }
+        // Those of other makers come after ours, under the headings that they chose.
+        let films = plugs::films();
+        let fits = |e: &&&'static looks::EffectDef| [&e.name, &e.cat, &e.about].iter().any(|t| t.to_lowercase().contains(&q));
+        let films: Vec<_> = films.iter().filter(fits).collect();
+        for g in groups(films.iter().map(|e| e.cat.as_str())) {
+            let own = LOOKS.effects.iter().any(|e| e.cat == g);
+            heading(
+                ui,
+                &if g.is_empty() {
+                    "Plug-ins".into()
+                } else if own {
+                    format!("{g} (plug-ins)")
+                } else {
+                    g.to_string()
+                },
+            );
+            for e in films.iter().filter(|e| e.cat == g) {
+                let about = if e.about.is_empty() { "A plug-in from another maker" } else { &e.about };
+                let own = if e.plug.as_ref().is_some_and(|p| p.makes) {
+                    "\nMakes a picture of its own, so use it on a color or limit it with a mask."
+                } else {
+                    ""
+                };
+                let hint = format!("{about}{own}\n\nDrag onto a clip, or double-click to add to the selected clip");
+                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, "Add to selected clip") {
+                    a.add_effect(&e.kind, None);
+                }
+            }
+        }
         heading(ui, "Layers");
         if effect_line(
             a,
@@ -561,6 +591,14 @@ fn effects(a: &mut App, ui: &mut Ui) {
             let f = a.playhead();
             a.add_made(ClipKind::Adjustment, None, f, None);
         }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add_space(7.0);
+            if ui.button("Find plug-ins…").on_hover_text("Use effects from other makers").clicked() {
+                a.open_plugins(None);
+            }
+        });
+        ui.add_space(8.0);
     });
 }
 fn transitions(a: &mut App, ui: &mut Ui) {

@@ -486,7 +486,7 @@ impl App {
     fn show_monitors(&mut self) {
         let feed = FeedOpts { hw: !self.prefs.no_hw, proxies: self.proxies.clone() };
         let p = self.doc.p.clone();
-        let mut opts = Opts::default();
+        let mut opts = Opts { turn: crate::films::TURN.load(Relaxed), ..Default::default() };
         if self.ui.compare {
             opts.no_fx = self.first(Some(TrackKind::Video)).or_else(|| self.video_here()).map(|c| c.id.clone());
         }
@@ -691,6 +691,7 @@ impl eframe::App for App {
         self.watch_perf();
         self.watch_recorder();
         self.watch_plugins();
+        self.watch_films();
         self.thumbs.update(ctx);
         self.show_monitors();
         self.show_angles();
@@ -962,6 +963,7 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         wgpu_options: WgpuConfiguration { wgpu_setup: setup.into(), ..Default::default() },
         ..Default::default()
     };
+    crate::films::for_window();
     eframe::run_native("Motion Picture Pro", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
         .map_err(|e| e.to_string())
 }
