@@ -290,7 +290,7 @@ impl EffectDef {
     }
 }
 /// The other moments of a clip that an effect shows, in frames since the start of the clip.
-pub fn moments(e: &crate::model::Effect, f: f64, fps: f64) -> Vec<f64> {
+pub fn moments(e: &crate::model::Effect, f: f64, fps: f64, dur: f64) -> Vec<f64> {
     let Some((d, past)) = effect(&e.kind).and_then(|d| Some((d, d.past?))) else { return vec![] };
     let q = |k: &str| d.num(e, k, f);
     let near = |v: f64| (v + 1e-6).floor();
@@ -318,7 +318,7 @@ pub fn moments(e: &crate::model::Effect, f: f64, fps: f64) -> Vec<f64> {
                 }
                 _ => k * step,
             };
-            vec![t.round().max(0.0)]
+            vec![t.round().min(dur - 1.0).max(0.0)]
         }
     }
 }

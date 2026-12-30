@@ -111,7 +111,7 @@ impl Project {
                 if c.kind == ClipKind::Adjustment {
                     // An adjustment layer that looks back in time does so with everything below it.
                     for (_, e) in pasts(&c, c.effects.len()) {
-                        for (i, t) in moments(e, local, fps).into_iter().enumerate() {
+                        for (i, t) in moments(e, local, fps, c.dur as f64).into_iter().enumerate() {
                             if t != local {
                                 self.collect(s, c.start + t as i64, &format!("{}/", past_key(&key, e, i)), only.below(row), out, depth + 1);
                             }
@@ -132,7 +132,7 @@ impl Project {
         let fps = s.fps.val();
         let Some(m) = self.media_of(c).filter(|m| m.kind != MediaKind::Audio) else { return };
         for (n, e) in pasts(c, upto) {
-            for (i, t) in moments(e, local, fps).into_iter().enumerate() {
+            for (i, t) in moments(e, local, fps, c.dur as f64).into_iter().enumerate() {
                 if t != local {
                     self.clip_needs(s, c, t, &past_key(key, e, i), n, out, depth + 1);
                 }

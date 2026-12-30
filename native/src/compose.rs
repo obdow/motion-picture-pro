@@ -262,7 +262,9 @@ impl Programs {
         }
     }
     pub fn warm_all(&self) {
-        let l: Vec<&str> = self.sources.keys().map(|k| k.as_str()).collect();
+        let mut l: Vec<&str> = self.sources.keys().map(|k| k.as_str()).collect();
+        // The short ones are needed most and quick to make. Windows takes seconds for all of them.
+        l.sort_by_key(|k| self.sources[*k].len());
         self.warm(&l);
     }
 }
@@ -1228,7 +1230,7 @@ impl Compositor {
         let early = |e: &Effect| looks::effect(&e.kind).is_some_and(|d| d.first);
         let mut done = false;
         let mut run = |me: &mut Self, l: &mut Layer, e: &Effect| {
-            let old = looks::moments(e, f, fps);
+            let old = looks::moments(e, f, fps, c.dur as f64);
             // Other moments are cut out by the mask of their own moment, so this one is too.
             if !old.is_empty()
                 && cut

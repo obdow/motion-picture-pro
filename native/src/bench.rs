@@ -131,6 +131,9 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
         }
     }
     let progs = Programs::new(gpu.clone());
+    let t = Instant::now();
+    progs.warm_all();
+    say(format!("Preparing all effects: {:.1} s, once at every start, in the background", t.elapsed().as_secs_f64()));
     let p = project(m);
     let blurred = with_blur(&p, 40.0);
     let (plain, heavy) = (draw(&progs, &p)?, draw(&progs, &blurred)?);
@@ -394,6 +397,8 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
     let mut p = project(media::probe(footage)?);
     let s = p.seq_mut();
     let f = s.fps.val();
+    // The effect that holds pictures shows a new one only so often.
+    const HOLD: i64 = 6;
     // Name, speed, backward
     let kinds = [
         ("half", 0.5, false),
@@ -402,6 +407,7 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
         ("back", 1.0, true),
         ("back fast", 1.5, true),
         ("ramp", 0.0, false),
+        ("stop motion", 1.0, false),
     ];
     for t in &mut s.tracks {
         let t = Arc::make_mut(t);
@@ -409,12 +415,17 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
         t.clips = kinds
             .iter()
             .enumerate()
-            .map(|(i, (_, speed, back))| {
-                let mut c = Clip { start: i as i64 * 40, dur: 40, src_in: (30 + i * 70) as f64 / f, reverse: *back, ..first.copy() };
+            .map(|(i, (name, speed, back))| {
+                let mut c = Clip { start: i as i64 * 40, dur: 40, src_in: (30 + i * 60) as f64 / f, reverse: *back, ..first.copy() };
                 if *speed > 0.0 {
                     c.speed = Param::Num(*speed)
                 } else {
                     c.ramp("hero")
+                }
+                if *name == "stop motion" {
+                    let mut e = crate::looks::new_effect("hold");
+                    e.params.insert("rate".into(), Value::P((f / HOLD as f64).into()));
+                    c.effects.push(e);
                 }
                 Arc::new(c)
             })
@@ -429,7 +440,8 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
     for n in 0..s.duration() {
         let (c, got) = (&clips[n as usize / 40], v.at(n));
         // Files round their times, so at the border between two frames of the film either one is right.
-        let t = c.source_time((n - c.start) as f64, f) * f;
+        let at = if c.effects.is_empty() { n - c.start } else { (n - c.start) / HOLD * HOLD };
+        let t = c.source_time(at as f64, f) * f;
         if got != Some((t - 0.05).floor() as i64) && got != Some((t + 0.05).floor() as i64) {
             wrong.push(format!("{} {}: {got:?}, not {t:.2}", kinds[n as usize / 40].0, n % 40));
         }
