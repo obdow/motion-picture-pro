@@ -1,8 +1,8 @@
 //! The panel on the right: every setting of the selected clip or transition, and the keyframe graph.
-use super::masks::limit_row;
+use super::effects::{usual_num, value_num};
 use super::pre::*;
 use crate::anim::{self, Part};
-use crate::looks::{self, LOOKS, PDef, PKind};
+use crate::looks::{self, LOOKS, PKind};
 use crate::ops::{Limits, RAMPS, linked};
 
 /// The setting `$k` in the part `$of` of a clip, with keyframes.
@@ -97,7 +97,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
                 (Tab::Video, Some(v), _) => video(a, ui, v),
                 (Tab::Text, Some(v), _) if v.kind == ClipKind::Text => title(a, ui, v),
                 (Tab::Text, Some(v), _) => shape(a, ui, v),
-                (Tab::Effects, Some(v), _) => effects(a, ui, v),
+                (Tab::Effects, Some(v), _) => super::effects::panel(a, ui, v),
                 (Tab::Masks, Some(v), _) => super::masks::panel(a, ui, v),
                 (Tab::Audio, _, Some(s)) => super::sound::clip(a, ui, s),
                 _ => speed(a, ui, &c),
@@ -432,135 +432,6 @@ fn cutout(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         put!(a, "Trim edge", sld(ui, "Trim edge", q.edge, span(-10.0, 10.0).step(0.1).def(0.0)), |c, v| m(c, &|q| q.edge = v));
         put!(a, "Edge softness", sld(ui, "Edge softness", q.feather, span(0.0, 100.0).def(60.0)), |c, v| m(c, &|q| q.feather = v));
     });
-}
-
-// ---- effects -------------------------------------------------------------------------
-fn effects(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
-    if c.effects.is_empty() {
-        return empty(ui, "No effects yet.\nAdd one from the Effects tab on the left.");
-    }
-    let mut tops = vec![];
-    let mut dropped: Option<(usize, f32)> = None;
-    let one = [c.id.clone()];
-    for (i, e) in c.effects.iter().enumerate() {
-        tops.push(ui.cursor().top());
-        let Some(d) = looks::effect(&e.kind) else { continue };
-        let change = |a: &mut App, n: &str, merge: bool, f: &dyn Fn(&mut Effect)| {
-            a.patch(n, &one, merge, |c| c.effects.iter_mut().filter(|x| x.id == e.id).for_each(f))
-        };
-        let right = |a: &mut App, ui: &mut Ui| {
-            if ib_small(ui, "trash", "Remove effect") {
-                a.patch("Remove effect", &one, false, |c| c.effects.retain(|x| x.id != e.id));
-            }
-            if ib_small(ui, "reset", "Reset") {
-                change(a, "Reset effect", false, &|x| x.params = looks::new_effect(&x.kind).params);
-            }
-            if let Some(v) = toggle(ui, e.enabled, "") {
-                change(a, "Toggle effect", false, &|x| x.enabled = v);
-            }
-            if c.effects.len() > 1 {
-                let (r, resp) = ui.allocate_exact_size(vec2(18.0, 19.0), Sense::drag());
-                paint_icon(ui, "dots", r.center(), 11.0, if resp.hovered() || resp.dragged() { Color32::WHITE } else { DIM });
-                if resp.drag_stopped() {
-                    dropped = ui.input(|k| k.pointer.latest_pos()).map(|p| (i, p.y));
-                }
-                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Drag to reorder"));
-                resp.on_hover_cursor(CursorIcon::Grab).on_hover_text("Drag to reorder");
-            }
-        };
-        ui.push_id(&e.id, |ui| {
-            section(a, ui, &d.name, right, |a, ui| {
-                for p in &d.params {
-                    param(a, ui, c, e, p);
-                }
-                if let Some((v, inv)) = limit_row(a, ui, c, e.mask.as_ref(), e.mask_invert, false) {
-                    change(a, "Limit effect", true, &|x| (x.mask, x.mask_invert) = (v.clone(), inv));
-                }
-            })
-        });
-    }
-    if let Some((from, y)) = dropped {
-        let to = tops.iter().filter(|t| **t <= y).count().max(1) - 1;
-        if to != from {
-            a.patch("Reorder effects", &one, false, |c| {
-                let e = c.effects.remove(from);
-                c.effects.insert(to, e);
-            });
-        }
-    }
-}
-fn param(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, p: &PDef) {
-    let v = e.params.get(&p.k).cloned().unwrap_or_else(|| p.usual());
-    let (id, k) = (e.id.clone(), p.k.clone());
-    let one = [c.id.clone()];
-    let set = |a: &mut App, v: Value| {
-        a.patch(&p.label, &one, true, |c| {
-            c.effects.iter_mut().filter(|x| x.id == id).for_each(|x| _ = x.params.insert(k.clone(), v.clone()))
-        })
-    };
-    match p.kind {
-        PKind::Num => {
-            let usual = p.usual();
-            let now = if let Value::P(n) = &v { n.clone() } else { Param::default() };
-            let s = Span { min: p.min, max: p.max, step: p.step, def: usual_num(p), unit: &p.unit, log: false };
-            let at = path(move |c| {
-                let e = c.effects.iter_mut().find(|x| x.id == id)?;
-                match e.params.entry(k.clone()).or_insert_with(|| usual.clone()) {
-                    Value::P(p) => Some(p),
-                    _ => None,
-                }
-            });
-            prow(a, ui, c, &p.label, &now, s, at);
-        }
-        PKind::Color => row(ui, &p.label, |ui| {
-            let now = if let Value::Text(t) = &v { t.as_str() } else { "#000000" };
-            if let Some(v) = color(ui, now) {
-                set(a, Value::Text(v));
-            }
-            if e.kind == "chroma" && little(ui, "Pick") {
-                pick_key(a, c, e);
-            }
-        }),
-        PKind::Bool => {
-            let on = value_num(&v) > 0.5;
-            if let Some(v) = row(ui, &p.label, |ui| toggle(ui, on, "")) {
-                set(a, Value::Bool(v));
-            }
-        }
-        PKind::Select => {
-            let l: Vec<_> = p.opts.iter().enumerate().map(|(i, o)| (i, o.clone())).collect();
-            if let Some(v) = row(ui, &p.label, |ui| choose(ui, (&e.id, &p.k), &(value_num(&v) as usize), &l, 0.0)) {
-                set(a, Value::P((v as f64).into()));
-            }
-        }
-    }
-}
-fn usual_num(p: &PDef) -> Option<f64> {
-    if let looks::Def::Num(n) = p.def { Some(n) } else { None }
-}
-fn value_num(v: &Value) -> f64 {
-    match v {
-        Value::P(p) => p.at(0.0),
-        Value::Bool(b) => *b as u8 as f64,
-        Value::Text(t) => t.parse().unwrap_or(0.0),
-    }
-}
-/// The key color comes from the picture without the key, so the effect is off while waiting for the click.
-fn pick_key(a: &mut App, c: &Arc<Clip>, e: &Effect) {
-    let (clip, id) = (c.id.clone(), e.id.clone());
-    let turn = move |a: &mut App, on: bool, color: Option<String>| {
-        a.patch("Pick color", &[clip.clone()], true, |c| {
-            for x in c.effects.iter_mut().filter(|x| x.id == id) {
-                x.enabled = on;
-                if let Some(v) = &color {
-                    x.params.insert("key".into(), Value::Text(v.clone()));
-                }
-            }
-        })
-    };
-    turn(a, false, None);
-    a.ui.picking = Some(Arc::new(move |a, _, [r, g, b]| turn(a, true, Some(format!("#{r:02x}{g:02x}{b:02x}")))));
-    a.say("Click the screen color in the picture");
 }
 
 // ---- speed ---------------------------------------------------------------------------
@@ -1066,6 +937,8 @@ fn trans(a: &mut App, ui: &mut Ui, t: &Arc<Track>, x: &Transition) {
                                 let l: Vec<_> = p.opts.iter().enumerate().map(|(i, o)| (i, o.clone())).collect();
                                 row(ui, &p.label, |ui| choose(ui, &p.k, &(n as usize), &l, 0.0)).map(|v| Value::P((v as f64).into()))
                             }
+                            // Only plug-ins have the others.
+                            _ => None,
                         };
                         if let Some(v) = new {
                             up(a, &p.label, &|y| _ = y.params.insert(p.k.clone(), v.clone()));

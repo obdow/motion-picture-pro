@@ -57,7 +57,7 @@ impl Place2 {
         inside
     }
     /// A distance in the picture as a distance in the clip, in percent.
-    fn inner(&self, dx: f64, dy: f64) -> (f64, f64) {
+    pub fn inner(&self, dx: f64, dy: f64) -> (f64, f64) {
         let i = inv3([self.m[0], self.m[1], 0.0, self.m[3], self.m[4], 0.0, 0.0, 0.0, 1.0]);
         ((i[0] * dx + i[1] * dy) * 100.0, (i[3] * dx + i[4] * dy) * 100.0)
     }
@@ -94,6 +94,8 @@ enum Grip {
     Stop(f64),
     /// The handle before or after it.
     Way(f64, bool),
+    /// A handle of an effect.
+    Fx(usize),
 }
 #[derive(Clone)]
 struct Hold {
@@ -146,9 +148,13 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     }
     let f = a.playhead();
     let layers = a.ui.overlay == Overlay::Mask;
+    let (fx_id, in_fx) = (a.ui.sel_fx.clone(), a.ui.tab == Tab::Effects && a.ui.overlay == Overlay::Transform);
     let usable = |c: &Arc<Clip>| {
         let locked = s.find(&c.id).is_none_or(|(t, _)| s.tracks[t].locked);
-        f >= c.start && f < c.end() && !locked && (c.kind != ClipKind::Adjustment || layers)
+        f >= c.start
+            && f < c.end()
+            && !locked
+            && (c.kind != ClipKind::Adjustment || layers || in_fx && c.effects.iter().any(|e| Some(&e.id) == fx_id.as_ref()))
     };
     let clip = a.first(Some(TrackKind::Video)).filter(usable);
     let mut hold: Option<Hold> = ui.data(|d| d.get_temp(id));
@@ -190,7 +196,15 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     }
     let mut grips: Vec<(Grip, Pos2, f32, bool)> = vec![];
     let gold = Stroke::new(1.5, MARK);
-    if let Some(l) = place.as_ref().filter(|_| !a.program.playing) {
+    let fx = place
+        .as_ref()
+        .filter(|_| !a.program.playing)
+        .and_then(|l| super::effects::shown(a, &l.c).map(|(e, d)| super::effects::handles(a, l, e, d)));
+    if let Some(h) = &fx {
+        super::effects::paint(&p, h, &on);
+        grips.extend(h.iter().rev().map(|h| (Grip::Fx(h.n), on(h.at), 6.0, true)));
+    }
+    if let Some(l) = place.as_ref().filter(|_| !a.program.playing && fx.is_none()) {
         let q = l.corners().map(on);
         let track = if a.ui.overlay == Overlay::Transform { trail(a, &p, l, &on) } else { vec![] };
         let mid = |i: usize, j: usize| q[i] + (q[j] - q[i]) / 2.0;
@@ -293,7 +307,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
         let l = place.as_ref()?;
         let b = back(q);
         hit.or_else(|| match a.ui.overlay {
-            Overlay::Transform if l.has(b[0], b[1]) => Some(Grip::Move),
+            Overlay::Transform if fx.is_none() && l.has(b[0], b[1]) => Some(Grip::Move),
             Overlay::Mask if !grips.is_empty() => {
                 let m = l.c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref())?;
                 let o = flat(&mask_path(m, l.f, 1000.0, 1000.0)?);
@@ -338,6 +352,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                     Grip::Crop(_) => "Crop",
                     Grip::Stop(_) => "Move point of the path",
                     Grip::Way(..) => "Bend path",
+                    Grip::Fx(_) => "Move handle of an effect",
                     _ => "Edit mask",
                 });
                 if let Grip::Stop(t) = g {
@@ -470,6 +485,16 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
                 n = 100.0;
             }
             set(&mut |c| [&mut c.tf.scale, &mut c.tf.scale_x, &mut c.tf.scale_y][which as usize].put(f, tenth(n)));
+        }
+        Grip::Fx(n) => {
+            let l = super::effects::dragged(a, l, n, [dx, dy], m.shift);
+            let fx = a.ui.sel_fx.clone();
+            a.doc.live(|p| {
+                let c = p.seq_mut().clip_mut(&id);
+                if let Some(e) = c.and_then(|c| c.effects.iter_mut().find(|e| Some(&e.id) == fx.as_ref())) {
+                    crate::looks::put_all(e, f, &l);
+                }
+            });
         }
         Grip::Rotate => {
             let c = ap(&l.m, 0.5, 0.5);

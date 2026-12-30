@@ -1,0 +1,7900 @@
+{
+ "fxLib": [
+  "const float PI=3.14159265;",
+  "/* The color without its transparency. */",
+  "vec3 un(vec4 c){ return c.a>1e-5?c.rgb/c.a:vec3(0.); }",
+  "/* Lengths are in points: the picture is 1080 points high, whatever its size in pixels. */",
+  "vec2 SZ(){ return (u_box.zw-u_box.xy)*u_size*u_down/u_px; }",
+  "vec2 P(){ return (v_uv-u_box.xy)*u_size*u_down/u_px; }",
+  "vec2 uvOf(vec2 p){ return u_box.xy+p*u_px/(u_size*u_down); }",
+  "mat2 rot(float a){ float s=sin(a),c=cos(a); return mat2(c,-s,s,c); }",
+  "vec2 way(float deg){ float a=radians(deg); return vec2(cos(a),sin(a)); }",
+  "float h1(float n){ return hash(vec2(n,7.31)); }",
+  "vec2 h2(vec2 p){ return vec2(hash(p),hash(p+vec2(41.3,17.9))); }",
+  "/* Soft clouds from 0 to 1 with n levels of detail. */",
+  "float fbm(vec2 p,int n){ float a=.5,s=0.,w=0.; for(int i=0;i<n;i++){ s+=a*noise(p); w+=a; p=rot(.6)*p*2.03+17.; a*=.5; } return s/w; }",
+  "vec3 spec(float h){ return clamp(abs(fract(h+vec3(0.,.66667,.33333))*6.-3.)-1.,0.,1.); }",
+  "vec3 toHsv(vec3 c){ float x=max(c.r,max(c.g,c.b)),n=min(c.r,min(c.g,c.b)),d=x-n; float h=0.; if(d>1e-5){ if(x==c.r)h=(c.g-c.b)/d; else if(x==c.g)h=2.+(c.b-c.r)/d; else h=4.+(c.r-c.g)/d; } return vec3(fract(h/6.+1.),x>1e-5?d/x:0.,x); }",
+  "vec3 turnHue(vec3 c,float a){ vec3 k=vec3(.57735); return max(c*cos(a)+cross(k,c)*sin(a)+k*dot(k,c)*(1.-cos(a)),0.); }",
+  "/* Reads the picture at a place in points. Outside of it: 0 nothing, 1 the last pixel, 2 mirrored, 3 repeated. */",
+  "vec4 get(vec2 p,float m){ vec2 S=SZ(),b=p/S; float k=1.; if(m<.5){ vec2 e=clamp(min(b,1.-b)*S*u_px+.5,0.,1.); k=e.x*e.y; } else if(m>2.5) b=fract(b); else if(m>1.5) b=1.-abs(1.-mod(b,2.)); vec2 h=.5/(S*u_px); return texture(u_tex,mix(u_box.xy,u_box.zw,clamp(b,h,1.-h)))*k; }",
+  "/* Adds light. Where nothing was, the light itself is seen. */",
+  "vec4 lit(vec4 c,vec3 l){ l=max(l,0.); vec3 q=1.-exp(-l*1.35); return vec4(c.rgb+q*(1.-clamp(c.rgb,0.,1.)),max(c.a,max(q.r,max(q.g,q.b)))); }",
+  "/* Lays a color over the picture. */",
+  "vec4 lay(vec4 c,vec3 k,float a){ a=clamp(a,0.,1.); return vec4(k*a+c.rgb*(1.-a),a+c.a*(1.-a)); }",
+  "/* Only the bright parts, without missing any when the picture gets smaller. */",
+  "vec4 bright(float th,float soft){ vec4 a=vec4(0); for(int y=0;y<4;y++)for(int x=0;x<4;x++) a+=texture(u_tex,v_uv+(vec2(x,y)-1.5)*.25/u_size); a/=16.; float l=max(a.r,max(a.g,a.b)); return a*smoothstep(th-soft,th+soft+.001,l); }"
+ ],
+ "effects": [
+  {
+   "type": "lensblur",
+   "name": "Lens blur",
+   "cat": "Blur & sharpen",
+   "about": "Blurs like a real lens, with bright spots that open up into discs.",
+   "params": [
+    {
+     "k": "r",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 150,
+     "def": 28,
+     "step": 0.5
+    },
+    {
+     "k": "hi",
+     "label": "Bright spots",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "th",
+     "label": "Bright from",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 70
+    },
+    {
+     "k": "bl",
+     "label": "Lens shape",
+     "type": "select",
+     "opts": [
+      "Round",
+      "5 blades",
+      "6 blades",
+      "8 blades"
+     ],
+     "def": 2
+    },
+    {
+     "k": "ro",
+     "label": "Turn shape",
+     "type": "num",
+     "min": 0,
+     "max": 180,
+     "def": 0,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "ring",
+     "label": "Bright edges",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25,
+     "more": true
+    },
+    {
+     "k": "sq",
+     "label": "Stretch",
+     "type": "num",
+     "min": 50,
+     "max": 200,
+     "def": 100,
+     "unit": "%",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 R=vec2(min(1.,100./u_sq),min(1.,u_sq*.01))*u_r*u_px/u_size; vec3 s=vec3(0); float a=0.,w=0.; float n=u_bl<.5?0.:u_bl<1.5?5.:u_bl<2.5?6.:8.;",
+      "float j=hash(floor(v_uv*u_size))*.35;",
+      "for(int i=0;i<128;i++){ float r=sqrt((float(i)+.5)/128.),t=float(i)*2.399963+j; float k=1.; if(n>0.){ float q=mod(t+radians(u_ro),6.283185/n)-PI/n; k=cos(PI/n)/cos(q); }",
+      "vec4 c=texture(u_tex,clamp(v_uv+vec2(cos(t),sin(t))*r*k*R,u_box.xy,u_box.zw)); float l=luma(c.rgb);",
+      "float g=1.+u_hi*.14*smoothstep(u_th*.01-.12,u_th*.01+.12,l); g*=mix(1.,.35+1.3*r*r*r*r,u_ring*.01); s+=c.rgb*c.rgb*g; a+=c.a*g; w+=g; } o=vec4(sqrt(s/w),a/w);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec2 R=vec2(min(1.,100./u_sq),min(1.,u_sq*.01))*u_r*.11*u_px/u_size; vec4 s=vec4(0); for(int i=0;i<16;i++){ float r=sqrt((float(i)+.5)/16.),t=float(i)*2.399963; s+=texture(u_tex,clamp(v_uv+vec2(cos(t),sin(t))*r*R,u_box.xy,u_box.zw)); } o=s/16.;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Soft background",
+     "set": {
+      "r": 18,
+      "hi": 30
+     }
+    },
+    {
+     "name": "Big bokeh",
+     "set": {
+      "r": 60,
+      "hi": 100,
+      "th": 62
+     }
+    },
+    {
+     "name": "Soap bubbles",
+     "set": {
+      "r": 48,
+      "hi": 100,
+      "ring": 90,
+      "bl": 0
+     }
+    },
+    {
+     "name": "Wide-screen lens",
+     "set": {
+      "r": 45,
+      "hi": 80,
+      "sq": 55,
+      "bl": 0
+     }
+    }
+   ],
+   "grips": [
+    {
+     "len": "r"
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "tilt",
+   "name": "Tilt-shift",
+   "cat": "Blur & sharpen",
+   "about": "Keeps one strip or circle sharp and blurs the rest, so a street looks like a model.",
+   "params": [
+    {
+     "k": "r",
+     "label": "Blur",
+     "type": "num",
+     "min": 0,
+     "max": 120,
+     "def": 26,
+     "step": 0.5
+    },
+    {
+     "k": "sh",
+     "label": "Sharp area",
+     "type": "select",
+     "opts": [
+      "Strip",
+      "Circle"
+     ],
+     "def": 0
+    },
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "w",
+     "label": "Width",
+     "type": "num",
+     "min": 0,
+     "max": 1500,
+     "def": 220
+    },
+    {
+     "k": "f",
+     "label": "Soft edge",
+     "type": "num",
+     "min": 1,
+     "max": 1500,
+     "def": 320
+    },
+    {
+     "k": "sat",
+     "label": "Color boost",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25,
+     "more": true
+    },
+    {
+     "k": "hi",
+     "label": "Bright spots",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "float k=far(); vec2 R=k*u_r*u_px/u_size; vec4 c0=texture(u_tex,v_uv); vec3 s=c0.rgb*c0.rgb*.02; float a=c0.a*.02,w=.02; float j=hash(floor(v_uv*u_size))*.35;",
+      "for(int i=0;i<80;i++){ float r=sqrt((float(i)+.5)/80.),t=float(i)*2.399963+j; vec4 c=texture(u_tex,clamp(v_uv+vec2(cos(t),sin(t))*r*R,u_box.xy,u_box.zw)); float g=1.+u_hi*.1*smoothstep(.6,.9,luma(c.rgb))*k; s+=c.rgb*c.rgb*g; a+=c.a*g; w+=g; } o=vec4(sqrt(s/w),a/w);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "float k=far(); vec2 R=k*u_r*.14*u_px/u_size; vec4 s=vec4(0); for(int i=0;i<16;i++){ float r=sqrt((float(i)+.5)/16.),t=float(i)*2.399963; s+=texture(u_tex,clamp(v_uv+vec2(cos(t),sin(t))*r*R,u_box.xy,u_box.zw)); } s/=16.; float l=luma(s.rgb); o=vec4(max(l+(s.rgb-l)*(1.+u_sat*.01),0.),s.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Tiny model",
+     "set": {
+      "r": 34,
+      "w": 160,
+      "f": 260,
+      "sat": 50
+     }
+    },
+    {
+     "name": "Sharp center",
+     "set": {
+      "sh": 1,
+      "w": 500,
+      "f": 500,
+      "sat": 0
+     }
+    },
+    {
+     "name": "Soft top and bottom",
+     "set": {
+      "r": 18,
+      "w": 420,
+      "f": 450,
+      "sat": 0
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "angle": "a",
+     "len": "w",
+     "k": 0.5
+    }
+   ],
+   "heavy": true,
+   "fns": [
+    "float far(){ vec2 q=P()-vec2(u_x,u_y)*.01*SZ(); float d=u_sh>.5?length(q):abs(dot(q,vec2(-sin(radians(u_a)),cos(radians(u_a))))); return smoothstep(u_w*.5,u_w*.5+u_f,d); }"
+   ]
+  },
+  {
+   "type": "spinblur",
+   "name": "Spin blur",
+   "cat": "Blur & sharpen",
+   "about": "Blurs around a point, like a turning wheel.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 180,
+     "def": 14,
+     "step": 0.5,
+     "unit": "°"
+    },
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "in",
+     "label": "Sharp center",
+     "type": "num",
+     "min": 0,
+     "max": 1000,
+     "def": 0
+    },
+    {
+     "k": "f",
+     "label": "Soft edge",
+     "type": "num",
+     "min": 1,
+     "max": 1000,
+     "def": 250,
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 c=vec2(u_x,u_y)*.01*SZ(),q=P()-c; float k=smoothstep(u_in,u_in+u_f,length(q)+(u_in<.5?1e5:0.)); float A=radians(u_a)*k,j=(hash(v_uv*u_size)-.5)*.6; vec4 s=vec4(0); for(int i=0;i<64;i++) s+=get(c+rot(A*((float(i)+.5+j)/64.-.5))*q,u_e); o=s/64.;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Wheel",
+     "set": {
+      "a": 30
+     }
+    },
+    {
+     "name": "Dizzy",
+     "set": {
+      "a": 22,
+      "in": 250,
+      "f": 500
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "in",
+     "ring": true
+    }
+   ]
+  },
+  {
+   "type": "skin",
+   "name": "Soft skin",
+   "cat": "Blur & sharpen",
+   "about": "Smooths skin and leaves eyes, hair and clothes sharp.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "r",
+     "label": "Size of flaws",
+     "type": "num",
+     "min": 1,
+     "max": 24,
+     "def": 7,
+     "step": 0.5
+    },
+    {
+     "k": "det",
+     "label": "Keep texture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "view",
+     "label": "View",
+     "type": "select",
+     "opts": [
+      "Result",
+      "Skin area"
+     ],
+     "def": 0
+    },
+    {
+     "k": "only",
+     "label": "Only skin colors",
+     "type": "bool",
+     "def": true,
+     "more": true
+    },
+    {
+     "k": "hue",
+     "label": "Skin hue",
+     "type": "num",
+     "min": 0,
+     "max": 360,
+     "def": 22,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "tol",
+     "label": "Range",
+     "type": "num",
+     "min": 2,
+     "max": 90,
+     "def": 26,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "glow",
+     "label": "Even out",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv),a=vec4(0); float w=0.; vec2 e=u_r*max(u_px,.3)/u_size*.34; for(int y=-4;y<=4;y++)for(int x=-4;x<=4;x++){ vec4 q=texture(u_tex,clamp(v_uv+vec2(x,y)*e,u_box.xy,u_box.zw)); float d=luma(q.rgb)-luma(c.rgb); float g=exp(-float(x*x+y*y)/12.-d*d/.0055); a+=q*g; w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv),s=vec4(0); vec2 e=u_r*max(u_px,.3)/u_size*.2; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) s+=texture(u_tex,v_uv+vec2(x,y)*e); s/=9.; vec3 h=toHsv(un(s)); float d=abs(fract(h.x-u_hue/360.+.5)-.5)*360.; float m=(1.-smoothstep(u_tol*.6,u_tol*1.4,d))*smoothstep(.06,.16,h.y)*(1.-smoothstep(.7,.95,h.y))*smoothstep(.12,.28,h.z); if(u_only<.5)m=1.;",
+      "vec3 t=s.rgb+(c.rgb-s.rgb)*u_det*.01; t=mix(t,sqrt(max(t,0.)*max(s.a,1e-4)),u_glow*.0035); o=u_view>.5?vec4(vec3(m)*c.a,c.a):vec4(mix(c.rgb,t,m*u_amt*.01),c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Light",
+     "set": {
+      "amt": 40,
+      "r": 5,
+      "det": 45
+     }
+    },
+    {
+     "name": "Strong",
+     "set": {
+      "amt": 90,
+      "r": 11,
+      "det": 15
+     }
+    },
+    {
+     "name": "Everything soft",
+     "set": {
+      "only": false,
+      "amt": 60
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "clarity",
+   "name": "Clarity and haze",
+   "cat": "Blur & sharpen",
+   "about": "Brings out texture and depth, or takes haze away.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Clarity",
+     "type": "num",
+     "min": -100,
+     "max": 200,
+     "def": 45
+    },
+    {
+     "k": "hz",
+     "label": "Remove haze",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "r",
+     "label": "Size",
+     "type": "num",
+     "min": 5,
+     "max": 200,
+     "def": 70
+    },
+    {
+     "k": "sat",
+     "label": "Color",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "mid",
+     "label": "Protect dark and bright",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv),b=texture(u_tex,v_uv); vec3 p=un(c),q=un(b); float l=luma(p),d=l-luma(q); float w=mix(1.,1.-pow(abs(2.*l-1.),2.),u_mid*.01); p+=d*u_amt*.011*w; float k=u_hz*.01,v=min(q.r,min(q.g,q.b))*.8+.1*k; if(k>0.) p=(p-v*k*.75)/max(1.-v*k*.75,.12); else p=mix(p,vec3(.86),-k*(.25+.5*luma(q))); l=luma(p); o=vec4(clamp(l+(p-l)*(1.+u_sat*.01+max(k,0.)*.15),0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Crisp",
+     "set": {
+      "amt": 60
+     }
+    },
+    {
+     "name": "Clear view",
+     "set": {
+      "amt": 30,
+      "hz": 60
+     }
+    },
+    {
+     "name": "Dreamy",
+     "set": {
+      "amt": -70
+     }
+    },
+    {
+     "name": "Gritty",
+     "set": {
+      "amt": 150,
+      "r": 30,
+      "sat": -35
+     }
+    }
+   ]
+  },
+  {
+   "type": "glass",
+   "name": "Textured glass",
+   "cat": "Blur & sharpen",
+   "about": "As if seen through frosted or ribbed glass.",
+   "params": [
+    {
+     "k": "t",
+     "label": "Glass",
+     "type": "select",
+     "opts": [
+      "Ribbed",
+      "Frosted",
+      "Squares"
+     ],
+     "def": 0
+    },
+    {
+     "k": "sz",
+     "label": "Size of pattern",
+     "type": "num",
+     "min": 2,
+     "max": 400,
+     "def": 56
+    },
+    {
+     "k": "amt",
+     "label": "Bend",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 70
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "soft",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20
+    },
+    {
+     "k": "li",
+     "label": "Shine",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 p=P(); mat2 m=rot(radians(u_a)); vec2 q=m*p; vec4 s=vec4(0); float shine=0.; for(int i=0;i<24;i++){ vec2 h=h2(v_uv*u_size+float(i)*7.7)-.5; vec2 d;",
+      "if(u_t<.5){ float f=fract(q.x/u_sz)-.5; d=vec2(f*u_amt*1.6+sign(f)*f*f*u_amt,0.)+h*u_soft*.6; shine=pow(clamp(.5-f,0.,1.),6.)-pow(clamp(.5+f,0.,1.),6.)*.7; }",
+      "else if(u_t<1.5){ vec2 g=q/(u_sz*.22); d=(vec2(noise(g),noise(g+37.))-.5)*u_amt*1.1+h*(u_soft*.9+u_amt*.12); shine=(noise(g*1.7)-noise(g*1.7+.35))*.7; }",
+      "else { vec2 f=fract(q/u_sz)-.5; d=f*u_amt*1.5+h*u_soft*.6; shine=(pow(clamp(.5-f.x,0.,1.),8.)+pow(clamp(.5-f.y,0.,1.),8.)-pow(clamp(.5+f.x,0.,1.),8.)*.7-pow(clamp(.5+f.y,0.,1.),8.)*.7)*.8; }",
+      "s+=get(p+d*m,u_e); } s/=24.; o=vec4(clamp(s.rgb+shine*u_li*.006*s.a,0.,max(1.,s.a)),s.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Fine ribs",
+     "set": {
+      "sz": 24,
+      "amt": 40
+     }
+    },
+    {
+     "name": "Wide ribs",
+     "set": {
+      "sz": 130,
+      "amt": 150
+     }
+    },
+    {
+     "name": "Bathroom window",
+     "set": {
+      "t": 1,
+      "sz": 40,
+      "amt": 60,
+      "soft": 30
+     }
+    },
+    {
+     "name": "Glass bricks",
+     "set": {
+      "t": 2,
+      "sz": 150,
+      "amt": 110
+     }
+    }
+   ]
+  },
+  {
+   "type": "rays",
+   "name": "Light rays",
+   "cat": "Light",
+   "about": "Beams of light stream out from the bright parts.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 400,
+     "def": 130,
+     "unit": "%"
+    },
+    {
+     "k": "len",
+     "label": "Length",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "th",
+     "label": "Bright from",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 62
+    },
+    {
+     "k": "x",
+     "label": "Source X",
+     "type": "num",
+     "min": -50,
+     "max": 150,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Source Y",
+     "type": "num",
+     "min": -50,
+     "max": 150,
+     "def": 20,
+     "unit": "%"
+    },
+    {
+     "k": "tint",
+     "label": "Color",
+     "type": "color",
+     "def": "#fff0d2"
+    },
+    {
+     "k": "sh",
+     "label": "Shimmer",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "spd",
+     "label": "Shimmer speed",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 40,
+     "more": true
+    },
+    {
+     "k": "only",
+     "label": "Only the rays",
+     "type": "bool",
+     "def": false,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "o=bright(u_th*.01,.12);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec2 c=mix(u_box.xy,u_box.zw,vec2(u_x,u_y)*.01),d=(c-v_uv)*u_len*.0094/30.; vec4 s=vec4(0); float w=0.; for(int i=0;i<30;i++){ float g=1.-float(i)/34.; s+=texture(u_tex,v_uv+d*float(i))*g; w+=g; } o=s/w;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec2 c=mix(u_box.xy,u_box.zw,vec2(u_x,u_y)*.01),d=(c-v_uv)*u_len*.0094/30./16.; vec4 s=vec4(0); for(int i=0;i<16;i++) s+=texture(u_tex,v_uv+d*(float(i)-8.)); o=s/16.;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv); vec2 q=P()-vec2(u_x,u_y)*.01*SZ(); vec2 n=normalize(q+1e-3); float t=u_time*u_spd*.02; float m=noise(n*9.+t)*.6+noise(n*23.-t*1.3)*.4; vec3 l=texture(u_tex,v_uv).rgb*u_tint*u_amt*.0125*mix(1.,m*1.9,u_sh*.01); o=lit(u_only>.5?vec4(0,0,0,c.a):c,l);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Morning sun",
+     "set": {
+      "tint": "#ffe2b0",
+      "amt": 160,
+      "len": 70
+     }
+    },
+    {
+     "name": "Through trees",
+     "set": {
+      "sh": 80,
+      "len": 85,
+      "amt": 200,
+      "th": 70
+     }
+    },
+    {
+     "name": "Stage light",
+     "set": {
+      "tint": "#a9c8ff",
+      "y": -10,
+      "len": 90,
+      "sh": 60
+     }
+    },
+    {
+     "name": "Title glow",
+     "set": {
+      "amt": 90,
+      "th": 55,
+      "len": 50,
+      "x": 50,
+      "y": 50,
+      "sh": 10
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "flare",
+   "name": "Lens flare",
+   "cat": "Light",
+   "about": "A light that shines into the lens, with streaks, rings and reflections.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Light X",
+     "type": "num",
+     "min": -50,
+     "max": 150,
+     "def": 26,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Light Y",
+     "type": "num",
+     "min": -50,
+     "max": 150,
+     "def": 28,
+     "unit": "%"
+    },
+    {
+     "k": "amt",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 10,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "tint",
+     "label": "Color",
+     "type": "color",
+     "def": "#ffdca8"
+    },
+    {
+     "k": "st",
+     "label": "Streak",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 60
+    },
+    {
+     "k": "sc",
+     "label": "Streak color",
+     "type": "color",
+     "def": "#7db4ff"
+    },
+    {
+     "k": "gh",
+     "label": "Reflections",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 70
+    },
+    {
+     "k": "ha",
+     "label": "Halo",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 40
+    },
+    {
+     "k": "ry",
+     "label": "Rays",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 50
+    },
+    {
+     "k": "n",
+     "label": "Number of rays",
+     "type": "num",
+     "min": 3,
+     "max": 40,
+     "def": 14,
+     "more": true
+    },
+    {
+     "k": "ro",
+     "label": "Turn",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "fl",
+     "label": "Flicker",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "gc",
+     "label": "Rainbow in reflections",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),L=vec2(u_x,u_y)*.01*S,q=(P()-L)/(S.y*u_sz*.01); float d=length(q); float k=u_amt*.01*(1.-u_fl*.007*noise(vec2(u_time*17.,3.)));",
+      "vec3 l=u_tint*(.0035/(d*d+.0025)+.05/(d+.12)*smoothstep(1.4,0.,d)); l+=vec3(1.)*exp(-d*d*900.)*1.5;",
+      "vec2 r=rot(radians(u_ro))*q; float a=atan(r.y,r.x); float w=.5+.5*cos(a*floor(u_n)); float v=noise(vec2(a*3.+9.,2.))*.6+.4; l+=u_tint*pow(w,14.)*v*u_ry*.006/(d*5.+.22)*smoothstep(.9,.05,d);",
+      "l+=u_sc*u_st*.01*(exp(-abs(r.y)*150.)*1.1+exp(-abs(r.y)*38.)*.22)*exp(-abs(r.x)*1.5);",
+      "float R=.42,h=exp(-pow((d-R)/.035,2.)); l+=mix(u_tint,spec((d-R)*4.+.45),.75)*h*u_ha*.0035*(.6+.4*noise(vec2(a*5.,1.)));",
+      "vec2 ax=(S*.5-L)/S.y; vec2 z=(P()-L)/S.y; for(int i=0;i<9;i++){ float f=h1(float(i)+2.)*2.1+.25; float rr=(.018+.085*h1(float(i)+30.)*h1(float(i)+30.))*(u_sz*.005+.5); vec3 k3=mix(u_tint,spec(h1(float(i)+60.)),u_gc*.01); l+=disc(z-ax*f,rr,k3,.55)*u_gh*.0042*(.5+h1(float(i)+80.)); }",
+      "o=lit(c,l*k);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Warm sun",
+     "set": {
+      "tint": "#ffcf8a",
+      "sc": "#ffb36b",
+      "st": 30,
+      "ry": 70
+     }
+    },
+    {
+     "name": "Blue wide-screen",
+     "set": {
+      "st": 180,
+      "ha": 10,
+      "ry": 10,
+      "gh": 40,
+      "tint": "#cfe2ff"
+     }
+    },
+    {
+     "name": "Soft glow",
+     "set": {
+      "st": 0,
+      "gh": 0,
+      "ry": 0,
+      "ha": 0,
+      "sz": 180
+     }
+    },
+    {
+     "name": "Spotlight",
+     "set": {
+      "tint": "#ffffff",
+      "st": 90,
+      "n": 6,
+      "ry": 140,
+      "gh": 30
+     }
+    },
+    {
+     "name": "Science fiction",
+     "set": {
+      "tint": "#7fffe0",
+      "sc": "#3df2ff",
+      "ha": 120,
+      "gh": 150
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ],
+   "fns": [
+    "vec3 disc(vec2 q,float r,vec3 k,float hard){ float n=6.,a=atan(q.y,q.x)+.3; float d=length(q)*cos(mod(a,6.283185/n)-PI/n)/cos(PI/n)*.5+length(q)*.5; return k*(smoothstep(r,r*hard,d)*.5+.5*exp(-pow((d-r*.93)/(r*.06),2.))); }"
+   ]
+  },
+  {
+   "type": "streaks",
+   "name": "Light streaks",
+   "cat": "Light",
+   "about": "Bright spots draw long lines, like in wide-screen films. Two or three lines make stars.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 400,
+     "def": 130,
+     "unit": "%"
+    },
+    {
+     "k": "r",
+     "label": "Length",
+     "type": "num",
+     "min": 10,
+     "max": 1500,
+     "def": 420
+    },
+    {
+     "k": "th",
+     "label": "Bright from",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 74
+    },
+    {
+     "k": "tint",
+     "label": "Color",
+     "type": "color",
+     "def": "#6fb2ff"
+    },
+    {
+     "k": "n",
+     "label": "Lines",
+     "type": "select",
+     "opts": [
+      "One",
+      "Two (cross)",
+      "Three (star)",
+      "Four (star)"
+     ],
+     "def": 0
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -90,
+     "max": 90,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "own",
+     "label": "Keep own color",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "o=bright(u_th*.01,.08);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 s=vec4(0); float n=floor(u_n+.5)+1.; vec2 px=1./vec2(textureSize(u_tex,0)); float L=u_r*u_px/u_down; for(int k=0;k<4;k++){ if(float(k)>=n) break; vec2 d=way(u_a+180.*float(k)/n)*px; vec4 q=vec4(0); for(int i=-48;i<=48;i++){ float t=float(i)/48.; q+=texture(u_tex,v_uv+d*t*L)*exp(-abs(t)*4.2); } s+=q; } o=s*L/48./n;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv),s=vec4(0); vec2 px=.75/vec2(textureSize(u_tex,0)); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) s+=texture(u_tex,v_uv+vec2(x,y)*px)*(x==0&&y==0?4.:(x==0||y==0)?2.:1.); s/=16.; vec3 l=mix(u_tint*max(s.r,max(s.g,s.b)),s.rgb,u_own*.01)*u_amt*.0022; o=lit(c,l*1.6);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Blue wide-screen",
+     "set": {}
+    },
+    {
+     "name": "Golden stars",
+     "set": {
+      "n": 1,
+      "r": 260,
+      "tint": "#ffd58a",
+      "a": 45
+     }
+    },
+    {
+     "name": "Twinkle",
+     "set": {
+      "n": 3,
+      "r": 160,
+      "tint": "#ffffff",
+      "a": 0
+     }
+    },
+    {
+     "name": "Vertical neon",
+     "set": {
+      "a": 90,
+      "tint": "#ff5fd2",
+      "r": 600
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a",
+     "len": "r",
+     "k": 0.5
+    }
+   ]
+  },
+  {
+   "type": "halation",
+   "name": "Film halation",
+   "cat": "Light",
+   "about": "The red glow around bright edges that real film has.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "r",
+     "label": "Size",
+     "type": "num",
+     "min": 2,
+     "max": 150,
+     "def": 32
+    },
+    {
+     "k": "th",
+     "label": "Bright from",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "tint",
+     "label": "Color",
+     "type": "color",
+     "def": "#ff4a1c"
+    },
+    {
+     "k": "hu",
+     "label": "Warm haze",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 15,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "o=bright(u_th*.01,.18);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv),b=texture(u_tex,v_uv); float l=max(b.r,max(b.g,b.b)); vec3 g=u_tint*l*u_amt*.0135; vec3 p=c.rgb+g*(c.a-min(c.rgb,vec3(c.a)))*(1.-.55*luma(c.rgb)); p+=u_tint*u_hu*.0012*c.a*(1.-luma(c.rgb)); o=vec4(p,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Subtle",
+     "set": {
+      "amt": 60,
+      "r": 20
+     }
+    },
+    {
+     "name": "Night city",
+     "set": {
+      "amt": 170,
+      "r": 46,
+      "th": 50
+     }
+    },
+    {
+     "name": "Golden",
+     "set": {
+      "tint": "#ff9a2e",
+      "amt": 120
+     }
+    }
+   ]
+  },
+  {
+   "type": "neon",
+   "name": "Neon edges",
+   "cat": "Light",
+   "about": "Outlines glow like neon tubes on a dark wall.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#17e6ff"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#ff2fd0"
+    },
+    {
+     "k": "m",
+     "label": "Coloring",
+     "type": "select",
+     "opts": [
+      "Color 1",
+      "Both colors",
+      "Rainbow",
+      "Colors of the picture"
+     ],
+     "def": 1
+    },
+    {
+     "k": "w",
+     "label": "Line width",
+     "type": "num",
+     "min": 0.5,
+     "max": 8,
+     "def": 1.8,
+     "step": 0.1
+    },
+    {
+     "k": "th",
+     "label": "Fewer lines",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 22
+    },
+    {
+     "k": "r",
+     "label": "Glow size",
+     "type": "num",
+     "min": 1,
+     "max": 150,
+     "def": 26
+    },
+    {
+     "k": "amt",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 400,
+     "def": 140,
+     "unit": "%"
+    },
+    {
+     "k": "bg",
+     "label": "Picture behind",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 14,
+     "unit": "%"
+    },
+    {
+     "k": "spd",
+     "label": "Color speed",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 30,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "o=vec4(line(),1.)*texture(u_orig,v_uv).a;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv); vec3 l=line()*1.6+texture(u_tex,v_uv).rgb*u_amt*.026; o=lit(vec4(c.rgb*u_bg*.01,c.a),l*c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Blue and pink",
+     "set": {}
+    },
+    {
+     "name": "Rainbow sketch",
+     "set": {
+      "m": 2,
+      "spd": 60
+     }
+    },
+    {
+     "name": "Hacker green",
+     "set": {
+      "m": 0,
+      "a": "#36ff6a",
+      "bg": 5
+     }
+    },
+    {
+     "name": "Glowing outlines",
+     "set": {
+      "m": 3,
+      "bg": 70,
+      "amt": 200
+     }
+    }
+   ],
+   "fns": [
+    "vec3 line(){ vec2 e=u_w*max(u_px,.4)/(u_size*u_down); vec3 g[9]; int k=0; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ g[k]=texture(u_orig,clamp(v_uv+vec2(x,y)*e,u_box.xy,u_box.zw)).rgb; k++; } vec3 gx=g[2]+2.*g[5]+g[8]-g[0]-2.*g[3]-g[6],gy=g[6]+2.*g[7]+g[8]-g[0]-2.*g[1]-g[2]; vec3 m=sqrt(gx*gx+gy*gy); float s=max(m.r,max(m.g,m.b)); s=smoothstep(u_th*.012,u_th*.012+.55,s);",
+    "float t=dot(P(),vec2(.0009,.0005))+u_time*u_spd*.004; vec3 q=u_m<.5?u_a:u_m<1.5?mix(u_a,u_b,.5+.5*sin(t*6.283)):u_m<2.5?spec(t):normalize(g[4]+.02)*1.4; return q*s; }"
+   ]
+  },
+  {
+   "type": "dream",
+   "name": "Dream glow",
+   "cat": "Light",
+   "about": "A soft filter in front of the lens: gentle light, softer skin, brighter highlights.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "r",
+     "label": "Softness",
+     "type": "num",
+     "min": 4,
+     "max": 200,
+     "def": 60
+    },
+    {
+     "k": "hi",
+     "label": "Only bright parts",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20
+    },
+    {
+     "k": "wa",
+     "label": "Warmth",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 15
+    },
+    {
+     "k": "lo",
+     "label": "Lift shadows",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 15,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv),b=texture(u_tex,v_uv); vec3 p=un(c),q=un(b); q*=vec3(1.+u_wa*.0025,1.,1.-u_wa*.0025); q*=mix(1.,smoothstep(.25,.75,luma(q)),u_hi*.01); vec3 s=1.-(1.-clamp(p,0.,1.))*(1.-clamp(q,0.,1.)*.95); p=mix(p,s,u_amt*.01); p=mix(p,p*.9+.1,u_lo*.01*(1.-luma(p))); o=vec4(p*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Mist filter",
+     "set": {
+      "amt": 40,
+      "hi": 50
+     }
+    },
+    {
+     "name": "Wedding",
+     "set": {
+      "amt": 65,
+      "wa": 35,
+      "lo": 30
+     }
+    },
+    {
+     "name": "Memory",
+     "set": {
+      "amt": 90,
+      "r": 90,
+      "wa": 25,
+      "lo": 45
+     }
+    }
+   ]
+  },
+  {
+   "type": "sweep",
+   "name": "Light sweep",
+   "cat": "Light",
+   "about": "A band of light runs across. Made for titles and logos.",
+   "params": [
+    {
+     "k": "ev",
+     "label": "Repeat every",
+     "type": "num",
+     "min": 0,
+     "max": 20,
+     "def": 2.5,
+     "step": 0.1,
+     "unit": "s"
+    },
+    {
+     "k": "pos",
+     "label": "Position",
+     "type": "num",
+     "min": -50,
+     "max": 150,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -90,
+     "max": 90,
+     "def": 20,
+     "unit": "°"
+    },
+    {
+     "k": "w",
+     "label": "Width",
+     "type": "num",
+     "min": 5,
+     "max": 1500,
+     "def": 170
+    },
+    {
+     "k": "amt",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 110,
+     "unit": "%"
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "sp",
+     "label": "Time to cross",
+     "type": "num",
+     "min": 0.1,
+     "max": 10,
+     "def": 1,
+     "step": 0.1,
+     "unit": "s",
+     "more": true
+    },
+    {
+     "k": "core",
+     "label": "Bright middle",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),d=way(u_a); float e=(abs(d.x)*S.x+abs(d.y)*S.y)*.5+u_w; float t=u_ev<.05?u_pos*.01:mod(u_time,u_ev)/u_sp; float x=(dot(P()-S*.5,d)-mix(-e,e,t))/u_w; float b=smoothstep(1.,0.,abs(x)); b=b*b*.7+u_core*.012*smoothstep(.22,0.,abs(x)); if(t>1.&&u_ev>.05)b=0.; vec3 l=1.-exp(-u_col*b*u_amt*.014); o=vec4(c.rgb+l*(c.a-min(c.rgb,vec3(c.a))),c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Shiny logo",
+     "set": {
+      "w": 120,
+      "core": 80
+     }
+    },
+    {
+     "name": "Slow and soft",
+     "set": {
+      "ev": 5,
+      "sp": 2.5,
+      "w": 420,
+      "core": 0,
+      "amt": 70
+     }
+    },
+    {
+     "name": "Gold",
+     "set": {
+      "col": "#ffd77a",
+      "amt": 160
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a"
+    }
+   ]
+  },
+  {
+   "type": "longshadow",
+   "name": "Long shadow",
+   "cat": "Light",
+   "about": "A flat shadow that runs far to one side, for titles and cut-outs.",
+   "params": [
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#101820"
+    },
+    {
+     "k": "op",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55,
+     "unit": "%"
+    },
+    {
+     "k": "len",
+     "label": "Length",
+     "type": "num",
+     "min": 0,
+     "max": 1000,
+     "def": 190
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 45,
+     "unit": "°"
+    },
+    {
+     "k": "fade",
+     "label": "Fade out",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 70
+    },
+    {
+     "k": "only",
+     "label": "Only the shadow",
+     "type": "bool",
+     "def": false,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 d=way(u_a)*u_len*u_px/u_size/160.; float s=0.; for(int i=1;i<=160;i++) s=max(s,texture(u_tex,v_uv-d*float(i)).a*(1.-u_fade*.01*float(i)/160.)); s*=u_op*.01; vec4 q=vec4(u_col*s,s); o=u_only>.5?q*(1.-c.a):c+q*(1.-c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Flat design",
+     "set": {
+      "op": 35,
+      "fade": 100,
+      "len": 260
+     }
+    },
+    {
+     "name": "Solid block",
+     "set": {
+      "op": 100,
+      "fade": 0,
+      "len": 40,
+      "col": "#d23c2a"
+     }
+    },
+    {
+     "name": "Endless",
+     "set": {
+      "len": 1000,
+      "fade": 60
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a",
+     "len": "len"
+    }
+   ],
+   "reach": [
+    [
+     "len",
+     1
+    ]
+   ]
+  },
+  {
+   "type": "bevel",
+   "name": "Bevel",
+   "cat": "Light",
+   "about": "Rounds the edges, so titles and shapes look raised or pressed in.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Depth",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 90
+    },
+    {
+     "k": "r",
+     "label": "Width",
+     "type": "num",
+     "min": 1,
+     "max": 80,
+     "def": 9,
+     "step": 0.5
+    },
+    {
+     "k": "a",
+     "label": "Light from",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": -125,
+     "unit": "°"
+    },
+    {
+     "k": "hi",
+     "label": "Light color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "lo",
+     "label": "Shadow color",
+     "type": "color",
+     "def": "#000000"
+    },
+    {
+     "k": "gl",
+     "label": "Gloss",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv); vec2 e=max(u_r*.25,1.)*u_px/u_size; vec2 g=vec2(texture(u_tex,v_uv+vec2(e.x,0.)).a-texture(u_tex,v_uv-vec2(e.x,0.)).a,texture(u_tex,v_uv+vec2(0.,e.y)).a-texture(u_tex,v_uv-vec2(0.,e.y)).a); float l=-dot(g,way(u_a))*u_amt*.03; float s=pow(clamp(l,0.,1.),4.)*u_gl*.02; vec3 p=l>0.?mix(c.rgb,u_hi*c.a,min(l*.7+s,1.)):mix(c.rgb,u_lo*c.a,min(-l*.75,1.)); o=vec4(p,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Raised",
+     "set": {}
+    },
+    {
+     "name": "Pressed in",
+     "set": {
+      "amt": -90
+     }
+    },
+    {
+     "name": "Soft plastic",
+     "set": {
+      "r": 26,
+      "amt": 120,
+      "gl": 90
+     }
+    },
+    {
+     "name": "Gold rim",
+     "set": {
+      "hi": "#ffe08a",
+      "lo": "#5a3200",
+      "amt": 150
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a"
+    }
+   ],
+   "reach": [
+    [
+     "r",
+     1
+    ]
+   ]
+  },
+  {
+   "type": "lightning",
+   "name": "Lightning",
+   "cat": "Generate",
+   "about": "A flickering bolt between two points.",
+   "params": [
+    {
+     "k": "x0",
+     "label": "Start X",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 18,
+     "unit": "%"
+    },
+    {
+     "k": "y0",
+     "label": "Start Y",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 12,
+     "unit": "%"
+    },
+    {
+     "k": "x1",
+     "label": "End X",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 78,
+     "unit": "%"
+    },
+    {
+     "k": "y1",
+     "label": "End Y",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 84,
+     "unit": "%"
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#86b9ff"
+    },
+    {
+     "k": "w",
+     "label": "Width",
+     "type": "num",
+     "min": 0.5,
+     "max": 30,
+     "def": 4,
+     "step": 0.5
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "jag",
+     "label": "Jagged",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50
+    },
+    {
+     "k": "br",
+     "label": "Branches",
+     "type": "num",
+     "min": 0,
+     "max": 8,
+     "def": 4
+    },
+    {
+     "k": "spd",
+     "label": "Changes per second",
+     "type": "num",
+     "min": 0,
+     "max": 30,
+     "def": 11
+    },
+    {
+     "k": "fl",
+     "label": "Flicker",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30,
+     "more": true
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 1,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P(),S=SZ(),a=vec2(u_x0,u_y0)*.01*S,b=vec2(u_x1,u_y1)*.01*S; float s=floor(u_time*u_spd)*3.17+u_seed*11.; float L=length(b-a)+.01; vec2 pp=p; p+=(vec2(noise(p*.055+s),noise(p*.055+s+31.))-.5)*u_jag*.2+(vec2(noise(p*.17+s),noise(p*.17+s+31.))-.5)*u_jag*.07; float d=bolt(p,a,b,s,1.,44); float k=u_w/(d+u_w*.35)*.5; float g=exp(-d/(26.+u_w*4.));",
+      "int n=int(u_br+.5); for(int i=0;i<8;i++){ if(i>=n) break; float f=float(i),t=.1+.75*h1(f*3.1+s); vec2 q=on(a,b,t,s,1.); float an=(h1(f*5.7+s)>.5?1.:-1.)*(.35+.6*h1(f*9.1+s)); vec2 e=q+rot(an)*(b-a)*(.12+.3*h1(f*2.3+s)); float d2=bolt(p,q,e,s+f*7.+3.,.8,9); k=max(k,u_w*.5/(d2+u_w*.35)*.42); g=max(g,exp(-d2/16.)*.5); }",
+      "float f=1.-u_fl*.009*h1(floor(u_time*24.)+5.); vec3 l=(vec3(1.)*smoothstep(.35,1.2,k)*1.6+u_col*k*k*1.5+u_col*g*u_gl*.007)*f; o=lit(c,l);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Storm",
+     "set": {
+      "br": 6,
+      "jag": 65
+     }
+    },
+    {
+     "name": "Electric arc",
+     "set": {
+      "br": 0,
+      "w": 6,
+      "jag": 35,
+      "spd": 20
+     }
+    },
+    {
+     "name": "Purple magic",
+     "set": {
+      "col": "#c86bff",
+      "gl": 220,
+      "br": 3
+     }
+    },
+    {
+     "name": "Red energy",
+     "set": {
+      "col": "#ff4a3a",
+      "jag": 85
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x0",
+     "y": "y0"
+    },
+    {
+     "x": "x1",
+     "y": "y1"
+    }
+   ],
+   "heavy": true,
+   "fns": [
+    "vec2 on(vec2 a,vec2 b,float t,float s,float k){ vec2 d=b-a; float L=length(d)+.01; vec2 n=vec2(-d.y,d.x)/L; float f=t*L; float w=(noise(vec2(f*.006,s))-.5)*.62+(noise(vec2(f*.02,s+9.))-.5)*.26; float e=smoothstep(0.,.12,t)*smoothstep(0.,.12,1.-t); return a+d*t+n*w*L*u_jag*.0085*k*e; }",
+    "float bolt(vec2 p,vec2 a,vec2 b,float s,float k,int n){ vec2 q=a; float m=1e6; for(int i=1;i<=n;i++){ vec2 z=on(a,b,float(i)/float(n),s,k),r=z-q,w=p-q; float h=clamp(dot(w,r)/(dot(r,r)+1e-4),0.,1.); w-=r*h; m=min(m,dot(w,w)); q=z; } return sqrt(m); }"
+   ]
+  },
+  {
+   "type": "damage",
+   "name": "Film damage",
+   "cat": "Film & retro",
+   "about": "Scratches, dust and a shaky projector.",
+   "params": [
+    {
+     "k": "scr",
+     "label": "Scratches",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "dust",
+     "label": "Dust",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "hair",
+     "label": "Hairs",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "fl",
+     "label": "Flicker",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "wv",
+     "label": "Shaky picture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20
+    },
+    {
+     "k": "bl",
+     "label": "Stains",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 15
+    },
+    {
+     "k": "spd",
+     "label": "Pictures per second",
+     "type": "num",
+     "min": 4,
+     "max": 60,
+     "def": 18,
+     "more": true
+    },
+    {
+     "k": "dark",
+     "label": "Dark scratches too",
+     "type": "bool",
+     "def": true,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "float t=floor(u_time*u_spd); vec2 S=SZ(),p=P(); vec2 j=vec2(h1(t)-.5,(h1(t+.5)-.5)*1.4+(h1(floor(t/9.))>.93?(h1(t+3.)-.5)*9.:0.))*u_wv*.14; vec4 c=get(p+j,1.); vec3 r=un(c); r*=1.+(h1(t+7.)-.5)*u_fl*.006; float lit0=0.,dk=0.;",
+      "for(int i=0;i<7;i++){ float f=float(i),g=floor(t/(5.+f*4.))+f*31.; if(h1(g)*100.>u_scr) continue; float x=h1(g+.3)*S.x+(h1(t+f)-.5)*3.+(noise(vec2(p.y*.004,g))-.5)*8.; float w=.5+h1(g+.7)*1.1; float s=smoothstep(w+.7,w*.3,abs(p.x-x))*(.35+.65*noise(vec2(p.y*.01,t+f)))*.6; if(u_dark>.5&&h1(g+.9)>.55) dk=max(dk,s); else lit0=max(lit0,s); }",
+      "for(int i=0;i<40;i++){ float f=float(i); if(f*2.5>=u_dust) break; vec2 q=h2(vec2(f*3.7,t))*S; float s=1.8+pow(h1(f+t*1.7),4.)*15.; vec2 d=p-q; float e=length(d*vec2(1.,.5+h1(f+t)))+(noise(p*.45+f)-.5)*s*1.2; float a=smoothstep(s,s*.45,e)*.85; if(h1(f*1.3+t)>.45) dk=max(dk,a); else lit0=max(lit0,a); }",
+      "for(int i=0;i<5;i++){ float f=float(i),g=floor(t/2.)+f*17.; if(h1(g+.2)*130.>u_hair) continue; vec2 d=rot(h1(g+.4)*6.28)*(p-h2(vec2(g,2.))*S); float L=30.+h1(g+.6)*90.; float y=sin(d.x/L*2.6+h1(g)*6.)*L*.32+sin(d.x/L*6.)*L*.06; dk=max(dk,smoothstep(2.1,.7,abs(d.y-y)*.8)*smoothstep(L,L*.93,abs(d.x))*.9); }",
+      "float b=smoothstep(.66,.9,fbm(p*.004+h2(vec2(floor(t/2.),4.))*40.,4))*u_bl*.012; r=mix(r,r*vec3(1.05,.75,.5)*.75+.1,b); r=mix(r,vec3(.04,.03,.02),dk); r=mix(r,vec3(.97,.95,.88),lit0); o=vec4(r*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Light wear",
+     "set": {
+      "scr": 15,
+      "dust": 20,
+      "hair": 8,
+      "fl": 15,
+      "wv": 8,
+      "bl": 0
+     }
+    },
+    {
+     "name": "Attic find",
+     "set": {
+      "scr": 70,
+      "dust": 80,
+      "hair": 60,
+      "fl": 55,
+      "wv": 45,
+      "bl": 45
+     }
+    },
+    {
+     "name": "Silent movie",
+     "set": {
+      "scr": 60,
+      "dust": 60,
+      "fl": 60,
+      "wv": 40,
+      "spd": 16
+     }
+    },
+    {
+     "name": "Only dust",
+     "set": {
+      "scr": 0,
+      "hair": 0,
+      "fl": 0,
+      "wv": 0,
+      "bl": 0,
+      "dust": 50
+     }
+    }
+   ]
+  },
+  {
+   "type": "film8",
+   "name": "8 mm film",
+   "cat": "Film & retro",
+   "about": "Looks like a home movie from the sixties: faded colors, soft picture, round corners.",
+   "params": [
+    {
+     "k": "fade",
+     "label": "Faded colors",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 65
+    },
+    {
+     "k": "soft",
+     "label": "Soft picture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "gr",
+     "label": "Grain",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "fl",
+     "label": "Flicker",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "wv",
+     "label": "Shaky picture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "gate",
+     "label": "Round frame",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "lk",
+     "label": "Light leaks",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "wa",
+     "label": "Warmth",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "spd",
+     "label": "Pictures per second",
+     "type": "num",
+     "min": 8,
+     "max": 60,
+     "def": 18,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "float t=floor(u_time*u_spd); vec2 S=SZ(),p=P(); vec2 j=vec2(noise(vec2(t*.4,1.))-.5,noise(vec2(t*.7,5.))-.5)*u_wv*.16; float R=u_soft*.035; vec4 c=vec4(0); for(int i=0;i<13;i++){ float a=float(i)*2.4,r=sqrt(float(i)/13.); c+=get(p+j+vec2(cos(a),sin(a))*r*R,1.); } c/=13.; vec3 r=un(c); float l=luma(r),k=u_fade*.01;",
+      "vec3 v=mix(vec3(l),r,1.-.35*k); v=mix(v,v*vec3(1.04,.97,.84)+vec3(.05,.035,.045),k); v=mix(v,smoothstep(-.12,1.1,v),k*.7); v*=vec3(1.+u_wa*.0016,1.,1.-u_wa*.002);",
+      "float g=noise(p*.62+h2(vec2(t,1.))*500.)+.5*noise(p*.3+h2(vec2(t,2.))*500.)-.75; v+=g*u_gr*.0045*(1.-.5*l); v*=1.+(h1(t+2.)-.5)*u_fl*.005;",
+      "vec2 b=p/S; float lx=pow(max(0.,noise(vec2(b.y*1.4+t*.05,floor(t/20.)))*1.25-.3),2.)*exp(-min(b.x,1.-b.x)*5.5); v=1.-(1.-clamp(v,0.,1.))*(1.-vec3(1.,.42,.12)*lx*u_lk*.022*step(.45,h1(floor(t/20.)+.4)+u_lk*.004));",
+      "vec2 q=(b-.5)*S; float rad=.16*S.y*min(1.,u_gate*.012+.01); vec2 e=abs(q)-S*.5*(1.-u_gate*.0004)+rad; float d=length(max(e,0.))+min(max(e.x,e.y),0.)-rad+(noise(p*.12+t)-.5)*1.6; float m=u_gate>.5?smoothstep(3.,-4.,d):1.; v*=1.-.45*k*pow(length(q/S)*1.25,3.); o=vec4(v*m*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Home movie",
+     "set": {}
+    },
+    {
+     "name": "Holiday 1970",
+     "set": {
+      "fade": 90,
+      "wa": 70,
+      "lk": 60
+     }
+    },
+    {
+     "name": "Clean 16 mm",
+     "set": {
+      "fade": 30,
+      "soft": 12,
+      "gr": 30,
+      "fl": 10,
+      "wv": 10,
+      "gate": 0,
+      "lk": 0
+     }
+    },
+    {
+     "name": "Cold archive",
+     "set": {
+      "wa": -50,
+      "fade": 80,
+      "lk": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "crt",
+   "name": "Old TV",
+   "cat": "Film & retro",
+   "about": "A tube television with a curved screen, scan lines and glowing dots.",
+   "params": [
+    {
+     "k": "cv",
+     "label": "Curve",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "n",
+     "label": "Lines",
+     "type": "num",
+     "min": 60,
+     "max": 1080,
+     "def": 300
+    },
+    {
+     "k": "ls",
+     "label": "Line strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50
+    },
+    {
+     "k": "mk",
+     "label": "Color dots",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "mt",
+     "label": "Dot pattern",
+     "type": "select",
+     "opts": [
+      "Stripes",
+      "Slots",
+      "Dots"
+     ],
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "bl",
+     "label": "Color bleed",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "no",
+     "label": "Snow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 12
+    },
+    {
+     "k": "ro",
+     "label": "Rolling bar",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "gh",
+     "label": "Ghost picture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "vg",
+     "label": "Dark corners",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "br",
+     "label": "Brightness",
+     "type": "num",
+     "min": 50,
+     "max": 250,
+     "def": 135,
+     "unit": "%",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),b=P()/S-.5; float k=u_cv*.0045; vec2 q=b*(1.+k*vec2(b.y*b.y,b.x*b.x)*4.); q*=1.+k*.12; vec2 e=.5-abs(q); float m=smoothstep(0.,.006,min(e.x*S.x/S.y,e.y)); q+=.5; float t=floor(u_time*30.);",
+      "float y=q.y*u_n,ly=(floor(y)+.5)/u_n; q.x+=(noise(vec2(ly*230.,t))-.5)*.0011*(1.+u_ro*.02); float roll=fract(q.y*.55-u_time*.23); float bar=smoothstep(0.,.08,roll)*smoothstep(.3,.08,roll); q.x+=bar*u_ro*.00012*sin(q.y*90.+u_time*20.); vec2 p=vec2(q.x,mix(q.y,ly,.6))*S; float B=u_bl*.09+.6;",
+      "vec4 c=get(p,1.); vec3 r=vec3(0),g=vec3(0); float w=0.; for(int i=-5;i<=5;i++){ float f=float(i),a=exp(-f*f/9.); vec3 x=get(p+vec2(f*B*.5+B*.6,0.),1.).rgb; r+=x*a; w+=a; } r/=w; float l=luma(c.rgb); r=l+(r-luma(r)); if(u_gh>.5) r=r*(1.-u_gh*.002)+get(p-vec2(26.,0.),1.).rgb*u_gh*.0035;",
+      "for(int i=0;i<12;i++){ float a=float(i)*2.4; g+=get(p+vec2(cos(a),sin(a))*sqrt(float(i)+.5)*4.2,1.).rgb; } g/=12.; r+=g*g*u_gl*.005; r+=(hash(floor(q*S*vec2(.45,.5))+t*13.)-.5)*u_no*.009; r*=1.+bar*u_ro*.004;",
+      "float pf=clamp(u_n/(u_size.y*(u_box.w-u_box.y))*2.4-1.,0.,1.); float sl=.5+.5*cos((y-.5)*6.2832); r*=mix(1.,mix(sl*1.15,.6,pf),u_ls*.01*(1.-.45*l));",
+      "vec2 f=q*S*max(u_px,1.)/u_px*.36; vec3 d; if(u_mt<.5){ float x=fract(f.x); d=vec3(step(x,.333),step(.333,x)*step(x,.667),step(.667,x)); } else if(u_mt<1.5){ float x=fract(f.x),z=fract(f.y*.5+.5*step(.5,fract(f.x*.5))); d=vec3(step(x,.333),step(.333,x)*step(x,.667),step(.667,x))*smoothstep(0.,.15,z)*smoothstep(1.,.85,z); } else { vec2 h=vec2(f.x+.5*step(.5,fract(f.y*.5)),f.y); float x=fract(h.x); vec2 z=fract(vec2(h.x*3.,h.y))-.5; d=vec3(step(x,.333),step(.333,x)*step(x,.667),step(.667,x))*smoothstep(.6,.3,length(z)); }",
+      "r*=mix(vec3(1.),d*2.2+.12,u_mk*.01); vec2 v=abs(b*2.); r*=1.-u_vg*.01*pow(max(length(b)*1.3,0.),3.); o=vec4(clamp(r*u_br*.01,0.,1.)*m,m)*c.a;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Living room 1985",
+     "set": {}
+    },
+    {
+     "name": "Arcade",
+     "set": {
+      "br": 175,
+      "n": 240,
+      "ls": 75,
+      "mk": 65,
+      "gl": 65,
+      "no": 0,
+      "ro": 0,
+      "bl": 15
+     }
+    },
+    {
+     "name": "Bad reception",
+     "set": {
+      "no": 60,
+      "ro": 90,
+      "gh": 60,
+      "bl": 80,
+      "ls": 35
+     }
+    },
+    {
+     "name": "Security camera",
+     "set": {
+      "cv": 10,
+      "n": 480,
+      "mk": 0,
+      "no": 25,
+      "vg": 70
+     }
+    },
+    {
+     "name": "Only lines",
+     "set": {
+      "cv": 0,
+      "mk": 0,
+      "gl": 0,
+      "no": 0,
+      "ro": 0,
+      "bl": 0,
+      "vg": 0,
+      "br": 115
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "dither",
+   "name": "Dither",
+   "cat": "Film & retro",
+   "about": "Few colors and coarse dots, like early computers and handheld games.",
+   "params": [
+    {
+     "k": "sz",
+     "label": "Dot size",
+     "type": "num",
+     "min": 1,
+     "max": 24,
+     "def": 4
+    },
+    {
+     "k": "pal",
+     "label": "Colors",
+     "type": "select",
+     "opts": [
+      "Colors of the picture",
+      "Black and white",
+      "Two colors",
+      "Green handheld",
+      "Pink and cyan",
+      "Sixteen colors"
+     ],
+     "def": 0
+    },
+    {
+     "k": "lev",
+     "label": "Steps per color",
+     "type": "num",
+     "min": 2,
+     "max": 12,
+     "def": 3
+    },
+    {
+     "k": "pat",
+     "label": "Pattern",
+     "type": "select",
+     "opts": [
+      "Fine",
+      "Coarse",
+      "Random",
+      "Lines"
+     ],
+     "def": 0
+    },
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#1c1433"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#ffce6b"
+    },
+    {
+     "k": "con",
+     "label": "Contrast",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 15
+    },
+    {
+     "k": "am",
+     "label": "Pattern strength",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 100,
+     "unit": "%",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 s=vec2(max(u_sz,1./u_px)),i=floor(P()/s); vec4 c=vec4(0); for(int y=0;y<3;y++)for(int x=0;x<3;x++) c+=get((i+(vec2(x,y)+.5)/3.)*s,1.); c/=9.; vec3 p=clamp((un(c)-.5)*(1.+u_con*.012)+.5,0.,1.); float d; if(u_pat<.5) d=bay(i,3); else if(u_pat<1.5) d=bay(i,2); else if(u_pat<2.5) d=hash(i*1.31+floor(u_time*12.)*7.); else d=fract((i.x+i.y)*.25)+.125; d=(d-.5)*u_am*.01; vec3 r; float l=luma(p);",
+      "if(u_pal<.5){ float n=u_lev-1.; r=floor(p*n+d+.5)/n; } else if(u_pal<1.5) r=vec3(step(.5,l+d)); else if(u_pal<2.5) r=mix(u_a,u_b,floor(l*(u_lev-1.)+d+.5)/(u_lev-1.)); else if(u_pal<3.5){ float q=clamp(floor(l*3.+d+.5),0.,3.); r=q<.5?vec3(.06,.22,.06):q<1.5?vec3(.19,.38,.19):q<2.5?vec3(.55,.67,.06):vec3(.61,.74,.06); }",
+      "else { float best=9.; vec3 v=p+d*(u_pal<4.5?.6:.35); int m=u_pal<4.5?4:16; for(int k=0;k<16;k++){ if(k>=m) break; vec3 q; if(u_pal<4.5) q=k==0?vec3(0):k==1?vec3(1.,.33,1.):k==2?vec3(.33,1.,1.):vec3(1.); else { float h=k>7?1.:.62; int z=k>7?k-8:k; q=vec3(float(z/4),float((z/2)%2),float(z%2))*h; if(k==8) q=vec3(.36); } vec3 e=v-q; float w=dot(e*e,vec3(.35,.5,.25)); if(w<best){ best=w; r=q; } } }",
+      "o=vec4(clamp(r,0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Handheld game",
+     "set": {
+      "pal": 3,
+      "sz": 6
+     }
+    },
+    {
+     "name": "Newspaper",
+     "set": {
+      "pal": 1,
+      "sz": 3
+     }
+    },
+    {
+     "name": "Two-color poster",
+     "set": {
+      "pal": 2,
+      "lev": 2,
+      "sz": 3
+     }
+    },
+    {
+     "name": "Old PC",
+     "set": {
+      "pal": 4,
+      "sz": 5
+     }
+    },
+    {
+     "name": "Console 1990",
+     "set": {
+      "pal": 0,
+      "lev": 4,
+      "sz": 5
+     }
+    },
+    {
+     "name": "Home computer",
+     "set": {
+      "pal": 5,
+      "sz": 5
+     }
+    }
+   ],
+   "fns": [
+    "float bay(vec2 p,int n){ float v=0.,k=.25; for(int i=0;i<n;i++){ vec2 q=mod(p,2.); float w=q.x<.5?(q.y<.5?0.:3.):(q.y<.5?2.:1.); v+=w*k; k*=.25; p=floor(p*.5); } return v+k*2.; }"
+   ]
+  },
+  {
+   "type": "ascii",
+   "name": "Letters",
+   "cat": "Film & retro",
+   "about": "Builds the picture out of small letters and signs, like an old terminal.",
+   "params": [
+    {
+     "k": "sz",
+     "label": "Letter size",
+     "type": "num",
+     "min": 6,
+     "max": 80,
+     "def": 15
+    },
+    {
+     "k": "m",
+     "label": "Color",
+     "type": "select",
+     "opts": [
+      "Colors of the picture",
+      "One color",
+      "Two colors"
+     ],
+     "def": 0
+    },
+    {
+     "k": "col",
+     "label": "Letters",
+     "type": "color",
+     "def": "#4dff7c"
+    },
+    {
+     "k": "bg",
+     "label": "Background",
+     "type": "color",
+     "def": "#04100a"
+    },
+    {
+     "k": "set",
+     "label": "Signs",
+     "type": "select",
+     "opts": [
+      "Symbols",
+      "Numbers",
+      "Blocks",
+      "Zeros and ones"
+     ],
+     "def": 0
+    },
+    {
+     "k": "con",
+     "label": "Contrast",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "inv",
+     "label": "Swap light and dark",
+     "type": "bool",
+     "def": false,
+     "more": true
+    },
+    {
+     "k": "keep",
+     "label": "Picture behind",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "unit": "%",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 s=vec2(max(u_sz,6./u_px)*.8,max(u_sz,6./u_px)),i=floor(P()/s),f=fract(P()/s); vec4 c=vec4(0); for(int y=0;y<4;y++)for(int x=0;x<4;x++) c+=get((i+(vec2(x,y)+.5)*.25)*s,1.); c/=16.; vec3 p=un(c); float l=clamp((luma(p)-.5)*(1.+u_con*.015)+.5,0.,1.); if(u_inv>.5)l=1.-l; int g=glyph(l,i); ivec2 q=ivec2(floor(f*vec2(6.,7.))-1.); float on=0.; if(u_set>1.5&&u_set<2.5){ vec2 e=abs(f-.5); on=step(max(e.x,e.y),l*.52); } else if(q.x>=0&&q.x<5&&q.y>=0&&q.y<5){ int k=q.x+q.y*5; on=float((g/int(exp2(float(k))+.5))%2); }",
+      "vec3 t=u_m<.5?p/max(max(p.r,max(p.g,p.b)),.05)*(.55+.6*max(p.r,max(p.g,p.b))):u_m<1.5?u_col*(.16+1.1*l):u_col; vec3 b=u_m<.5?p*.22:u_bg; b=mix(b,un(texture(u_tex,v_uv)),u_keep*.01); o=vec4(mix(b,t,on)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Green terminal",
+     "set": {
+      "m": 1
+     }
+    },
+    {
+     "name": "Falling code",
+     "set": {
+      "m": 1,
+      "set": 3,
+      "sz": 20,
+      "con": 50
+     }
+    },
+    {
+     "name": "Color blocks",
+     "set": {
+      "set": 2,
+      "sz": 18
+     }
+    },
+    {
+     "name": "Typewriter",
+     "set": {
+      "m": 2,
+      "col": "#1b1b1b",
+      "bg": "#efe8d8",
+      "inv": true
+     }
+    },
+    {
+     "name": "Tiny colorful signs",
+     "set": {
+      "sz": 9
+     }
+    }
+   ],
+   "fns": [
+    "int glyph(float l,vec2 i){ if(u_set>2.5){ if(l<.08) return 0; return hash(i+floor(u_time*4.+hash(i)*9.))>.5?15324974:14815374; }",
+    "if(u_set>.5&&u_set<1.5){ int k=int(l*9.99); if(k==0) return 0; return k==1?14815374:k==2?32540191:k==3?1118480+31:k==4?14698030:k==5?17318431-7:k==6?15022158:k==7?15252014:k==8?15268382-512:15324974; }",
+    "int k=int(l*8.99); return k==0?0:k==1?4194304:k==2?131200:k==3?14336:k==4?145536:k==5?332772:k==6?15255086:k==7?11512810:33080895; }"
+   ]
+  },
+  {
+   "type": "holo",
+   "name": "Hologram",
+   "cat": "Film & retro",
+   "about": "A flickering projection made of light, for science fiction.",
+   "params": [
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#46d2ff"
+    },
+    {
+     "k": "ln",
+     "label": "Lines",
+     "type": "num",
+     "min": 20,
+     "max": 600,
+     "def": 220
+    },
+    {
+     "k": "ls",
+     "label": "Line strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "fl",
+     "label": "Flicker",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "gl",
+     "label": "Glitches",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "sp",
+     "label": "Color split",
+     "type": "num",
+     "min": 0,
+     "max": 60,
+     "def": 8
+    },
+    {
+     "k": "ed",
+     "label": "Bright outline",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 80
+    },
+    {
+     "k": "op",
+     "label": "See-through",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35,
+     "unit": "%"
+    },
+    {
+     "k": "own",
+     "label": "Keep own colors",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20,
+     "more": true
+    },
+    {
+     "k": "sc",
+     "label": "Scanning bar",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),p=P(); float t=floor(u_time*18.),y=p.y/S.y; float r=h1(floor(y*22.)+t*3.1); if(h1(t+.7)*110.<u_gl&&r>.72) p.x+=(h1(r*91.+t)-.5)*u_gl*2.2; p.x+=(noise(vec2(y*160.,u_time*22.))-.5)*u_gl*.05; vec4 a=get(p-vec2(u_sp,0.),0.),c=get(p,0.),b=get(p+vec2(u_sp,0.),0.); vec3 v=vec3(luma(a.rgb),luma(c.rgb),luma(b.rgb)); float A=max(c.a,max(a.a,b.a)*.6);",
+      "float e=0.; vec2 q=vec2(1.6); e=abs(luma(get(p+vec2(q.x,0.),0.).rgb)-luma(get(p-vec2(q.x,0.),0.).rgb))+abs(luma(get(p+vec2(0.,q.y),0.).rgb)-luma(get(p-vec2(0.,q.y),0.).rgb))+abs(get(p+q,0.).a-get(p-q,0.).a); vec3 k=mix(u_col*(.18+v*1.15),c.rgb,u_own*.01)+u_col*e*u_ed*.016; float l=.5+.5*cos(y*u_ln*6.2832-u_time*7.); k*=1.-u_ls*.008*l; float s=fract(y-u_time*.28); k+=u_col*smoothstep(.09,0.,s)*u_sc*.008; float f=1.-u_fl*.006*noise(vec2(u_time*21.,2.)); A*=(1.-u_op*.007)*f*(1.-u_ls*.003*l); o=vec4(clamp(k,0.,1.2)*A,A);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Blue projection",
+     "set": {}
+    },
+    {
+     "name": "Red alert",
+     "set": {
+      "col": "#ff4b3a",
+      "gl": 60
+     }
+    },
+    {
+     "name": "Broken signal",
+     "set": {
+      "gl": 95,
+      "fl": 70,
+      "sp": 22
+     }
+    },
+    {
+     "name": "Calm display",
+     "set": {
+      "gl": 0,
+      "fl": 8,
+      "sp": 2,
+      "ls": 30,
+      "op": 20
+     }
+    }
+   ]
+  },
+  {
+   "type": "night",
+   "name": "Night vision",
+   "cat": "Film & retro",
+   "about": "The green picture of a night camera.",
+   "params": [
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#6bff7a"
+    },
+    {
+     "k": "br",
+     "label": "Light gain",
+     "type": "num",
+     "min": 50,
+     "max": 600,
+     "def": 130,
+     "unit": "%"
+    },
+    {
+     "k": "no",
+     "label": "Noise",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "sc",
+     "label": "View",
+     "type": "select",
+     "opts": [
+      "Whole picture",
+      "One eye",
+      "Two eyes"
+     ],
+     "def": 0
+    },
+    {
+     "k": "vg",
+     "label": "Dark corners",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "ln",
+     "label": "Lines",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),p=P(); vec4 c=get(p,1.); vec3 b=vec3(0); for(int i=0;i<20;i++){ float a=float(i)*2.4; b+=max(get(p+vec2(cos(a),sin(a))*sqrt(float(i)+.5)*5.5,1.).rgb-.35,0.); } float l=pow(max(luma(c.rgb),0.),.8)*u_br*.01; l=l/(1.+l*.45)+luma(b)/20.*u_gl*.035; float t=floor(u_time*24.); l+=(noise(p*.8+h2(vec2(t,1.))*300.)-.5)*u_no*.007*(1.3-min(l,1.)); l*=1.-u_ln*.004*(.5+.5*cos(p.y*2.1)); vec2 q=p-S*.5; float R=S.y*.46; float m=1.; if(u_sc>1.5){ float x=abs(q.x)-R*.62; m=smoothstep(R*.9,R*.86,length(vec2(x,q.y))); } else if(u_sc>.5) m=smoothstep(R,R*.96,length(q)); l*=1.-u_vg*.011*pow(length(q)/length(S)*1.75,2.5); vec3 k=mix(u_col*l,vec3(1.),smoothstep(.85,1.7,l)*.6); o=vec4(clamp(k,0.,1.)*m,1.)*c.a;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Green goggles",
+     "set": {
+      "sc": 2
+     }
+    },
+    {
+     "name": "Scope",
+     "set": {
+      "sc": 1,
+      "no": 30
+     }
+    },
+    {
+     "name": "Wildlife camera",
+     "set": {
+      "col": "#e6e6e6",
+      "no": 30,
+      "vg": 30
+     }
+    },
+    {
+     "name": "Blue tubes",
+     "set": {
+      "col": "#9fd8ff"
+     }
+    }
+   ]
+  },
+  {
+   "type": "thermal",
+   "name": "Heat camera",
+   "cat": "Film & retro",
+   "about": "Shows bright areas as hot and dark ones as cold.",
+   "params": [
+    {
+     "k": "m",
+     "label": "Colors",
+     "type": "select",
+     "opts": [
+      "Rainbow",
+      "Iron",
+      "White is hot",
+      "Black is hot",
+      "Arctic"
+     ],
+     "def": 0
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "sh",
+     "label": "Temperature",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "con",
+     "label": "Contrast",
+     "type": "num",
+     "min": -100,
+     "max": 200,
+     "def": 20
+    },
+    {
+     "k": "st",
+     "label": "Steps",
+     "type": "num",
+     "min": 0,
+     "max": 40,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "no",
+     "label": "Noise",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 10,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 p=P(); vec4 c=vec4(0); for(int i=0;i<24;i++){ float a=float(i)*2.4; c+=get(p+vec2(cos(a),sin(a))*sqrt(float(i)/24.)*u_so*.28,1.); } c/=24.; float l=clamp((luma(un(c))-.5+u_sh*.005)*(1.+u_con*.01)+.5+(noise(p*.5+floor(u_time*15.)*9.)-.5)*u_no*.003,0.,1.); if(u_st>1.5) l=floor(l*u_st)/(u_st-1.); l=min(l,1.); vec3 k;",
+      "if(u_m<.5) k=l<.2?mix(vec3(.02,0,.2),vec3(.1,.1,.9),l*5.):l<.4?mix(vec3(.1,.1,.9),vec3(0,.75,.75),l*5.-1.):l<.6?mix(vec3(0,.75,.75),vec3(.3,.9,.1),l*5.-2.):l<.8?mix(vec3(.3,.9,.1),vec3(1.,.8,0),l*5.-3.):mix(vec3(1.,.8,0),vec3(1.,.15,.05),l*5.-4.);",
+      "else if(u_m<1.5) k=l<.33?mix(vec3(0,0,.05),vec3(.45,.02,.6),l*3.):l<.66?mix(vec3(.45,.02,.6),vec3(.98,.5,.05),l*3.-1.):mix(vec3(.98,.5,.05),vec3(1.,1.,.85),clamp(l*3.-2.,0.,1.)); else if(u_m<2.5) k=vec3(l); else if(u_m<3.5) k=vec3(1.-l); else k=l<.5?mix(vec3(.02,.05,.25),vec3(.2,.6,.85),l*2.):mix(vec3(.2,.6,.85),vec3(1.,.85,.55),l*2.-1.); o=vec4(clamp(k,0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Rainbow",
+     "set": {}
+    },
+    {
+     "name": "Iron",
+     "set": {
+      "m": 1
+     }
+    },
+    {
+     "name": "Drone",
+     "set": {
+      "m": 2,
+      "con": 60,
+      "so": 25
+     }
+    },
+    {
+     "name": "Contour map",
+     "set": {
+      "st": 10,
+      "so": 70
+     }
+    }
+   ]
+  },
+  {
+   "type": "comic",
+   "name": "Comic",
+   "cat": "Stylize",
+   "about": "Flat colors with ink lines around everything.",
+   "params": [
+    {
+     "k": "ink",
+     "label": "Ink lines",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 120,
+     "unit": "%"
+    },
+    {
+     "k": "w",
+     "label": "Line width",
+     "type": "num",
+     "min": 0.5,
+     "max": 8,
+     "def": 1.7,
+     "step": 0.1
+    },
+    {
+     "k": "lev",
+     "label": "Color steps",
+     "type": "num",
+     "min": 2,
+     "max": 16,
+     "def": 5
+    },
+    {
+     "k": "sat",
+     "label": "Color",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 135,
+     "unit": "%"
+    },
+    {
+     "k": "sm",
+     "label": "Smooth areas",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 65
+    },
+    {
+     "k": "ic",
+     "label": "Ink color",
+     "type": "color",
+     "def": "#14101a",
+     "more": true
+    },
+    {
+     "k": "dots",
+     "label": "Print dots",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "ds",
+     "label": "Dot size",
+     "type": "num",
+     "min": 3,
+     "max": 60,
+     "def": 9,
+     "more": true
+    },
+    {
+     "k": "wh",
+     "label": "Only the lines",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv),a=vec4(0); float w=0.; vec2 e=(.6+u_sm*.022)*max(u_px,.35)/u_size; float s=.0015+u_sm*.00022; for(int y=-4;y<=4;y++)for(int x=-4;x<=4;x++){ vec4 q=texture(u_tex,clamp(v_uv+vec2(x,y)*e,u_box.xy,u_box.zw)); vec3 d=q.rgb-c.rgb; float g=exp(-float(x*x+y*y)/14.-dot(d,d)/s); a+=q*g; w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec2 e=u_w*max(u_px,.4)/u_size; float g[9]; int i=0; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ g[i]=luma(texture(u_tex,clamp(v_uv+vec2(x,y)*e,u_box.xy,u_box.zw)).rgb); i++; } float gx=g[2]+2.*g[5]+g[8]-g[0]-2.*g[3]-g[6],gy=g[6]+2.*g[7]+g[8]-g[0]-2.*g[1]-g[2]; vec4 c=texture(u_tex,v_uv); vec3 p=un(c); vec3 h=toHsv(p); float n=u_lev,v=h.z*n,f=fract(v); float z=(floor(v)+smoothstep(.42,.58,f))/n; vec3 q=p*(z+.04)/max(h.z,.02); float l=luma(q); q=clamp(l+(q-l)*u_sat*.01,0.,1.);",
+      "if(u_dots>.5){ vec2 r=rot(.5)*P()/u_ds; float d=length(fract(r)-.5); q=mix(q,q*.72,smoothstep(.08,-.08,d-sqrt(clamp(1.-luma(p),0.,1.))*.6)*u_dots*.01); } q=mix(q,vec3(1.),u_wh*.01); float k=smoothstep(.16,.42,sqrt(gx*gx+gy*gy)*u_ink*.012); o=vec4(mix(q,u_ic,k)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Graphic novel",
+     "set": {
+      "sat": 70,
+      "lev": 4,
+      "ink": 170
+     }
+    },
+    {
+     "name": "Pop art",
+     "set": {
+      "sat": 230,
+      "lev": 3,
+      "dots": 80,
+      "ds": 12
+     }
+    },
+    {
+     "name": "Soft cartoon",
+     "set": {
+      "lev": 9,
+      "ink": 70,
+      "sm": 90
+     }
+    },
+    {
+     "name": "Coloring book",
+     "set": {
+      "wh": 100,
+      "ink": 250,
+      "ic": "#000000"
+     }
+    }
+   ]
+  },
+  {
+   "type": "oil",
+   "name": "Oil painting",
+   "cat": "Stylize",
+   "about": "Brush strokes instead of details.",
+   "params": [
+    {
+     "k": "r",
+     "label": "Brush size",
+     "type": "num",
+     "min": 1,
+     "max": 30,
+     "def": 8,
+     "step": 0.5
+    },
+    {
+     "k": "sh",
+     "label": "Clear strokes",
+     "type": "num",
+     "min": 1,
+     "max": 20,
+     "def": 9
+    },
+    {
+     "k": "sat",
+     "label": "Color",
+     "type": "num",
+     "min": 0,
+     "max": 250,
+     "def": 118,
+     "unit": "%"
+    },
+    {
+     "k": "re",
+     "label": "Raised paint",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "st",
+     "label": "Strokes in even areas",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "cv",
+     "label": "Canvas",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 15,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P()/max(u_r,1.)*.55; float a=noise(p*.22)*2.4; vec2 q=rot(a)*p*vec2(.45,1.5); float n=noise(q)+.5*noise(q*2.1+9.)-.75; o=vec4(clamp(c.rgb*(1.+n*u_st*.0045)+n*u_st*.0009*c.a,0.,max(c.a,1.)),c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec2 e=u_r*max(u_px,.25)/u_size; vec4 s=vec4(0); float w=0.; for(int k=0;k<8;k++){ vec4 m=vec4(0); vec3 q=vec3(0); float n=0.; for(int j=1;j<=5;j++)for(int i=-2;i<=2;i++){ float a=(float(k)+float(i)*.22)*.7853982,r=float(j)*.2; vec4 c=texture(u_tex,clamp(v_uv+vec2(cos(a),sin(a))*r*e,u_box.xy,u_box.zw)); float g=exp(-r*r*1.4); m+=c*g; q+=c.rgb*c.rgb*g; n+=g; } m/=n; q=max(q/n-m.rgb*m.rgb,0.); float v=1./(1.+pow((q.r+q.g+q.b)*900.,u_sh*.22)+1e-4); s+=m*v; w+=v; } o=s/max(w,1e-6);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 e=1.3*max(u_px,.5)/u_size; float d=luma(texture(u_tex,v_uv+e).rgb)-luma(texture(u_tex,v_uv-e).rgb); vec3 p=c.rgb-d*u_re*.02*c.a; vec2 q=P()*.9; float t=(sin(q.x)*.5+sin(q.y)*.5)*(.6+.4*noise(q*.3)); p+=t*u_cv*.0011*c.a; float l=luma(p); o=vec4(clamp(l+(p-l)*u_sat*.01,0.,max(c.a,.001)),c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Fine brush",
+     "set": {
+      "r": 4
+     }
+    },
+    {
+     "name": "Thick paint",
+     "set": {
+      "r": 16,
+      "re": 70,
+      "sat": 140,
+      "cv": 30
+     }
+    },
+    {
+     "name": "Watercolor",
+     "set": {
+      "r": 20,
+      "sh": 4,
+      "re": 0,
+      "sat": 85,
+      "cv": 35
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "threshold",
+   "name": "Black or white",
+   "cat": "Stylize",
+   "about": "Turns everything into two colors, split by brightness.",
+   "params": [
+    {
+     "k": "lev",
+     "label": "Split at",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 50,
+     "def": 2
+    },
+    {
+     "k": "a",
+     "label": "Dark color",
+     "type": "color",
+     "def": "#000000"
+    },
+    {
+     "k": "b",
+     "label": "Light color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "sm",
+     "label": "Smooth edges",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 20,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 p=P(); vec4 c=vec4(0); for(int i=0;i<16;i++){ float a=float(i)*2.4; c+=get(p+vec2(cos(a),sin(a))*sqrt(float(i)/16.)*u_sm*.12,1.); } c/=16.; float l=smoothstep(u_lev*.01-u_so*.01-.004,u_lev*.01+u_so*.01+.004,luma(un(c))); o=vec4(mix(u_a,u_b,l)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Stencil",
+     "set": {}
+    },
+    {
+     "name": "Red poster",
+     "set": {
+      "a": "#1a0b0b",
+      "b": "#e2392c",
+      "sm": 45
+     }
+    },
+    {
+     "name": "Ink on paper",
+     "set": {
+      "a": "#23202a",
+      "b": "#f1e9d6",
+      "so": 6
+     }
+    }
+   ]
+  },
+  {
+   "type": "rough",
+   "name": "Rough edges",
+   "cat": "Stylize",
+   "about": "Eats into the edges of titles, shapes and cut-outs, like torn paper or worn print.",
+   "params": [
+    {
+     "k": "r",
+     "label": "Depth",
+     "type": "num",
+     "min": 0,
+     "max": 120,
+     "def": 14
+    },
+    {
+     "k": "sz",
+     "label": "Size of the marks",
+     "type": "num",
+     "min": 2,
+     "max": 300,
+     "def": 26
+    },
+    {
+     "k": "det",
+     "label": "Detail",
+     "type": "num",
+     "min": 1,
+     "max": 6,
+     "def": 4
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 8
+    },
+    {
+     "k": "wear",
+     "label": "Worn inside",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "spd",
+     "label": "Changes per second",
+     "type": "num",
+     "min": 0,
+     "max": 30,
+     "def": 0
+    },
+    {
+     "k": "bu",
+     "label": "Burnt rim",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "bc",
+     "label": "Rim color",
+     "type": "color",
+     "def": "#1f0d05",
+     "more": true
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 1,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      1,
+      0
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,.001); int n=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.;",
+      "for(int i=-n;i<=n;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,v_uv+st*float(i)); w+=g; } o=a/w;"
+     ],
+     "dir": [
+      0,
+      1
+     ],
+     "down": 1
+    },
+    {
+     "frag": [
+      "vec4 c=texture(u_orig,v_uv); float b=texture(u_tex,v_uv).a; float t=floor(u_time*u_spd)*5.3+u_seed*3.; vec2 q=P()/u_sz+t; float n=fbm(q,int(u_det+.5)); float e=min(b*1.45,1.)+(n-.59)*1.15*min(1.,u_r*.2); float k=smoothstep(.5-u_so*.004-.02,.5+u_so*.004+.02,e); if(u_bu>.5) c.rgb=mix(c.rgb,u_bc*c.a,1.-smoothstep(.5,.52+u_bu*.0042,e)); float w=smoothstep(u_wear*.0085-.06,u_wear*.0085+.02,fbm(q*2.3+9.,5)); if(u_wear<.5)w=1.; o=c*k*w;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Torn paper",
+     "set": {
+      "r": 32,
+      "sz": 60,
+      "det": 6,
+      "so": 3
+     }
+    },
+    {
+     "name": "Worn print",
+     "set": {
+      "r": 6,
+      "wear": 45,
+      "sz": 12
+     }
+    },
+    {
+     "name": "Boiling line",
+     "set": {
+      "spd": 8,
+      "r": 10,
+      "sz": 20,
+      "det": 2
+     }
+    },
+    {
+     "name": "Burnt",
+     "set": {
+      "r": 30,
+      "sz": 50,
+      "det": 6,
+      "so": 4,
+      "bu": 70
+     }
+    }
+   ],
+   "reach": [
+    [
+     "r",
+     1
+    ]
+   ]
+  },
+  {
+   "type": "ripple",
+   "name": "Ripple",
+   "cat": "Distort",
+   "about": "Rings run outward, like a stone falling into water.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "amp",
+     "label": "Height",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 24
+    },
+    {
+     "k": "wl",
+     "label": "Wavelength",
+     "type": "num",
+     "min": 10,
+     "max": 1000,
+     "def": 110
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": -400,
+     "max": 400,
+     "def": 90
+    },
+    {
+     "k": "R",
+     "label": "Reach",
+     "type": "num",
+     "min": 50,
+     "max": 3000,
+     "def": 900
+    },
+    {
+     "k": "fd",
+     "label": "Fade with distance",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "li",
+     "label": "Shine",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 c=vec2(u_x,u_y)*.01*SZ(),q=P()-c; float d=length(q)+1e-3; float f=(1.-smoothstep(u_R*.6,u_R,d))*exp(-d/u_R*u_fd*.03)*smoothstep(0.,u_wl*.4,d); float a=d/u_wl*6.2832-u_time*u_spd*.07; vec4 s=get(P()-q/d*sin(a)*u_amp*f,u_e); s.rgb=clamp(s.rgb+cos(a)*f*u_li*.0022*min(u_amp,40.)*.1*s.a,0.,max(1.,s.a)); o=s;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Drop in water",
+     "set": {}
+    },
+    {
+     "name": "Shock wave",
+     "set": {
+      "wl": 320,
+      "amp": 60,
+      "R": 1400,
+      "spd": 200,
+      "li": 15
+     }
+    },
+    {
+     "name": "Fine rings",
+     "set": {
+      "wl": 34,
+      "amp": 7,
+      "fd": 30
+     }
+    },
+    {
+     "name": "Inward",
+     "set": {
+      "spd": -90
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "R",
+     "ring": true
+    }
+   ]
+  },
+  {
+   "type": "twirl",
+   "name": "Twirl",
+   "cat": "Distort",
+   "about": "Turns the picture into a spiral.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Turn",
+     "type": "num",
+     "min": -1440,
+     "max": 1440,
+     "def": 160,
+     "unit": "°"
+    },
+    {
+     "k": "R",
+     "label": "Radius",
+     "type": "num",
+     "min": 10,
+     "max": 3000,
+     "def": 480
+    },
+    {
+     "k": "so",
+     "label": "Soft edge",
+     "type": "num",
+     "min": 5,
+     "max": 100,
+     "def": 100,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 c=vec2(u_x,u_y)*.01*SZ(),q=P()-c; float d=length(q)/u_R; float k=1.-smoothstep(1.-u_so*.01,1.,d); vec4 s=vec4(0); float A=radians(u_a)*k*k; vec2 g=vec2(.25)/u_px; for(int y=-1;y<2;y+=2)for(int x=-1;x<2;x+=2) s+=get(c+rot(-A)*(q+vec2(x,y)*g),u_e); o=s*.25;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Whirlpool",
+     "set": {
+      "a": 500,
+      "R": 700
+     }
+    },
+    {
+     "name": "Slight twist",
+     "set": {
+      "a": 45,
+      "R": 900
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "R",
+     "ring": true
+    }
+   ]
+  },
+  {
+   "type": "bulge",
+   "name": "Bulge",
+   "cat": "Distort",
+   "about": "Blows a round area up, or pinches it.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "amt",
+     "label": "Amount",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "R",
+     "label": "Radius",
+     "type": "num",
+     "min": 10,
+     "max": 3000,
+     "def": 420
+    },
+    {
+     "k": "sh",
+     "label": "Shape",
+     "type": "select",
+     "opts": [
+      "Round",
+      "Across",
+      "Up and down"
+     ],
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 c=vec2(u_x,u_y)*.01*SZ(),q=P()-c; float d=length(u_sh<.5?q:u_sh<1.5?vec2(q.x,0.):vec2(0.,q.y))/u_R; if(d<1.){ float k=u_amt*.01; float f=k>0.?mix(1.,d*d*(1.5-.5*d*d)*.75+.25,k*(1.-d*d)*1.15):1.-k*(1.-d)*(1.-d)*1.6; q*=u_sh<.5?vec2(f):u_sh<1.5?vec2(f,1.):vec2(1.,f); } o=get(c+q,u_e);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Big nose",
+     "set": {
+      "amt": 80,
+      "R": 260
+     }
+    },
+    {
+     "name": "Pinch",
+     "set": {
+      "amt": -70
+     }
+    },
+    {
+     "name": "Fish bowl",
+     "set": {
+      "amt": 70,
+      "R": 900
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "R",
+     "ring": true
+    }
+   ]
+  },
+  {
+   "type": "heat",
+   "name": "Heat haze",
+   "cat": "Distort",
+   "about": "Hot air that shimmers above a street or a fire.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 40
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 5,
+     "max": 400,
+     "def": 60
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 90
+    },
+    {
+     "k": "bl",
+     "label": "Blur",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "low",
+     "label": "Only near the bottom",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "a",
+     "label": "Rises toward",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": -90,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 1,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),p=P(),d=way(u_a); vec2 q=p/u_sz-d*u_time*u_spd*.022; vec2 n=vec2(fbm(q*vec2(1.,.55),3),fbm(q*vec2(1.,.55)+53.,3))-.5; n+=(vec2(noise(q*2.7+u_time),noise(q*2.7+9.-u_time))-.5)*.3; float k=u_low<.5?1.:smoothstep(1.-u_low*.0095,1.,p.y/S.y+(1.-u_low*.01)*.2); vec4 s=vec4(0); for(int i=0;i<12;i++){ float a=float(i)*2.4; s+=get(p+n*u_amt*.75*k+vec2(cos(a),sin(a))*sqrt(float(i)/12.)*u_bl*.09*k,u_e); } o=s/12.;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Desert road",
+     "set": {
+      "low": 60,
+      "amt": 45
+     }
+    },
+    {
+     "name": "Fire",
+     "set": {
+      "amt": 70,
+      "sz": 40,
+      "spd": 200
+     }
+    },
+    {
+     "name": "Under water",
+     "set": {
+      "amt": 90,
+      "sz": 220,
+      "spd": 35,
+      "bl": 15
+     }
+    },
+    {
+     "name": "Dream",
+     "set": {
+      "amt": 150,
+      "sz": 350,
+      "spd": 25,
+      "bl": 50
+     }
+    }
+   ]
+  },
+  {
+   "type": "kaleido",
+   "name": "Kaleidoscope",
+   "cat": "Distort",
+   "about": "Mirrors a slice of the picture into a turning star.",
+   "params": [
+    {
+     "k": "n",
+     "label": "Mirrors",
+     "type": "num",
+     "min": 2,
+     "max": 32,
+     "def": 6
+    },
+    {
+     "k": "a",
+     "label": "Turn",
+     "type": "num",
+     "min": -360,
+     "max": 360,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sp",
+     "label": "Turn by itself",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 12,
+     "unit": "°/s"
+    },
+    {
+     "k": "z",
+     "label": "Zoom",
+     "type": "num",
+     "min": 20,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "x",
+     "label": "Look at X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Look at Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "ro",
+     "label": "Turn the slice",
+     "type": "num",
+     "min": -360,
+     "max": 360,
+     "def": 0,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 2,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),q=(P()-S*.5)*100./u_z; float r=length(q),a=atan(q.y,q.x)-radians(u_a+u_time*u_sp); float w=6.2831853/(floor(u_n+.5)*2.); a=mod(a,w*2.); a=abs(a-w); a+=radians(u_ro)+u_time*.05*sign(u_sp); vec4 s=vec4(0); vec2 g=vec2(cos(a),sin(a))*r+vec2(u_x,u_y)*.01*S; float e=.3/u_px*100./u_z; s=get(g+vec2(e,e*.4),u_e)+get(g+vec2(-e*.4,e),u_e)+get(g+vec2(-e,-e*.4),u_e)+get(g+vec2(e*.4,-e),u_e); o=s*.25;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Star of six",
+     "set": {}
+    },
+    {
+     "name": "Many mirrors",
+     "set": {
+      "n": 16,
+      "z": 70
+     }
+    },
+    {
+     "name": "Two halves",
+     "set": {
+      "n": 2,
+      "sp": 0
+     }
+    },
+    {
+     "name": "Slow mandala",
+     "set": {
+      "n": 10,
+      "sp": 5,
+      "z": 140
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ]
+  },
+  {
+   "type": "turb",
+   "name": "Turbulence",
+   "cat": "Distort",
+   "about": "Pushes the picture around with moving clouds. Good for liquid titles.",
+   "params": [
+    {
+     "k": "amt",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 500,
+     "def": 60
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 5,
+     "max": 1500,
+     "def": 190
+    },
+    {
+     "k": "det",
+     "label": "Detail",
+     "type": "num",
+     "min": 1,
+     "max": 6,
+     "def": 2
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 35
+    },
+    {
+     "k": "m",
+     "label": "Direction",
+     "type": "select",
+     "opts": [
+      "All directions",
+      "Sideways",
+      "Up and down",
+      "Swirl"
+     ],
+     "def": 0
+    },
+    {
+     "k": "flow",
+     "label": "Drift",
+     "type": "num",
+     "min": -400,
+     "max": 400,
+     "def": 0
+    },
+    {
+     "k": "pin",
+     "label": "Hold the borders",
+     "type": "bool",
+     "def": false,
+     "more": true
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 1,
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),p=P(),q=p/u_sz+vec2(u_seed*7.1,u_seed*3.3); float t=u_time*u_spd*.012; q.x-=u_time*u_flow*.004; int n=int(u_det+.5); vec2 d=vec2(fbm(q+vec2(t,0.),n)-fbm(q+vec2(31.-t,7.),n),fbm(q+vec2(17.,t+3.),n)-fbm(q+vec2(5.,47.-t),n))*1.5; if(u_m>.5&&u_m<1.5)d.y=0.; else if(u_m>1.5&&u_m<2.5)d.x=0.; else if(u_m>2.5){ float a=(d.x+d.y)*3.; d=vec2(cos(a),sin(a))*length(d); } if(u_pin>.5){ vec2 b=min(p,S-p); d*=smoothstep(0.,1.,clamp(min(b.x,b.y)/(u_amt*1.5+1.),0.,1.)); } o=get(p+d*u_amt,u_e);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Liquid",
+     "set": {}
+    },
+    {
+     "name": "Smoke",
+     "set": {
+      "amt": 170,
+      "sz": 120,
+      "det": 5,
+      "spd": 60
+     }
+    },
+    {
+     "name": "Nervous line",
+     "set": {
+      "amt": 9,
+      "sz": 22,
+      "det": 1,
+      "spd": 300
+     }
+    },
+    {
+     "name": "Flag",
+     "set": {
+      "m": 2,
+      "amt": 70,
+      "sz": 420,
+      "flow": 140,
+      "spd": 10
+     }
+    }
+   ],
+   "reach": [
+    [
+     "amt",
+     1
+    ]
+   ]
+  },
+  {
+   "type": "tile",
+   "name": "Repeat",
+   "cat": "Distort",
+   "about": "Shows the picture many times, side by side, still or moving.",
+   "params": [
+    {
+     "k": "s",
+     "label": "Size",
+     "type": "num",
+     "min": 3,
+     "max": 300,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "ox",
+     "label": "Move X",
+     "type": "num",
+     "min": -2000,
+     "max": 2000,
+     "def": 0
+    },
+    {
+     "k": "oy",
+     "label": "Move Y",
+     "type": "num",
+     "min": -2000,
+     "max": 2000,
+     "def": 0
+    },
+    {
+     "k": "sx",
+     "label": "Slide X",
+     "type": "num",
+     "min": -1000,
+     "max": 1000,
+     "def": 0
+    },
+    {
+     "k": "sy",
+     "label": "Slide Y",
+     "type": "num",
+     "min": -1000,
+     "max": 1000,
+     "def": 0
+    },
+    {
+     "k": "mi",
+     "label": "Mirror every other",
+     "type": "bool",
+     "def": true
+    },
+    {
+     "k": "br",
+     "label": "Shift rows",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "gap",
+     "label": "Gap",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "unit": "%",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),q=rot(radians(u_a))*(P()-S*.5); q=q*100./u_s+S*.5-vec2(u_ox,u_oy)-vec2(u_sx,u_sy)*u_time; vec2 b=q/S; float row=floor(b.y); b.x+=row*u_br*.01; vec2 i=floor(b),f=b-i; float g=1.-u_gap*.009; vec2 h=(f-.5)/g+.5; vec2 e=clamp(min(h,1.-h)*S*g*u_s*.01*u_px+.5,0.,1.); if(u_gap<.5)e=vec2(1.); if(u_mi>.5) h=mix(h,1.-h,mod(i,2.)); float k=100./u_s; vec4 s=vec4(0); if(k>1.2){ vec2 st=vec2(k)/u_px*.25; for(int y=0;y<4;y++)for(int x=0;x<4;x++) s+=get(h*S+(vec2(x,y)-1.5)*st,1.); s/=16.; } else s=get(h*S,1.); o=s*e.x*e.y;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Four pictures",
+     "set": {}
+    },
+    {
+     "name": "Wall of screens",
+     "set": {
+      "s": 20,
+      "mi": false,
+      "gap": 6
+     }
+    },
+    {
+     "name": "Endless slide",
+     "set": {
+      "s": 60,
+      "sx": 260,
+      "mi": false
+     }
+    },
+    {
+     "name": "Bricks",
+     "set": {
+      "s": 25,
+      "br": 50,
+      "mi": false,
+      "gap": 3
+     }
+    },
+    {
+     "name": "Fill the edges",
+     "set": {
+      "s": 80
+     }
+    }
+   ]
+  },
+  {
+   "type": "magnify",
+   "name": "Magnifier",
+   "cat": "Distort",
+   "about": "A lens that enlarges one spot. Good for screen recordings.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Look at X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Look at Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "z",
+     "label": "Zoom",
+     "type": "num",
+     "min": 100,
+     "max": 1000,
+     "def": 220,
+     "unit": "%"
+    },
+    {
+     "k": "R",
+     "label": "Size",
+     "type": "num",
+     "min": 20,
+     "max": 1500,
+     "def": 210
+    },
+    {
+     "k": "dx",
+     "label": "Move lens X",
+     "type": "num",
+     "min": -1500,
+     "max": 1500,
+     "def": 0
+    },
+    {
+     "k": "dy",
+     "label": "Move lens Y",
+     "type": "num",
+     "min": -1500,
+     "max": 1500,
+     "def": 0
+    },
+    {
+     "k": "sh",
+     "label": "Shape",
+     "type": "select",
+     "opts": [
+      "Circle",
+      "Rounded box"
+     ],
+     "def": 0
+    },
+    {
+     "k": "bw",
+     "label": "Border",
+     "type": "num",
+     "min": 0,
+     "max": 60,
+     "def": 7
+    },
+    {
+     "k": "bc",
+     "label": "Border color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "sd",
+     "label": "Shadow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "dim",
+     "label": "Darken the rest",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "cv",
+     "label": "Glass curve",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 15,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 c=vec2(u_x,u_y)*.01*SZ(),q=P()-c-vec2(u_dx,u_dy); float d=len(q),aa=1./u_px; vec4 b=texture(u_tex,v_uv); b.rgb*=1.-u_dim*.009; float s=exp(-max(len(q-vec2(0.,u_R*.05))-u_R,0.)/(u_R*.16+1.))*u_sd*.0085; b.rgb*=1.-s*step(u_R,d); float k=d/u_R; vec4 m=get(c+q*100./u_z*(1.-u_cv*.003*(1.-k*k)),1.); float e=smoothstep(aa,-aa,d-u_R); float r=smoothstep(aa,-aa,abs(d-u_R+u_bw*.5)-u_bw*.5)*step(.01,u_bw); o=mix(b,m,e); o=mix(o,vec4(u_bc,1.),r);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Magnifying glass",
+     "set": {}
+    },
+    {
+     "name": "Detail box",
+     "set": {
+      "sh": 1,
+      "dx": 420,
+      "dy": -160,
+      "R": 230
+     }
+    },
+    {
+     "name": "Focus",
+     "set": {
+      "z": 130,
+      "dim": 70,
+      "bw": 0,
+      "R": 280
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "R",
+     "ring": true
+    }
+   ],
+   "fns": [
+    "float len(vec2 q){ if(u_sh<.5) return length(q); vec2 e=abs(q)-u_R*.82; return length(max(e,0.))+min(max(e.x,e.y),0.)+u_R*.82; }"
+   ]
+  },
+  {
+   "type": "planet",
+   "name": "Tiny planet",
+   "cat": "Distort",
+   "about": "Rolls the picture up into a small world, or a tunnel.",
+   "params": [
+    {
+     "k": "m",
+     "label": "Form",
+     "type": "select",
+     "opts": [
+      "Planet",
+      "Tunnel"
+     ],
+     "def": 0
+    },
+    {
+     "k": "z",
+     "label": "Size",
+     "type": "num",
+     "min": 10,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Turn",
+     "type": "num",
+     "min": -720,
+     "max": 720,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sp",
+     "label": "Turn by itself",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°/s"
+    },
+    {
+     "k": "be",
+     "label": "Bend",
+     "type": "num",
+     "min": 20,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(); vec4 s=vec4(0); for(int k=0;k<4;k++){ vec2 g=(vec2(float(k/2),float(k%2))-.5)*.5/u_px; vec2 q=(P()+g-vec2(u_x,u_y)*.01*S)/(S.y*.5*u_z*.01); float r=length(q),a=atan(q.y,q.x)/6.2831853+.25-(u_a+u_time*u_sp)/360.; a=1.-abs(1.-mod(a*2.,2.)); float v=pow(r,100./u_be)*.62; v=u_m<.5?1.-v:.38/max(v+.12,.05)*.6; if(u_m>.5) v=1.-abs(1.-mod(v,2.)); s+=get(vec2(a,clamp(v,0.,1.))*S,1.); } o=s*.25;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Planet",
+     "set": {}
+    },
+    {
+     "name": "Tunnel",
+     "set": {
+      "m": 1
+     }
+    },
+    {
+     "name": "Rolling world",
+     "set": {
+      "sp": 20,
+      "z": 80
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ]
+  },
+  {
+   "type": "slices",
+   "name": "Slices",
+   "cat": "Distort",
+   "about": "Cuts the picture into strips and pushes them apart. Animate the distance to reveal a clip.",
+   "params": [
+    {
+     "k": "n",
+     "label": "Strips",
+     "type": "num",
+     "min": 2,
+     "max": 200,
+     "def": 12
+    },
+    {
+     "k": "amt",
+     "label": "Distance",
+     "type": "num",
+     "min": -3000,
+     "max": 3000,
+     "def": 90
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "m",
+     "label": "Order",
+     "type": "select",
+     "opts": [
+      "Random",
+      "Alternating",
+      "Stairs",
+      "Wave"
+     ],
+     "def": 0
+    },
+    {
+     "k": "spd",
+     "label": "Changes per second",
+     "type": "num",
+     "min": 0,
+     "max": 30,
+     "def": 0
+    },
+    {
+     "k": "wv",
+     "label": "Wave speed",
+     "type": "num",
+     "min": -300,
+     "max": 300,
+     "def": 60,
+     "more": true
+    },
+    {
+     "k": "gap",
+     "label": "Gap",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 1,
+     "more": true
+    },
+    {
+     "k": "e",
+     "label": "Edges",
+     "type": "select",
+     "opts": [
+      "Transparent",
+      "Stretch",
+      "Mirror",
+      "Repeat"
+     ],
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec2 S=SZ(),d=way(u_a),n=vec2(-d.y,d.x),p=P(); float L=abs(n.x)*S.x+abs(n.y)*S.y; float y=(dot(p-S*.5,n)/L+.5)*u_n,i=floor(y),f=fract(y); float t=floor(u_time*u_spd); float k=u_m<.5?h1(i*1.7+t*13.+u_seed*5.)*2.-1.:u_m<1.5?mod(i,2.)*2.-1.:u_m<2.5?(i+.5)/u_n*2.-1.:sin(i*.55+u_time*u_wv*.05); float aa=u_n/(L*u_px); float e=u_gap<.5?1.:smoothstep(0.,aa,f-u_gap*.005)*smoothstep(0.,aa,1.-u_gap*.005-f); o=get(p-d*k*u_amt,u_e)*e;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Digital strips",
+     "set": {
+      "n": 40,
+      "amt": 70,
+      "spd": 8
+     }
+    },
+    {
+     "name": "Doors",
+     "set": {
+      "n": 2,
+      "m": 1,
+      "amt": 300
+     }
+    },
+    {
+     "name": "Venetian wave",
+     "set": {
+      "m": 3,
+      "n": 30,
+      "amt": 60
+     }
+    },
+    {
+     "name": "Diagonal cut",
+     "set": {
+      "a": 35,
+      "n": 8,
+      "m": 1,
+      "amt": 120,
+      "gap": 6
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a"
+    }
+   ]
+  },
+  {
+   "type": "tones",
+   "name": "Gradient map",
+   "cat": "Color",
+   "about": "Replaces dark, middle and bright tones with colors of your choice.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Dark",
+     "type": "color",
+     "def": "#170726"
+    },
+    {
+     "k": "b",
+     "label": "Darker middle",
+     "type": "color",
+     "def": "#8a1d5c"
+    },
+    {
+     "k": "c",
+     "label": "Brighter middle",
+     "type": "color",
+     "def": "#f4793b"
+    },
+    {
+     "k": "d",
+     "label": "Bright",
+     "type": "color",
+     "def": "#ffeeb8"
+    },
+    {
+     "k": "p",
+     "label": "Darker middle at",
+     "type": "num",
+     "min": 1,
+     "max": 99,
+     "def": 33,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "q",
+     "label": "Brighter middle at",
+     "type": "num",
+     "min": 1,
+     "max": 99,
+     "def": 66,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "con",
+     "label": "Contrast",
+     "type": "num",
+     "min": -100,
+     "max": 200,
+     "def": 10
+    },
+    {
+     "k": "sh",
+     "label": "Brightness",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "keep",
+     "label": "Keep brightness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 r=un(c); float l0=luma(r),l=clamp((l0-.5+u_sh*.005)*(1.+u_con*.01)+.5,0.,1.); float p=min(u_p,u_q)*.01,q=max(max(u_p,u_q)*.01,p+.005); vec3 k=l<p?mix(u_a,u_b,l/p):l<q?mix(u_b,u_c,(l-p)/(q-p)):mix(u_c,u_d,(l-q)/max(1.-q,.005)); vec3 z=clamp(k*(l0+.02)/(luma(k)+.02),0.,1.); o=vec4(mix(k,z,u_keep*.01)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Sunset",
+     "set": {}
+    },
+    {
+     "name": "Night blue",
+     "set": {
+      "a": "#050b1e",
+      "b": "#123a6b",
+      "c": "#5aa0c8",
+      "d": "#f3fbff"
+     }
+    },
+    {
+     "name": "Vaporwave",
+     "set": {
+      "a": "#180a3c",
+      "b": "#7a1fa2",
+      "c": "#ff5fa2",
+      "d": "#7ff3ff"
+     }
+    },
+    {
+     "name": "Forest",
+     "set": {
+      "a": "#0b1710",
+      "b": "#2f5b3a",
+      "c": "#b5b35c",
+      "d": "#fdf6d8"
+     }
+    },
+    {
+     "name": "Chocolate",
+     "set": {
+      "a": "#140c08",
+      "b": "#5a3420",
+      "c": "#c79a6b",
+      "d": "#fff4e0"
+     }
+    }
+   ]
+  },
+  {
+   "type": "recolor",
+   "name": "Replace color",
+   "cat": "Color",
+   "about": "Turns one color of the picture into another. Light and shadow stay.",
+   "params": [
+    {
+     "k": "k",
+     "label": "This color",
+     "type": "color",
+     "def": "#2f6fd0",
+     "pick": true
+    },
+    {
+     "k": "to",
+     "label": "Becomes",
+     "type": "color",
+     "def": "#d8344a"
+    },
+    {
+     "k": "tol",
+     "label": "Range",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "view",
+     "label": "View",
+     "type": "select",
+     "opts": [
+      "Result",
+      "Chosen area"
+     ],
+     "def": 0
+    },
+    {
+     "k": "sa",
+     "label": "Color",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "li",
+     "label": "Brightness",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 p=un(c); float m=near(p,u_k); vec3 a=toHsv(p),b=toHsv(u_to),k=toHsv(u_k); float s=clamp(a.y*(b.y+.02)/(k.y+.02)*u_sa*.01,0.,1.),v=clamp(a.z*mix(1.,(b.z+.1)/(k.z+.1),.75)+u_li*.005,0.,1.); vec3 q=v*mix(vec3(1.),clamp(abs(fract(b.x+vec3(0.,.66667,.33333))*6.-3.)-1.,0.,1.),s); o=u_view>.5?vec4(vec3(m)*c.a,c.a):vec4(mix(p,q,m)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Blue to red",
+     "set": {}
+    },
+    {
+     "name": "Green to autumn",
+     "set": {
+      "k": "#4d8a35",
+      "to": "#d8862a",
+      "tol": 38
+     }
+    },
+    {
+     "name": "Sky to pink",
+     "set": {
+      "k": "#7fb2e0",
+      "to": "#f3a3c4",
+      "tol": 35
+     }
+    }
+   ],
+   "fns": [
+    "float near(vec3 p,vec3 k){ vec3 a=toHsv(p),b=toHsv(k); float h=abs(fract(a.x-b.x+.5)-.5)*2.,g=min(b.y*3.,1.); float d=h*1.6*g+abs(a.y-b.y)*mix(.9,.22,g)+abs(a.z-b.z)*mix(.8,.16,g)+(1.-smoothstep(.05,.3,a.y*min(a.z*1.6,1.)))*g*.75; return 1.-smoothstep(u_tol*.008,u_tol*.008+u_so*.008+.002,d); }"
+   ]
+  },
+  {
+   "type": "keepcol",
+   "name": "Keep one color",
+   "cat": "Color",
+   "about": "Everything turns gray, except one color.",
+   "params": [
+    {
+     "k": "k",
+     "label": "Color to keep",
+     "type": "color",
+     "def": "#d2302c",
+     "pick": true
+    },
+    {
+     "k": "tol",
+     "label": "Range",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 30
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "rest",
+     "label": "Color of the rest",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "up",
+     "label": "Strengthen the color",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 20
+    },
+    {
+     "k": "inv",
+     "label": "The other way round",
+     "type": "bool",
+     "def": false
+    },
+    {
+     "k": "view",
+     "label": "View",
+     "type": "select",
+     "opts": [
+      "Result",
+      "Chosen area"
+     ],
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "li",
+     "label": "Brightness of the rest",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 p=un(c); float m=near(p,u_k); if(u_inv>.5)m=1.-m; float l=luma(p); vec3 g=clamp(mix(vec3(l),p,u_rest*.01)*(1.+u_li*.008),0.,1.),q=clamp(l+(p-l)*(1.+u_up*.01),0.,1.); o=u_view>.5?vec4(vec3(m)*c.a,c.a):vec4(mix(g,q,m)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Only red",
+     "set": {}
+    },
+    {
+     "name": "Only blue",
+     "set": {
+      "k": "#2f6fd0"
+     }
+    },
+    {
+     "name": "Only yellow",
+     "set": {
+      "k": "#f2c21d"
+     }
+    },
+    {
+     "name": "Remove a color",
+     "set": {
+      "inv": true,
+      "rest": 0
+     }
+    }
+   ],
+   "fns": [
+    "float near(vec3 p,vec3 k){ vec3 a=toHsv(p),b=toHsv(k); float h=abs(fract(a.x-b.x+.5)-.5)*2.,g=min(b.y*3.,1.); float d=h*1.6*g+abs(a.y-b.y)*mix(.9,.22,g)+abs(a.z-b.z)*mix(.8,.16,g)+(1.-smoothstep(.05,.3,a.y*min(a.z*1.6,1.)))*g*.75; return 1.-smoothstep(u_tol*.008,u_tol*.008+u_so*.008+.002,d); }"
+   ]
+  },
+  {
+   "type": "split",
+   "name": "Split toning",
+   "cat": "Color",
+   "about": "One tint for the shadows and another for the bright parts.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Shadows",
+     "type": "color",
+     "def": "#1c5d8f"
+    },
+    {
+     "k": "as",
+     "label": "Strength in shadows",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "b",
+     "label": "Bright parts",
+     "type": "color",
+     "def": "#ffb067"
+    },
+    {
+     "k": "bs",
+     "label": "Strength in bright parts",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "bal",
+     "label": "Balance",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "keep",
+     "label": "Keep brightness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 80,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 p=un(c); float l=luma(p),t=smoothstep(.12,.88,clamp(l+u_bal*.004,0.,1.)); vec3 a=u_a-luma(u_a),b=u_b-luma(u_b); vec3 q=p+a*u_as*.0075*(1.-t)*smoothstep(-.12,.3,l)+b*u_bs*.0075*t*smoothstep(1.15,.7,l); q=mix(q+(luma(u_a)-.35)*u_as*.002*(1.-t)+(luma(u_b)-.6)*u_bs*.002*t,q-luma(q)+l,u_keep*.01); o=vec4(clamp(q,0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Cinema",
+     "set": {}
+    },
+    {
+     "name": "Cold and pink",
+     "set": {
+      "a": "#23306e",
+      "b": "#ff9fb0"
+     }
+    },
+    {
+     "name": "Old print",
+     "set": {
+      "a": "#3b4a2a",
+      "b": "#ffe2a0",
+      "bs": 60
+     }
+    },
+    {
+     "name": "Moonlight",
+     "set": {
+      "a": "#0e2a66",
+      "b": "#bcd8ff"
+     }
+    }
+   ]
+  },
+  {
+   "type": "chmix",
+   "name": "Channel mixer",
+   "cat": "Color",
+   "about": "Mixes red, green and blue anew. For infrared looks and exact black and white.",
+   "params": [
+    {
+     "k": "rr",
+     "label": "Red from red",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "rg",
+     "label": "Red from green",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "rb",
+     "label": "Red from blue",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "gr",
+     "label": "Green from red",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "gg",
+     "label": "Green from green",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "gb",
+     "label": "Green from blue",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "br",
+     "label": "Blue from red",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "bg",
+     "label": "Blue from green",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0,
+     "unit": "%"
+    },
+    {
+     "k": "bb",
+     "label": "Blue from blue",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "mono",
+     "label": "Black and white",
+     "type": "bool",
+     "def": false
+    },
+    {
+     "k": "keep",
+     "label": "Keep brightness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 p=un(c),q=vec3(dot(p,vec3(u_rr,u_rg,u_rb)),dot(p,vec3(u_gr,u_gg,u_gb)),dot(p,vec3(u_br,u_bg,u_bb)))*.01; if(u_mono>.5) q=vec3(q.r); q=max(q,0.); q=mix(q,q*(luma(p)+.01)/(luma(q)+.01),u_keep*.01); o=vec4(clamp(q,0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Swap red and blue",
+     "set": {
+      "rr": 0,
+      "rb": 100,
+      "br": 100,
+      "bb": 0
+     }
+    },
+    {
+     "name": "Infrared",
+     "set": {
+      "rr": -20,
+      "rg": 150,
+      "rb": -30,
+      "gr": 20,
+      "gg": 60,
+      "gb": 20,
+      "br": 10,
+      "bg": 20,
+      "bb": 70
+     }
+    },
+    {
+     "name": "Orange and teal",
+     "set": {
+      "rr": 120,
+      "rg": -10,
+      "rb": -10,
+      "gr": 5,
+      "gg": 80,
+      "gb": 15,
+      "br": -15,
+      "bg": 45,
+      "bb": 70
+     }
+    },
+    {
+     "name": "Dark sky",
+     "set": {
+      "mono": true,
+      "rr": 140,
+      "rg": 10,
+      "rb": -50
+     }
+    }
+   ]
+  },
+  {
+   "type": "cycle",
+   "name": "Color cycle",
+   "cat": "Color",
+   "about": "Colors wander through the rainbow, over time or across the picture.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Shift",
+     "type": "num",
+     "min": -360,
+     "max": 360,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sp",
+     "label": "Speed",
+     "type": "num",
+     "min": -720,
+     "max": 720,
+     "def": 90,
+     "unit": "°/s"
+    },
+    {
+     "k": "w",
+     "label": "Rainbow across",
+     "type": "num",
+     "min": -1440,
+     "max": 1440,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "an",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sat",
+     "label": "Color",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 110,
+     "unit": "%"
+    },
+    {
+     "k": "tint",
+     "label": "Paint gray areas",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec3 p=un(c); vec2 b=P()/SZ()-.5; float t=(u_a+u_time*u_sp+dot(b,way(u_an))*u_w)/360.; float l=luma(p); vec3 q=turnHue(p,t*6.2831853); float m=luma(q); q=m+(q-m)*u_sat*.01; q=mix(q,l*(spec(t)*.85+.35)*1.15,u_tint*.01); o=vec4(clamp(q,0.,1.)*c.a,c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Slow change",
+     "set": {
+      "sp": 30
+     }
+    },
+    {
+     "name": "Rainbow title",
+     "set": {
+      "w": 360,
+      "tint": 100,
+      "sp": 120
+     }
+    },
+    {
+     "name": "Disco",
+     "set": {
+      "sp": 540,
+      "sat": 180
+     }
+    },
+    {
+     "name": "One fixed shift",
+     "set": {
+      "sp": 0,
+      "a": 120
+     }
+    }
+   ]
+  },
+  {
+   "type": "echo",
+   "name": "Echo",
+   "cat": "Motion",
+   "about": "Repeats earlier moments of the clip, as a trail behind everything that moves.",
+   "params": [
+    {
+     "k": "n",
+     "label": "Copies",
+     "type": "num",
+     "min": 1,
+     "max": 24,
+     "def": 6
+    },
+    {
+     "k": "gap",
+     "label": "Distance in time",
+     "type": "num",
+     "min": 0.1,
+     "max": 60,
+     "def": 3,
+     "step": 0.5,
+     "unit": "fr"
+    },
+    {
+     "k": "fade",
+     "label": "Fade",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "m",
+     "label": "Copies are",
+     "type": "select",
+     "opts": [
+      "Behind",
+      "In front",
+      "Lighter parts win",
+      "Added up",
+      "Averaged (motion blur)",
+      "Darker parts win"
+     ],
+     "def": 2
+    },
+    {
+     "k": "tint",
+     "label": "Tint",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "ta",
+     "label": "Tint strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "dx",
+     "label": "Move X per copy",
+     "type": "num",
+     "min": -300,
+     "max": 300,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "dy",
+     "label": "Move Y per copy",
+     "type": "num",
+     "min": -300,
+     "max": 300,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "z",
+     "label": "Size per copy",
+     "type": "num",
+     "min": 50,
+     "max": 150,
+     "def": 100,
+     "step": 0.5,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "ro",
+     "label": "Turn per copy",
+     "type": "num",
+     "min": -90,
+     "max": 90,
+     "def": 0,
+     "step": 0.5,
+     "unit": "°",
+     "more": true
+    },
+    {
+     "k": "hu",
+     "label": "Color shift per copy",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°",
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); float i=u_dir.x; vec2 S=SZ(),q=P()-S*.5-vec2(u_dx,u_dy)*i; q=rot(radians(u_ro)*i)*q/pow(u_z*.01,i); vec2 v=uvOf(q+S*.5); vec2 e=step(vec2(0.),v)*step(v,vec2(1.)); vec4 d=texture(u_orig,v)*e.x*e.y; if(u_hu!=0.) d.rgb=turnHue(d.rgb,radians(u_hu)*i); d.rgb=mix(d.rgb,u_tint*(luma(d.rgb)*.6+.4*d.a),u_ta*.01);",
+      "float w=pow(1.-u_fade*.0095,i),k=1.-u_fade*.0095; if(u_m<.5) o=c+d*w*(1.-c.a); else if(u_m<1.5) o=d*w*.8+c*(1.-d.a*w*.8); else if(u_m<2.5) o=max(c,d*w); else if(u_m<3.5) o=vec4(min(c.rgb+d.rgb*w,vec3(1.5)),max(c.a,d.a*w)); else if(u_m<4.5){ float s=abs(k-1.)<.001?i+1.:(1.-pow(k,i+1.))/(1.-k); o=mix(c,d,w/s); } else { vec4 x=mix(vec4(d.a),d,w); x.a=d.a; o=vec4(min(c.rgb,x.rgb),max(c.a,x.a)); }"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Trail behind a cut-out",
+     "set": {
+      "m": 0
+     }
+    },
+    {
+     "name": "Light trails",
+     "set": {
+      "m": 2,
+      "n": 12,
+      "gap": 2,
+      "fade": 20
+     }
+    },
+    {
+     "name": "Smooth motion",
+     "set": {
+      "m": 4,
+      "n": 5,
+      "gap": 1,
+      "fade": 0
+     }
+    },
+    {
+     "name": "Ghosts",
+     "set": {
+      "m": 1,
+      "n": 4,
+      "gap": 6,
+      "fade": 50
+     }
+    },
+    {
+     "name": "Rainbow behind a cut-out",
+     "set": {
+      "m": 0,
+      "n": 12,
+      "gap": 2,
+      "hu": 30,
+      "ta": 0,
+      "fade": 15
+     }
+    },
+    {
+     "name": "Tunnel",
+     "set": {
+      "m": 1,
+      "n": 16,
+      "gap": 1,
+      "z": 88,
+      "fade": 5
+     }
+    }
+   ],
+   "heavy": true,
+   "past": "echo"
+  },
+  {
+   "type": "hold",
+   "name": "Stop motion",
+   "cat": "Motion",
+   "about": "Shows fewer pictures per second, repeats short moments, or jumps at random.",
+   "params": [
+    {
+     "k": "how",
+     "label": "Way",
+     "type": "select",
+     "opts": [
+      "Hold each picture",
+      "Repeat short moments",
+      "Jump at random"
+     ],
+     "def": 0
+    },
+    {
+     "k": "rate",
+     "label": "Pictures or moments per second",
+     "type": "num",
+     "min": 0.5,
+     "max": 30,
+     "def": 8,
+     "step": 0.5
+    },
+    {
+     "k": "turns",
+     "label": "Repeats",
+     "type": "num",
+     "min": 1,
+     "max": 16,
+     "def": 3
+    },
+    {
+     "k": "far",
+     "label": "Jump distance",
+     "type": "num",
+     "min": 0,
+     "max": 3000,
+     "def": 300,
+     "unit": "ms"
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 1,
+     "more": true
+    }
+   ],
+   "passes": [],
+   "presets": [
+    {
+     "name": "Clay animation",
+     "set": {
+      "rate": 12
+     }
+    },
+    {
+     "name": "Slide show",
+     "set": {
+      "rate": 2
+     }
+    },
+    {
+     "name": "Stutter",
+     "set": {
+      "how": 1,
+      "rate": 5,
+      "turns": 3
+     }
+    },
+    {
+     "name": "Nervous cut",
+     "set": {
+      "how": 2,
+      "rate": 10,
+      "far": 400
+     }
+    }
+   ],
+   "past": "hold"
+  },
+  {
+   "type": "strobe",
+   "name": "Strobe",
+   "cat": "Motion",
+   "about": "Flashes on and off in a rhythm. Fast flashing can harm people with epilepsy.",
+   "params": [
+    {
+     "k": "rate",
+     "label": "Flashes per second",
+     "type": "num",
+     "min": 0.1,
+     "max": 30,
+     "def": 3,
+     "step": 0.1
+    },
+    {
+     "k": "on",
+     "label": "Length of a flash",
+     "type": "num",
+     "min": 1,
+     "max": 99,
+     "def": 30,
+     "unit": "%"
+    },
+    {
+     "k": "m",
+     "label": "Flash",
+     "type": "select",
+     "opts": [
+      "White",
+      "Black",
+      "Color",
+      "Invert",
+      "Nothing (see-through)",
+      "Brighter"
+     ],
+     "def": 0
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#ff2a55"
+    },
+    {
+     "k": "amt",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 85
+    },
+    {
+     "k": "so",
+     "label": "Fade out",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60
+    },
+    {
+     "k": "rnd",
+     "label": "Irregular",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); float t=u_time*u_rate,i=floor(t+1e-4),f=t-i; f-=h1(i+3.)*u_rnd*.01*(1.-u_on*.01); float k=f<0.?0.:step(f,u_on*.01)*(1.-u_so*.01*clamp(f/(u_on*.01),0.,1.)); if(h1(i+9.)*160.<u_rnd) k=0.; k*=u_amt*.01; if(u_m<.5) o=vec4(mix(c.rgb,vec3(c.a),k),c.a); else if(u_m<1.5) o=vec4(c.rgb*(1.-k),c.a); else if(u_m<2.5) o=vec4(mix(c.rgb,u_col*c.a,k),c.a); else if(u_m<3.5) o=vec4(mix(c.rgb,c.a-min(c.rgb,vec3(c.a)),k),c.a); else if(u_m<4.5) o=c*(1.-k); else o=vec4(min(c.rgb*(1.+k*2.),vec3(c.a)),c.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Camera flashes",
+     "set": {
+      "rate": 2,
+      "rnd": 70,
+      "on": 18,
+      "so": 100
+     }
+    },
+    {
+     "name": "Club light",
+     "set": {
+      "rate": 6,
+      "m": 1,
+      "on": 50,
+      "so": 0,
+      "amt": 100
+     }
+    },
+    {
+     "name": "Broken lamp",
+     "set": {
+      "rate": 9,
+      "m": 1,
+      "rnd": 80,
+      "so": 20,
+      "amt": 70,
+      "on": 40
+     }
+    },
+    {
+     "name": "Slow pulse",
+     "set": {
+      "rate": 1,
+      "m": 5,
+      "on": 99,
+      "so": 100,
+      "amt": 40
+     }
+    }
+   ]
+  },
+  {
+   "type": "pulse",
+   "name": "Beat pulse",
+   "cat": "Motion",
+   "about": "Zooms, shakes and flashes in the tempo of the music.",
+   "params": [
+    {
+     "k": "bpm",
+     "label": "Beats per minute",
+     "type": "num",
+     "min": 30,
+     "max": 240,
+     "def": 120,
+     "step": 0.5
+    },
+    {
+     "k": "off",
+     "label": "First beat",
+     "type": "num",
+     "min": -1000,
+     "max": 1000,
+     "def": 0,
+     "unit": "ms"
+    },
+    {
+     "k": "ev",
+     "label": "On",
+     "type": "select",
+     "opts": [
+      "Every beat",
+      "Every 2nd beat",
+      "Every 4th beat",
+      "Twice per beat"
+     ],
+     "def": 0
+    },
+    {
+     "k": "z",
+     "label": "Zoom",
+     "type": "num",
+     "min": -50,
+     "max": 100,
+     "def": 9,
+     "unit": "%"
+    },
+    {
+     "k": "fl",
+     "label": "Flash",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 18
+    },
+    {
+     "k": "rgb",
+     "label": "Color split",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 8
+    },
+    {
+     "k": "sh",
+     "label": "Shake",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "ro",
+     "label": "Turn",
+     "type": "num",
+     "min": -45,
+     "max": 45,
+     "def": 0,
+     "step": 0.5,
+     "unit": "°"
+    },
+    {
+     "k": "de",
+     "label": "Fade out",
+     "type": "num",
+     "min": 1,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "bl",
+     "label": "Zoom blur",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25,
+     "more": true
+    },
+    {
+     "k": "sat",
+     "label": "Color burst",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "float n=u_ev<.5?1.:u_ev<1.5?2.:u_ev<2.5?4.:.5; float t=(u_time-u_off*.001)*u_bpm/60./n; float f=fract(t+1e-4)*n,k=exp(-f*(9.5-u_de*.085))*step(0.,t+1e-3); vec2 S=SZ(),q=P()-S*.5; float i=floor(t+1e-4); q+=vec2(sin(f*47.+i*3.),cos(f*39.+i*5.))*k*u_sh*.35; q=rot(-radians(u_ro)*k*(mod(i,2.)*2.-1.))*q; float z=1./(1.+u_z*.01*k); vec4 s=vec4(0); float d=u_rgb*.0012*k; for(int j=0;j<16;j++){ float g=z*(1.-float(j)/16.*u_bl*.0022*k); vec2 a=q*g; vec4 m=get(a+S*.5,2.); s+=vec4(u_rgb<.5?m.r:get(a*(1.-d)+S*.5,2.).r,m.g,u_rgb<.5?m.b:get(a*(1.+d)+S*.5,2.).b,m.a); } s/=16.; float l=luma(s.rgb); s.rgb=max(l+(s.rgb-l)*(1.+u_sat*.01*k),0.); o=vec4(mix(s.rgb,vec3(s.a),u_fl*.01*k*.8),s.a);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Dance",
+     "set": {
+      "z": 12,
+      "fl": 25
+     }
+    },
+    {
+     "name": "Heavy bass",
+     "set": {
+      "z": 18,
+      "sh": 35,
+      "rgb": 25,
+      "de": 60
+     }
+    },
+    {
+     "name": "Gentle",
+     "set": {
+      "z": 4,
+      "fl": 0,
+      "rgb": 0,
+      "de": 80
+     }
+    },
+    {
+     "name": "Only flashes",
+     "set": {
+      "z": 0,
+      "rgb": 0,
+      "bl": 0,
+      "fl": 60
+     }
+    },
+    {
+     "name": "Head shake",
+     "set": {
+      "ro": 5,
+      "z": 6,
+      "fl": 0
+     }
+    }
+   ]
+  },
+  {
+   "type": "rain",
+   "name": "Rain",
+   "cat": "Generate",
+   "about": "Falling rain in several layers.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "len",
+     "label": "Drop length",
+     "type": "num",
+     "min": 2,
+     "max": 400,
+     "def": 90
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 10,
+     "max": 400,
+     "def": 130
+    },
+    {
+     "k": "a",
+     "label": "Wind",
+     "type": "num",
+     "min": -60,
+     "max": 60,
+     "def": 8,
+     "unit": "°"
+    },
+    {
+     "k": "w",
+     "label": "Drop width",
+     "type": "num",
+     "min": 0.3,
+     "max": 8,
+     "def": 1.5,
+     "step": 0.1
+    },
+    {
+     "k": "op",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 42
+    },
+    {
+     "k": "mist",
+     "label": "Mist",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 22
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#dfeaf5"
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 8,
+     "def": 5,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),p=P()-S*.5; p=rot(-radians(u_a))*p; float s=0.; int n=int(u_dep+.5); for(int i=0;i<8;i++){ if(i>=n) break; float f=float(i),z=1.+f*.55; vec2 q=p*z; float W=46.,H=u_len*3.4+120.; float cx=floor(q.x/W); float ox=h1(cx+f*71.); q.y+=ox*H*7.-u_time*u_spd*13.*(1.+.25*h1(cx+f*13.)); float cy=floor(q.y/H); vec2 r=h2(vec2(cx+f*31.,cy)); if(r.y*100.>u_den*1.15) continue; vec2 d=vec2(q.x-(cx+.15+.7*r.x)*W,q.y-(cy+.5)*H); float L=u_len*(.6+.7*r.y*100./max(u_den,1.)*.5); float w=u_w*.5*z*.8+.35/u_px; float y=(d.y+L*.5)/L; float k=smoothstep(w+.8,w*.2,abs(d.x))*smoothstep(0.,.75,y)*smoothstep(1.,.96,y)*step(0.,y)*step(y,1.); s+=k*(1.-f*.09); } float m=u_mist*.0055*(.65+.5*fbm(P()*.0032+vec2(u_time*.12,-u_time*.05),4)); c=lay(c,u_col*.82,m*c.a); o=lay(c,u_col,min(s,1.2)*u_op*.0105);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Light rain",
+     "set": {
+      "den": 30,
+      "op": 32,
+      "mist": 10,
+      "len": 60
+     }
+    },
+    {
+     "name": "Downpour",
+     "set": {
+      "den": 100,
+      "dep": 8,
+      "spd": 190,
+      "len": 150,
+      "mist": 45,
+      "op": 50
+     }
+    },
+    {
+     "name": "Storm",
+     "set": {
+      "den": 90,
+      "a": 32,
+      "spd": 230,
+      "len": 170,
+      "mist": 40
+     }
+    },
+    {
+     "name": "Slow drops",
+     "set": {
+      "den": 35,
+      "spd": 25,
+      "len": 14,
+      "w": 2.5,
+      "mist": 5
+     }
+    }
+   ]
+  },
+  {
+   "type": "snow",
+   "name": "Snow",
+   "cat": "Generate",
+   "about": "Snowflakes that drift down, near and far.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50
+    },
+    {
+     "k": "sz",
+     "label": "Flake size",
+     "type": "num",
+     "min": 1,
+     "max": 80,
+     "def": 8,
+     "step": 0.5
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 42
+    },
+    {
+     "k": "wind",
+     "label": "Wind",
+     "type": "num",
+     "min": -300,
+     "max": 300,
+     "def": 14
+    },
+    {
+     "k": "sway",
+     "label": "Sway",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "op",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 88
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#ffffff",
+     "more": true
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 10,
+     "def": 7,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P(); float s=0.; int n=int(u_dep+.5); for(int i=0;i<10;i++){ if(i>=n) break; float f=float(i),z=.6+f*.42; vec2 q=p*z; float g=max(u_sz*7.,90.); q-=vec2(u_time*u_wind*6.*(1.+f*.07),u_time*u_spd*6.*(1.+.12*sin(f*2.)))+f*vec2(131.,57.); q.x+=sin(q.y*.011+f*2.+u_time*.7)*u_sway*.35; vec2 b=floor(q/g); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=b+vec2(x,y); vec2 r=h2(e+f*17.); if(hash(e*1.7+f*9.)*100.>u_den) continue; vec2 d=q-(e+.2+.6*r)*g-vec2(sin(u_time*(1.+r.x)+r.y*9.),cos(u_time*.8+r.x*9.))*u_sway*.08; float R=u_sz*(.45+.75*r.y); s=max(s,smoothstep(R,R*(1.-u_so*.0095)-.3,length(d))*(1.-f*.055)*(.65+.35*r.x)); } } o=lay(c,u_col,s*u_op*.01);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Quiet snowfall",
+     "set": {
+      "spd": 25,
+      "wind": 5
+     }
+    },
+    {
+     "name": "Blizzard",
+     "set": {
+      "den": 95,
+      "dep": 10,
+      "spd": 90,
+      "wind": 190,
+      "sz": 6
+     }
+    },
+    {
+     "name": "Big flakes",
+     "set": {
+      "sz": 26,
+      "den": 30,
+      "so": 80,
+      "spd": 30
+     }
+    },
+    {
+     "name": "Ash",
+     "set": {
+      "col": "#8b8580",
+      "den": 30,
+      "sz": 5,
+      "so": 20,
+      "sway": 80,
+      "spd": 18
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "fog",
+   "name": "Fog",
+   "cat": "Generate",
+   "about": "Moving fog or smoke in front of the picture.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Density",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 50,
+     "max": 3000,
+     "def": 620
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 35
+    },
+    {
+     "k": "a",
+     "label": "Direction",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#e4e9ee"
+    },
+    {
+     "k": "low",
+     "label": "Only near the ground",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "det",
+     "label": "Detail",
+     "type": "num",
+     "min": 1,
+     "max": 7,
+     "def": 5
+    },
+    {
+     "k": "hole",
+     "label": "Gaps",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "dark",
+     "label": "Darken behind",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 10,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),p=P()/u_sz; vec2 d=way(u_a)*u_time*u_spd*.0024; int n=int(u_det+.5); vec2 w=vec2(fbm(p*1.3-d*1.4,3),fbm(p*1.3+9.-d*.7,3)); float f=fbm((p-d*1.6+w*.9)*vec2(1.,1.7),n)*.65+fbm((p*2.1-d*2.6+w*1.4)*vec2(1.,1.5),n)*.35; f=smoothstep(u_hole*.0062,u_hole*.0062+.42-u_hole*.0012,f); float h=mix(1.,smoothstep(.12,1.02,v_uv.y+(w.x-.5)*.3),u_low*.01); c.rgb*=1.-u_dark*.006*f*h; o=lay(c,u_col*(.86+.14*f),f*h*u_den*.0135*(c.a*.999+.001));"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Morning mist",
+     "set": {
+      "low": 80,
+      "den": 50,
+      "hole": 25
+     }
+    },
+    {
+     "name": "Smoke",
+     "set": {
+      "col": "#5d6166",
+      "den": 70,
+      "hole": 62,
+      "a": -80,
+      "low": 0,
+      "sz": 420,
+      "spd": 70
+     }
+    },
+    {
+     "name": "Thick fog",
+     "set": {
+      "den": 68,
+      "hole": 12,
+      "low": 0
+     }
+    },
+    {
+     "name": "Colored haze",
+     "set": {
+      "col": "#c08bff",
+      "den": 45,
+      "low": 10
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "dust",
+   "name": "Floating particles",
+   "cat": "Generate",
+   "about": "Dust in the light, fireflies or magic glitter.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 0.5,
+     "max": 60,
+     "def": 4.5,
+     "step": 0.5
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 30
+    },
+    {
+     "k": "a",
+     "label": "Direction",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": -70,
+     "unit": "°"
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#fff3d6"
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50
+    },
+    {
+     "k": "tw",
+     "label": "Twinkle",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "op",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "mix2",
+     "label": "Size differences",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 70,
+     "more": true
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 8,
+     "def": 5,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P(); vec3 l=vec3(0); int n=int(u_dep+.5); for(int i=0;i<8;i++){ if(i>=n) break; float f=float(i),z=.7+f*.33,g=max(u_sz*12.,130.); vec2 q=p*z-way(u_a)*u_time*u_spd*2.*(1.-f*.06)+f*vec2(97.,211.); vec2 b=floor(q/g); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=b+vec2(x,y),r=h2(e+f*23.); float h=hash(e*1.3+f*5.); if(h*100.>u_den) continue; vec2 d=q-(e+.5+(r-.5)*.7)*g-vec2(sin(u_time*(.4+r.x)+r.y*20.),cos(u_time*(.3+r.y)+r.x*20.))*g*.16; float R=u_sz*mix(1.,.3+1.4*r.x*r.x,u_mix2*.01),D=length(d); float t=1.-u_tw*.01*(.5+.5*sin(u_time*(1.5+4.*r.y)+h*80.)); float k=smoothstep(R,R*.35,D)*.9+exp(-D/(R*1.3+.5))*u_gl*.011*(1.-smoothstep(g*.35,g*.6,D)); l+=u_col*k*t*(1.-f*.07); } } o=lit(c,l*u_op*.01);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Dust in the sun",
+     "set": {}
+    },
+    {
+     "name": "Fireflies",
+     "set": {
+      "den": 16,
+      "sz": 6,
+      "gl": 100,
+      "tw": 95,
+      "col": "#d8ff5a",
+      "spd": 14
+     }
+    },
+    {
+     "name": "Magic glitter",
+     "set": {
+      "den": 85,
+      "sz": 4,
+      "op": 190,
+      "tw": 100,
+      "gl": 90,
+      "col": "#ffe08a",
+      "spd": 55
+     }
+    },
+    {
+     "name": "Underwater",
+     "set": {
+      "col": "#a8e0ff",
+      "tw": 10,
+      "den": 60,
+      "spd": 15,
+      "a": 80
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "embers",
+   "name": "Embers",
+   "cat": "Generate",
+   "about": "Glowing sparks that rise from a fire.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 0.5,
+     "max": 30,
+     "def": 3.5,
+     "step": 0.5
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 10,
+     "max": 400,
+     "def": 110
+    },
+    {
+     "k": "turb",
+     "label": "Turbulence",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 70
+    },
+    {
+     "k": "wind",
+     "label": "Wind",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 15
+    },
+    {
+     "k": "a",
+     "label": "Hot color",
+     "type": "color",
+     "def": "#ffd37a"
+    },
+    {
+     "k": "b",
+     "label": "Cool color",
+     "type": "color",
+     "def": "#ff4a12"
+    },
+    {
+     "k": "tail",
+     "label": "Tail",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "low",
+     "label": "Fade toward the top",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45,
+     "more": true
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 8,
+     "def": 5,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),p=P(); vec3 l=vec3(0); int n=int(u_dep+.5); for(int i=0;i<8;i++){ if(i>=n) break; float f=float(i),z=.75+f*.3,g=max(u_sz*14.,150.); vec2 q=p*z; q+=vec2(sin(p.y*.006+u_time*1.1+f*2.)+.5*sin(p.y*.017-u_time*1.7+f),0.)*u_turb*.6; q-=vec2(u_time*u_wind*5.,-u_time*u_spd*4.2*(1.+f*.09))-f*vec2(83.,199.); vec2 b=floor(q/g); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=b+vec2(x,y),r=h2(e+f*29.); float h=hash(e*1.9+f*3.); if(h*100.>u_den) continue; vec2 d=q-(e+.5+(r-.5)*.6)*g; d.x+=sin(u_time*(2.+3.*r.x)+r.y*20.)*u_turb*.09; float R=u_sz*(.35+r.x*.9); d.y=d.y>0.?d.y/(1.+u_tail*.07):d.y; float D=length(d),fl=.55+.45*sin(u_time*(9.+12.*r.y)+h*60.); vec3 k=mix(u_b,u_a,clamp(1.6-D/R+.3*r.y,0.,1.)); l+=(k*smoothstep(R,R*.25,D)*1.5+u_b*exp(-D/(R*2.+1.))*u_gl*.009*(1.-smoothstep(g*.32,g*.55,D)))*fl; } } l*=mix(1.,smoothstep(-.1,.85,v_uv.y),u_low*.01); o=lit(c,l);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Campfire",
+     "set": {}
+    },
+    {
+     "name": "Fire storm",
+     "set": {
+      "den": 95,
+      "spd": 220,
+      "turb": 140,
+      "wind": 70,
+      "dep": 8
+     }
+    },
+    {
+     "name": "Blue magic",
+     "set": {
+      "a": "#d9f4ff",
+      "b": "#2a7bff"
+     }
+    },
+    {
+     "name": "A few sparks",
+     "set": {
+      "den": 14,
+      "spd": 70
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "confetti",
+   "name": "Confetti",
+   "cat": "Generate",
+   "about": "Colorful paper that tumbles down.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 2,
+     "max": 80,
+     "def": 15
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 5,
+     "max": 300,
+     "def": 60
+    },
+    {
+     "k": "wind",
+     "label": "Wind",
+     "type": "num",
+     "min": -200,
+     "max": 200,
+     "def": 0
+    },
+    {
+     "k": "tu",
+     "label": "Tumble",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#ff4d5e"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#ffc83d"
+    },
+    {
+     "k": "c",
+     "label": "Color 3",
+     "type": "color",
+     "def": "#3dc3ff"
+    },
+    {
+     "k": "d",
+     "label": "Color 4",
+     "type": "color",
+     "def": "#7be06a"
+    },
+    {
+     "k": "sh",
+     "label": "Shape",
+     "type": "select",
+     "opts": [
+      "Paper",
+      "Circles",
+      "Streamers"
+     ],
+     "def": 0
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 8,
+     "def": 5,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P(); int n=int(u_dep+.5); for(int i=7;i>=0;i--){ if(i>=n) continue; float f=float(i),z=.75+f*.28,g=max(u_sz*5.5,60.); vec2 q=p*z; q-=vec2(u_time*u_wind*4.,u_time*u_spd*5.*(1.-f*.05))+f*vec2(71.,133.); q.x+=sin(q.y*.008+f+u_time)*20.; vec2 b=floor(q/g); vec4 m=vec4(0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=b+vec2(x,y),r=h2(e+f*37.); float h=hash(e*1.1+f*7.); if(h*100.>u_den) continue; vec2 d=q-(e+.5+(r-.5)*.7)*g; float t=u_time*u_tu*.01; d=rot(r.x*6.28+t*(r.y-.5)*5.)*d; float w=cos(t*(3.+5.*r.x)+r.y*9.); float R=u_sz*(.6+.6*r.y)*.5; vec2 s=u_sh<.5?vec2(R,R*1.5*max(abs(w),.06)):u_sh<1.5?vec2(R,R*max(abs(w),.06)):vec2(R*.32,R*3.2); if(u_sh>1.5) d.x+=sin(d.y/R*2.+t*5.)*R*.45; float aa=.7*z/u_px,k; if(u_sh>.5&&u_sh<1.5) k=smoothstep(aa,-aa,(length(d/s)-1.)*min(s.x,s.y)); else { vec2 v=abs(d)-s; k=smoothstep(aa,-aa,max(v.x,v.y)); } float j=hash(e*2.3+f*5.+3.); vec3 col=j<.25?u_a:j<.5?u_b:j<.75?u_c:u_d; col*=.72+.28*w; if(k>m.a) m=vec4(col,k); } c=lay(c,m.rgb,m.a); } o=c;"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Party",
+     "set": {}
+    },
+    {
+     "name": "Gold rain",
+     "set": {
+      "a": "#ffd76a",
+      "b": "#e8b030",
+      "c": "#fff0b8",
+      "d": "#c98a1a",
+      "sz": 11,
+      "den": 65
+     }
+    },
+    {
+     "name": "Streamers",
+     "set": {
+      "sh": 2,
+      "sz": 22,
+      "den": 35
+     }
+    },
+    {
+     "name": "Slow and big",
+     "set": {
+      "sz": 34,
+      "spd": 26,
+      "den": 30
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "stars",
+   "name": "Star flight",
+   "cat": "Generate",
+   "about": "Flies through stars, slowly or at warp speed.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": -300,
+     "max": 300,
+     "def": 45
+    },
+    {
+     "k": "len",
+     "label": "Trail",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 35
+    },
+    {
+     "k": "sz",
+     "label": "Star size",
+     "type": "num",
+     "min": 0.5,
+     "max": 20,
+     "def": 3,
+     "step": 0.5
+    },
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": -20,
+     "max": 120,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#8fb8ff"
+    },
+    {
+     "k": "op",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 120,
+     "unit": "%"
+    },
+    {
+     "k": "ro",
+     "label": "Turn",
+     "type": "num",
+     "min": -90,
+     "max": 90,
+     "def": 0,
+     "unit": "°/s",
+     "more": true
+    },
+    {
+     "k": "bg",
+     "label": "Darken the picture",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); c.rgb*=1.-u_bg*.01; vec2 S=SZ(),q=rot(radians(u_ro)*u_time)*(P()-vec2(u_x,u_y)*.01*S)/S.y; float r=length(q)+1e-4,a=atan(q.y,q.x); vec3 l=vec3(0); for(int i=0;i<6;i++){ float f=float(i),N=70.+f*26.; float u=(a/6.2831853+.5)*N+f*.37,k=floor(u); k=mod(k,N); for(int j=0;j<2;j++){ vec2 h=h2(vec2(k+f*131.,3.+float(j)*7.)); if(h.y*130.>u_den) continue; float t=fract(h.x*7.13+h.y*3.1-(-u_time)*u_spd*.0055*(.5+h.y)); float R=.02+pow(t,2.6)*1.5; float R0=.02+pow(max(t-u_len*.0009*(1.+abs(u_spd)*.02),0.),2.6)*1.5; if(u_spd<0.){ R=.02+pow(1.-t,2.6)*1.5; R0=.02+pow(max(1.-t-u_len*.0014,0.),2.6)*1.5; t=1.-t; } float w=abs(fract(u)-.2-.6*h.x)/N*6.2831853*r; float s=u_sz/1080.*(.25+t*1.1); float e=max(max(R0-r,r-R),0.); float d=length(vec2(w,e)); l+=mix(u_a,u_b,h.x)*(smoothstep(s,s*.2,d)+exp(-d/s*1.4)*.35)*smoothstep(0.,.14,t)*(R-R0>.001?mix(.45,1.,clamp((r-R0)/(R-R0),0.,1.)):1.); } } o=lit(c,l*u_op*.011);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Slow flight",
+     "set": {
+      "spd": 18,
+      "len": 5
+     }
+    },
+    {
+     "name": "Warp speed",
+     "set": {
+      "spd": 230,
+      "len": 100,
+      "den": 90
+     }
+    },
+    {
+     "name": "Night sky",
+     "set": {
+      "spd": 2,
+      "len": 0,
+      "sz": 2
+     }
+    },
+    {
+     "name": "Backward",
+     "set": {
+      "spd": -60
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ]
+  },
+  {
+   "type": "bokeh",
+   "name": "Bokeh lights",
+   "cat": "Generate",
+   "about": "Large soft lights float in front, like a party out of focus.",
+   "params": [
+    {
+     "k": "den",
+     "label": "Amount",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 10,
+     "max": 600,
+     "def": 120
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 18
+    },
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#ffb45e"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#ff6fae"
+    },
+    {
+     "k": "c",
+     "label": "Color 3",
+     "type": "color",
+     "def": "#6fc8ff"
+    },
+    {
+     "k": "op",
+     "label": "Brightness",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 85,
+     "unit": "%"
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 25
+    },
+    {
+     "k": "ri",
+     "label": "Bright edges",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 40
+    },
+    {
+     "k": "bl",
+     "label": "Shape",
+     "type": "select",
+     "opts": [
+      "Round",
+      "Six corners"
+     ],
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "dep",
+     "label": "Layers",
+     "type": "num",
+     "min": 1,
+     "max": 6,
+     "def": 4,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 p=P(); vec3 l=vec3(0); int n=int(u_dep+.5); for(int i=0;i<6;i++){ if(i>=n) break; float f=float(i),z=.7+f*.35,g=u_sz*2.1; vec2 q=p*z+vec2(sin(f*3.1+u_time*.1),-u_time*.05)*u_spd*6.+f*vec2(311.,173.); vec2 b=floor(q/g); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 e=b+vec2(x,y),r=h2(e+f*41.); float h=hash(e*1.7+f*11.); if(h*115.>u_den) continue; vec2 d=q-(e+.5+(r-.5)*.8)*g-vec2(sin(u_time*u_spd*.012*(1.+r.x)+r.y*20.),cos(u_time*u_spd*.01*(1.+r.y)+r.x*20.))*g*.15; float R=u_sz*.5*(.45+.75*r.x),D=length(d); if(u_bl>.5){ float w=atan(d.y,d.x); D*=cos(mod(w,1.0471976)-.5235988)/.866*.96; } float k=smoothstep(R,R*(1.-u_so*.009)-1.,D); k*=mix(1.,.45+.85*smoothstep(R*.6,R*.97,D),u_ri*.01); float j=hash(e*2.3+f*5.+3.); l+=(j<.34?u_a:j<.67?u_b:u_c)*k*(.35+.65*r.y)*(.8+.2*sin(u_time*1.3+h*70.)); } } o=lit(c,l*u_op*.0085);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Party",
+     "set": {}
+    },
+    {
+     "name": "Christmas",
+     "set": {
+      "a": "#ff4b3e",
+      "b": "#3ecb62",
+      "c": "#ffd35a",
+      "sz": 80,
+      "den": 65
+     }
+    },
+    {
+     "name": "Golden evening",
+     "set": {
+      "a": "#ffcf7a",
+      "b": "#ffa640",
+      "c": "#fff0c8"
+     }
+    },
+    {
+     "name": "Cold city",
+     "set": {
+      "a": "#7fb8ff",
+      "b": "#c9e2ff",
+      "c": "#ff7a6b",
+      "sz": 180,
+      "den": 30
+     }
+    }
+   ],
+   "heavy": true
+  },
+  {
+   "type": "flow",
+   "name": "Moving gradient",
+   "cat": "Generate",
+   "about": "Four colors that flow into each other. A background, or a tint over the picture.",
+   "params": [
+    {
+     "k": "a",
+     "label": "Color 1",
+     "type": "color",
+     "def": "#4b1fa8"
+    },
+    {
+     "k": "b",
+     "label": "Color 2",
+     "type": "color",
+     "def": "#e0457b"
+    },
+    {
+     "k": "c",
+     "label": "Color 3",
+     "type": "color",
+     "def": "#ff9f4a"
+    },
+    {
+     "k": "d",
+     "label": "Color 4",
+     "type": "color",
+     "def": "#1fb6c9"
+    },
+    {
+     "k": "op",
+     "label": "Cover",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 75,
+     "unit": "%"
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 40
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 20,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "wr",
+     "label": "Swirl",
+     "type": "num",
+     "min": 0,
+     "max": 200,
+     "def": 70
+    },
+    {
+     "k": "gr",
+     "label": "Grain",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 12,
+     "more": true
+    },
+    {
+     "k": "m",
+     "label": "Form",
+     "type": "select",
+     "opts": [
+      "Flowing",
+      "Straight",
+      "Round"
+     ],
+     "def": 0
+    },
+    {
+     "k": "an",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 35,
+     "unit": "°"
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),p=(P()-S*.5)/S.y*100./u_sz; float t=u_time*u_spd*.01; vec2 w=vec2(sin(p.y*2.3+t)+sin(p.x*1.7-t*.7),cos(p.x*2.1-t*.9)+cos(p.y*1.9+t*.6))*u_wr*.0022; vec2 q=p+w; q+=vec2(sin(q.y*3.1-t*1.2),cos(q.x*2.7+t))*u_wr*.0011; vec3 k; if(u_m<.5){ float x=smoothstep(-.75,.75,(rot(radians(u_an)+t*.25)*q).x),y=smoothstep(-.6,.6,(rot(radians(u_an)+t*.25)*q).y); k=mix(mix(u_a,u_b,x),mix(u_d,u_c,x),y); } else { float v=u_m<1.5?dot(q,way(u_an))*.6+.5+sin(t*.6)*.15:length(q)*1.1+sin(t*.6)*.12; v=clamp(v,0.,1.)*3.; k=v<1.?mix(u_a,u_b,smoothstep(0.,1.,v)):v<2.?mix(u_b,u_c,smoothstep(0.,1.,v-1.)):mix(u_c,u_d,smoothstep(0.,1.,v-2.)); } k+=(hash(floor(P()*.8)+floor(u_time*20.)*3.)-.5)*u_gr*.003+(hash(v_uv*u_size)-.5)/255.; o=lay(c,clamp(k,0.,1.),u_op*.01);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Violet to orange",
+     "set": {}
+    },
+    {
+     "name": "Ocean",
+     "set": {
+      "a": "#04253d",
+      "b": "#0a5c8a",
+      "c": "#27b0b5",
+      "d": "#c5f2e0"
+     }
+    },
+    {
+     "name": "Night club",
+     "set": {
+      "a": "#0a0014",
+      "b": "#5f00c9",
+      "c": "#ff0f7b",
+      "d": "#00d4ff",
+      "wr": 140,
+      "spd": 90
+     }
+    },
+    {
+     "name": "Pastel",
+     "set": {
+      "a": "#cdb4ff",
+      "b": "#ffc8dd",
+      "c": "#fff1c9",
+      "d": "#bde0fe"
+     }
+    },
+    {
+     "name": "Slight tint",
+     "set": {
+      "op": 25
+     }
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "name": "Grid",
+   "cat": "Generate",
+   "about": "Lines, dots or a checkerboard over the picture.",
+   "params": [
+    {
+     "k": "m",
+     "label": "Form",
+     "type": "select",
+     "opts": [
+      "Lines",
+      "Dots",
+      "Checkerboard",
+      "Horizontal lines"
+     ],
+     "def": 0
+    },
+    {
+     "k": "sz",
+     "label": "Spacing",
+     "type": "num",
+     "min": 4,
+     "max": 1000,
+     "def": 90
+    },
+    {
+     "k": "w",
+     "label": "Thickness",
+     "type": "num",
+     "min": 0.5,
+     "max": 200,
+     "def": 2,
+     "step": 0.5
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "op",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 55,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Angle",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sx",
+     "label": "Slide X",
+     "type": "num",
+     "min": -500,
+     "max": 500,
+     "def": 0
+    },
+    {
+     "k": "sy",
+     "label": "Slide Y",
+     "type": "num",
+     "min": -500,
+     "max": 500,
+     "def": 0
+    },
+    {
+     "k": "gl",
+     "label": "Glow",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "fa",
+     "label": "Fade to the edges",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 S=SZ(),q=rot(radians(u_a))*(P()-S*.5)+vec2(u_sx,u_sy)*-u_time; float aa=.6/u_px,k,g; if(u_m>1.5&&u_m<2.5){ vec2 b=fract(q/u_sz*.5)-.5; vec2 e=min(abs(b),.5-abs(b))*u_sz*2.; float s=sign(b.x*b.y)*min(e.x,e.y); k=smoothstep(-aa,aa,s); g=0.; } else { vec2 b=abs(fract(q/u_sz)-.5)*u_sz; float d=u_m>2.5?b.y:u_m>.5?length(u_sz*.5-(abs(fract(q/u_sz+.5)-.5)*u_sz*-1.+u_sz*.5))*0.+length(fract(q/u_sz)*u_sz-u_sz*.5):min(b.x,b.y); k=smoothstep(u_w*.5+aa,u_w*.5-aa,d); g=exp(-d/(u_w*2.+4.))*u_gl*.008; } float f=1.-u_fa*.01*smoothstep(.2,.95,length((P()/S-.5)*2.)); o=lay(c,u_col,(k+g*(1.-k))*u_op*.01*f);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Blueprint",
+     "set": {
+      "sz": 60,
+      "w": 1,
+      "op": 40
+     }
+    },
+    {
+     "name": "Dot pattern",
+     "set": {
+      "m": 1,
+      "sz": 40,
+      "w": 10
+     }
+    },
+    {
+     "name": "Checkerboard",
+     "set": {
+      "m": 2,
+      "sz": 120,
+      "op": 30
+     }
+    },
+    {
+     "name": "Retro floor glow",
+     "set": {
+      "col": "#ff4fd8",
+      "gl": 100,
+      "sy": 60
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a",
+     "len": "sz"
+    }
+   ]
+  },
+  {
+   "type": "speed",
+   "name": "Speed lines",
+   "cat": "Generate",
+   "about": "Lines rush toward the middle, like in a comic.",
+   "params": [
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "n",
+     "label": "Number of lines",
+     "type": "num",
+     "min": 10,
+     "max": 400,
+     "def": 130
+    },
+    {
+     "k": "in",
+     "label": "Free middle",
+     "type": "num",
+     "min": 0,
+     "max": 1500,
+     "def": 300
+    },
+    {
+     "k": "w",
+     "label": "Thickness",
+     "type": "num",
+     "min": 1,
+     "max": 100,
+     "def": 45
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "op",
+     "label": "Strength",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 85,
+     "unit": "%"
+    },
+    {
+     "k": "spd",
+     "label": "Changes per second",
+     "type": "num",
+     "min": 0,
+     "max": 30,
+     "def": 12
+    },
+    {
+     "k": "rg",
+     "label": "Uneven",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 60,
+     "more": true
+    }
+   ],
+   "passes": [
+    {
+     "frag": [
+      "vec4 c=texture(u_tex,v_uv); vec2 q=P()-vec2(u_x,u_y)*.01*SZ(); float r=length(q)+.01,a=(atan(q.y,q.x)/6.2831853+.5)*floor(u_n),t=floor(u_time*u_spd)*3.; float s=0.; for(int i=0;i<2;i++){ float z=a*(1.+float(i)*.0)+float(i)*.5,k=mod(floor(z),floor(u_n))+float(i)*500.; vec2 h=h2(vec2(k,t)); float R=u_in*(1.+(h.x-.35)*u_rg*.011)+20.; float w=u_w*.005*(.35+.65*h.y)*smoothstep(R,R*2.4+150.,r); float d=abs(fract(z)-.5); float aa=u_n/(6.2831853*r)*.7/u_px; s=max(s,smoothstep(w+aa,w-aa,d)*step(R,r)*smoothstep(0.,.02,w)); } o=lay(c,u_col,s*u_op*.01);"
+     ],
+     "dir": [
+      0,
+      0
+     ],
+     "down": 0
+    }
+   ],
+   "presets": [
+    {
+     "name": "Comic hero",
+     "set": {}
+    },
+    {
+     "name": "Shock",
+     "set": {
+      "col": "#000000",
+      "in": 220,
+      "w": 70,
+      "n": 90
+     }
+    },
+    {
+     "name": "Fine lines",
+     "set": {
+      "n": 300,
+      "w": 20,
+      "op": 60
+     }
+    },
+    {
+     "name": "Standing still",
+     "set": {
+      "spd": 0
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "in",
+     "ring": true
+    }
+   ]
+  }
+ ]
+}

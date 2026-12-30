@@ -1,0 +1,15 @@
+[package]
+name = "testfilm"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "An OpenFX file for the tests of Motion Picture Pro"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[profile.release]
+panic = "abort"
+strip = true

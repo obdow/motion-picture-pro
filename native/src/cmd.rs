@@ -7,6 +7,7 @@ use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
 use crate::ui::kit::Path as Setting;
+use crate::ui::nodes::Join;
 use crate::work::Ask as _;
 use crate::work::Task;
 use eframe::egui::{self, Key as K};
@@ -613,7 +614,11 @@ impl App {
         if ids.is_empty() {
             return self.say("Select a video clip first");
         }
+        let one = ids.first().cloned();
         self.patch(&format!("Add {}", d.name), &ids, false, |c| c.effects.push(looks::new_effect(kind)));
+        let new = one.and_then(|c| self.seq().clip(&c)?.effects.last().map(|e| e.id.clone()));
+        self.ui.new_fx = new.clone();
+        self.ui.sel_fx = new.filter(|_| !d.grips.is_empty());
         self.ui.tab = Tab::Effects;
     }
     pub fn select_all(&mut self) {
@@ -746,17 +751,8 @@ impl App {
         let f = self.playhead();
         self.patch(label, std::slice::from_ref(id), false, |c| {
             let t = (f - c.start) as f64;
-            let Some(q) = p.0(c) else { return };
-            match q {
-                Param::Num(v) => *q = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease, s: None }])),
-                Param::Keys(k) => match k.iter().position(|k| (k.t - t).abs() < 0.5) {
-                    Some(i) if k.len() == 1 => *q = Param::Num(k[i].v),
-                    Some(i) => _ = Arc::make_mut(k).remove(i),
-                    None => {
-                        let v = q.at(t);
-                        q.set_key(t, v, Ease::Ease);
-                    }
-                },
+            if let Some(q) = p.0(c) {
+                q.toggle_key(t);
             }
         });
     }
@@ -902,7 +898,12 @@ impl App {
     pub fn stabilize(&mut self, id: Id, smoothing: i64, zoom: bool) {
         let Some(m) = self.seq().clip(&id).and_then(|c| self.doc.p.media_of(c)).filter(|m| !m.path.is_empty()).cloned() else { return };
         let src = m.derived_from.as_ref().and_then(|d| self.doc.p.media.get(d)).cloned().unwrap_or(m);
-        let out = self.prefs.cache().join(format!("{}_st{smoothing}{}.mp4", prefs::cache_key(&src.path, ""), zoom as u8));
+        let out = self.prefs.cache().join(format!(
+            "{}_steady{smoothing}{}.{}",
+            prefs::cache_key(&src.path, ""),
+            zoom as u8,
+            crate::motion::ending(&src)
+        ));
         let t = Task::new("stabilize", &format!("Stabilizing {}", src.name), Some(src.id.clone()));
         let (name, from) = (format!("{} (stabilized)", src.name), src.id.clone());
         self.work.task(
@@ -920,10 +921,12 @@ impl App {
         if sp >= 1.0 {
             return self.say("Slow the clip down first, then add smooth motion");
         }
-        let (start, len) = ((c.src_in - 0.5).max(0.0), c.dur as f64 / fps * sp + 1.0);
+        // It begins exactly with a frame.
+        let start = ((c.src_in - 0.5).max(0.0) * m.fps.val()).floor() / m.fps.val();
+        let len = c.dur as f64 / fps * sp + 1.0;
         let want = (fps / sp.max(0.05)).round().min(240.0);
-        let out =
-            self.prefs.cache().join(format!("{}_sm{want}_{:.0}_{:.0}.mp4", prefs::cache_key(&m.path, ""), start * 1000.0, len * 1000.0));
+        let part = format!("{want}_{:.0}_{:.0}", start * 1000.0, len * 1000.0);
+        let out = self.prefs.cache().join(format!("{}_fluent{part}.{}", prefs::cache_key(&m.path, ""), crate::motion::ending(&m)));
         let t = Task::new("smooth", &format!("Creating in-between frames for {}", m.name), Some(m.id.clone()));
         let (name, from) = (format!("{} (smooth {want} fps)", m.name), m.id.clone());
         self.work.task(
@@ -1230,6 +1233,14 @@ cmds! {
         "wAudio" "Audio workspace" ["Shift+3"] |a| a.workspace(Workspace::Audio);
         "wCap" "Captions workspace" ["Shift+4"] |a| a.workspace(Workspace::Captions);
         "wDel" "Deliver workspace" ["Shift+5"] |a| a.workspace(Workspace::Deliver);
+    }
+    "Color": {
+        "nodeAfter" "Add node after" ["Alt+S"] |a| a.add_node(Join::After);
+        "nodeBefore" "Add node before" ["Alt+B"] |a| a.add_node(Join::Before);
+        "nodeBeside" "Add node side by side" ["Alt+P"] |a| a.add_node(Join::Beside(NodeKind::Together));
+        "nodeLayer" "Add layer node" ["Alt+L"] |a| a.add_node(Join::Beside(NodeKind::Layers));
+        "nodeOn" "Turn node on or off" ["Alt+D"] |a| a.toggle_node();
+        "nodes" "Show nodes" ["Alt+N"] |a| a.show_nodes();
     }
     "Multicam": {
         "cam1" "Cut to camera angle 1" ["1"] |a| a.switch_angle(0);

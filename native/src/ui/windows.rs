@@ -19,9 +19,10 @@ pub enum Part {
     Timeline,
     Color,
     Mixer,
+    Nodes,
 }
 impl Part {
-    pub const ALL: [Part; 6] = [Part::Left, Part::Right, Part::Viewer, Part::Timeline, Part::Color, Part::Mixer];
+    pub const ALL: [Part; 7] = [Part::Left, Part::Right, Part::Viewer, Part::Timeline, Part::Color, Part::Mixer, Part::Nodes];
     pub fn name(self) -> &'static str {
         match self {
             Part::Left => "Left panel",
@@ -30,6 +31,7 @@ impl Part {
             Part::Timeline => "Timeline",
             Part::Color => "Color controls",
             Part::Mixer => "Mixer",
+            Part::Nodes => "Nodes",
         }
     }
     /// What it shows right now.
@@ -54,6 +56,7 @@ impl Part {
             Part::Timeline => vec2(680.0, 220.0),
             Part::Color => vec2(860.0, 300.0),
             Part::Mixer => vec2(420.0, 230.0),
+            Part::Nodes => vec2(360.0, 240.0),
         }
     }
     fn id(self) -> ViewportId {

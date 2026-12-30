@@ -7,6 +7,7 @@ use crate::media::{EAGAIN_, Frame, RATE, ReadStats, Res, check, cstr};
 use crate::mixer::{BLOCK, Ctx, Mixer};
 use crate::model::*;
 use crate::pack::{Packed, Packer, Planes, Shape, Tone, WRONG};
+use crate::plan::Which;
 use crate::settings::*;
 use crate::time::sample_of;
 use crossbeam_channel::bounded;
@@ -206,6 +207,7 @@ struct Sound {
 const AHEAD: usize = 240;
 impl Sound {
     fn new(o: &Order, q: &Arc<Sequence>, s: &Settings, job: &Job) -> Res<Self> {
+        crate::plugs::lost();
         let ctx = Arc::new(Ctx::new(o.project.clone(), true));
         *ctx.clean.write().unwrap() = o.clean.clone();
         let base = sample_of(o.from, q.fps);
@@ -222,6 +224,9 @@ impl Sound {
                 return Err(CANCELED.into());
             }
             a.take(pos, &mut b);
+            if let Some(e) = crate::plugs::lost() {
+                return Err(e);
+            }
             pos += BLOCK as i64;
             job.done.store(pos.min(len), Relaxed);
         }
@@ -509,6 +514,9 @@ impl Writer {
         let mut b = vec![0f32; n * 2];
         while self.sent + n as i64 <= to || (last && self.sent < to) {
             self.sound.take(self.sent, &mut b);
+            if let Some(e) = crate::plugs::lost() {
+                return Err(e);
+            }
             let n = ((to - self.sent) as usize).min(n);
             let f = Frame::new();
             unsafe {
@@ -649,6 +657,7 @@ fn attempt(
     std::thread::scope(|sc| {
         let halt = &halt;
         let decode = sc.spawn(move || -> Res<ReadStats> {
+            crate::films::for_export();
             let mut feed = Feeder::new(24);
             let opts = FeedOpts { hw: o.hw, ..Default::default() };
             for n in 0..total {
@@ -659,7 +668,7 @@ fn attempt(
                     break;
                 }
                 let f = frame_of(n);
-                let get = feed.get(&o.project.needs(q, f, None), &opts);
+                let get = feed.get(&o.project.needs(q, f, Which::All), &opts);
                 if let Some((m, e)) = feed.errors.iter().next() {
                     let name = o.project.media.get(m).map_or("a file", |m| &m.name);
                     return Err(format!("Could not read {name} at {}: {e}", crate::time::timecode(f, q.fps)));
@@ -671,6 +680,7 @@ fn attempt(
             Ok(feed.stats())
         });
         let draw = sc.spawn(move || -> Res<f64> {
+            crate::films::for_export();
             let mut c = Compositor::new(progs.clone());
             let mut k = Packer::new(gpu, shape, tone, !ON_PROCESSOR.load(Relaxed));
             for _ in 0..4 {
@@ -682,7 +692,7 @@ fn attempt(
             while let Ok((f, get)) = dr.recv() {
                 let Ok(buf) = br.recv() else { break };
                 let start = Instant::now();
-                let pic = c.frame(&o.project, q, f, w, h, &get, &opt, None);
+                let pic = c.frame(&o.project, q, f, w, h, &get, &opt, Which::All);
                 c.submit();
                 if let Some(e) = c.trouble.take() {
                     return Err(e);

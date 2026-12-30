@@ -3,7 +3,7 @@
   "COMP": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\n\nuniform sampler2D u_back,u_layer; uniform int u_blend,u_ns; uniform mat3 u_inv[9]; uniform float u_opacity; uniform vec2 u_size; uniform vec4 u_box; uniform sampler2D u_mask; uniform int u_hasMask; uniform int u_hq;\n/* Lanczos-3 resize for exports. When shrinking, the filter widens so every source pixel counts; when enlarging, it keeps edges crisp. */\nfloat lz(float x){ x=abs(x); if(x<1e-4) return 1.; if(x>=3.) return 0.; float a=3.14159265*x; return 3.*sin(a)*sin(a/3.)/(a*a); }\nvec4 hq(vec2 u,vec2 dx,vec2 dy){ vec2 sz=vec2(textureSize(u_layer,0)),t=u*sz-.5; vec2 s=clamp(vec2(length(vec2(dx.x,dy.x)),length(vec2(dx.y,dy.y)))*sz,1.,3.05); vec2 r=round(t); if(all(lessThan(abs(s-1.),vec2(.002)))&&all(lessThan(abs(t-r),vec2(.004)))) return texelFetch(u_layer,ivec2(clamp(r,vec2(0),sz-1.)),0);\n ivec2 lo=ivec2(ceil(t-3.*s)),hi=ivec2(floor(t+3.*s)),m=ivec2(sz)-1; vec4 c=vec4(0),a=vec4(1e9),b=vec4(-1e9); float w=0.; for(int y=lo.y;y<=hi.y;y++){ float wy=lz((float(y)-t.y)/s.y); if(wy==0.) continue; for(int x=lo.x;x<=hi.x;x++){ float k=wy*lz((float(x)-t.x)/s.x); vec4 q=texelFetch(u_layer,clamp(ivec2(x,y),ivec2(0),m),0); c+=q*k; w+=k; if(abs(float(x)-t.x)<s.x&&abs(float(y)-t.y)<s.y){ a=min(a,q); b=max(b,q); } } } c/=w; return mix(c,clamp(c,a,b),max(s.x,s.y)>1.05?.4:.85); }\nvec4 L(vec2 p){ vec4 s=vec4(0); for(int i=0;i<u_ns;i++){ vec3 q=u_inv[i]*vec3(p,1.); if(q.z<=0.) continue; vec2 u=q.xy/q.z; vec2 f=max(fwidth(u),1e-6); vec2 e=clamp(min(u,1.-u)/f+.5,0.,1.); if(e.x*e.y<=0.) continue; vec2 lu=mix(u_box.xy,u_box.zw,u); vec4 c=u_hq==1?hq(lu,dFdx(u)*(u_box.zw-u_box.xy),dFdy(u)*(u_box.zw-u_box.xy)):texture(u_layer,lu); s+=c*e.x*e.y; } return s/float(u_ns); }\nfloat lm(vec3 c){return dot(c,vec3(.3,.59,.11));} vec3 cc(vec3 c){ float l=lm(c),n=min(c.r,min(c.g,c.b)),x=max(c.r,max(c.g,c.b)); if(n<0.)c=l+(c-l)*l/(l-n+1e-6); if(x>1.)c=l+(c-l)*(1.-l)/(x-l+1e-6); return c; } vec3 sl(vec3 c,float l){return cc(c+l-lm(c));} float st(vec3 c){return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));} vec3 ss(vec3 c,float s){ float n=min(c.r,min(c.g,c.b)),d=st(c); return d>1e-6?(c-n)*s/d:vec3(0); }\nvec3 bl(vec3 b,vec3 s){ int m=u_blend; if(m==1)return b*s; if(m==2)return b+s-b*s; if(m==3)return mix(2.*b*s,1.-2.*(1.-b)*(1.-s),step(.5,b)); if(m==4)return min(b,s); if(m==5)return max(b,s); if(m==6)return min(vec3(1),b/max(1.-s,1e-4)); if(m==7)return 1.-min(vec3(1),(1.-b)/max(s,1e-4)); if(m==8)return mix(2.*b*s,1.-2.*(1.-b)*(1.-s),step(.5,s));\n if(m==9){ vec3 d=mix(((16.*b-12.)*b+4.)*b,sqrt(max(b,0.)),step(.25,b)); return mix(b-(1.-2.*s)*b*(1.-b),b+(2.*s-1.)*(d-b),step(.5,s)); } if(m==10)return abs(b-s); if(m==11)return b+s-2.*b*s; if(m==12)return b+s; if(m==13)return max(b-s,0.); if(m==14)return sl(ss(s,st(b)),lm(b)); if(m==15)return sl(ss(b,st(s)),lm(b)); if(m==16)return sl(s,lm(b)); if(m==17)return sl(b,lm(s)); return s; }\nvoid main(){ vec4 b=texture(u_back,v_uv); vec4 s=L(v_uv*u_size)*u_opacity; if(u_hasMask==1) s*=texture(u_mask,v_uv).r; if(u_blend==0||s.a<=0.){ o=s+b*(1.-s.a); return; } vec3 bc=b.a>0.?clamp(b.rgb/b.a,0.,1.):vec3(0),sc=clamp(s.rgb/s.a,0.,1.); vec3 r=bl(bc,sc); o=vec4(s.rgb*(1.-b.a)+b.rgb*(1.-s.a)+r*s.a*b.a, s.a+b.a*(1.-s.a)); }",
   "COPY": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\nuniform sampler2D u_tex; void main(){ o=texture(u_tex,v_uv); }",
   "FX_HEAD": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\nuniform sampler2D u_tex,u_orig; uniform vec2 u_size,u_dir; uniform float u_time,u_px,u_down; uniform vec4 u_box;\n",
-  "GRADE": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\n\nfloat hlg(float x){ return x<=.5?x*x/3.:(exp((x-.55991073)/.17883277)+.28466892)/12.; }\nfloat hlgO(float e){ e=max(e,0.); return e<=1./12.?sqrt(3.*e):.17883277*log(12.*e-.28466892)+.55991073; }\nfloat pq(float x){ float p=pow(max(x,0.),1./78.84375); return pow(max(p-.8359375,0.)/(18.8515625-18.6875*p),1./.1593017578125); }\nfloat pqO(float y){ float p=pow(clamp(y,0.,1.),.1593017578125); return pow((.8359375+18.8515625*p)/(1.+18.6875*p),78.84375); }\nvec3 hlg3(vec3 c){return vec3(hlg(c.r),hlg(c.g),hlg(c.b));} vec3 hlgO3(vec3 c){return vec3(hlgO(c.r),hlgO(c.g),hlgO(c.b));}\nconst mat3 M27=mat3(1.660491,-.124550,-.018151,-.587641,1.132900,-.100579,-.072850,-.008349,1.118730); const mat3 M72=mat3(.627404,.069097,.016391,.329283,.919540,.088013,.043313,.011362,.895595);\nconst vec3 Y20=vec3(.2627,.678,.0593);\nvec3 knee(vec3 c){ float m=max(c.r,max(c.g,c.b)); const float k=.6; if(m<=k) return max(c,0.); float t=k+(1.-k)*(1.-exp(-(m-k)/(1.-k))); vec3 r=c*(t/m); float w=clamp((m-1.)/6.,0.,.7); return max(mix(r,vec3(t),w),0.); }\nvec3 hlgLight(vec3 c){ vec3 e=hlg3(clamp(c,0.,1.)); return e*pow(max(dot(e,Y20),1e-5),.2); }\nvec3 lightHlg(vec3 l){ return hlgO3(l*pow(max(dot(l,Y20),1e-6),-1./6.)); }\nvec3 hlg2sdr(vec3 c){ return pow(knee(M27*(hlgLight(c)*1000./203.)),vec3(1./2.2)); }\nvec3 sdr2hlg(vec3 c){ return lightHlg(max(M72*pow(max(c,0.),vec3(2.2)),0.)*.203); }\n\nuniform int u_hdr; vec3 L_(vec3 c){ return u_hdr==1?hlg3(max(c,0.)):sign(c)*pow(abs(c),vec3(2.2)); } vec3 G_(vec3 l){ return u_hdr==1?hlgO3(l):sign(l)*pow(abs(l),vec3(1./2.2)); }\nuniform sampler2D u_tex,u_curves; uniform sampler3D u_lut; uniform int u_lutN; uniform vec3 u_dmin,u_dmax; uniform float u_lutMix;\nuniform float u_exposure,u_contrast,u_pivot,u_sat,u_vib,u_hi,u_sh,u_wh,u_bl,u_hue; uniform vec3 u_wb,u_lift,u_gamma,u_gain,u_offset; uniform int u_hasCurves,u_hasHue,u_ns,u_show;\nuniform vec4 u_s1[4],u_s2[4],u_s3[4],u_s4[4]; uniform sampler2D u_mask,u_maskB,u_maskC,u_maskD; uniform int u_hasMask; uniform vec4 u_box;\nfloat mk(int i,vec2 q){ return i==0?texture(u_mask,q).r:i==1?texture(u_maskB,q).r:i==2?texture(u_maskC,q).r:texture(u_maskD,q).r; }\nvec3 hsl(vec3 c){ float a=max(c.r,max(c.g,c.b)),b=min(c.r,min(c.g,c.b)),d=a-b,l=(a+b)*.5,h=0.; if(d>1e-5){ if(a==c.r)h=mod((c.g-c.b)/d,6.); else if(a==c.g)h=(c.b-c.r)/d+2.; else h=(c.r-c.g)/d+4.; h/=6.; } return vec3(h,d/max(a,.0001)*smoothstep(0.,.06,a),l); }\nvec3 rot(vec3 c,float a){ const vec3 k=vec3(.57735); return c*cos(a)+cross(k,c)*sin(a)+k*dot(k,c)*(1.-cos(a)); }\nvec3 sat(vec3 c,float s){ return luma(c)+(c-luma(c))*s; }\nvec3 expo(vec3 c,float e){ return e==0.?c:sign(c)*pow(abs(c),vec3(2.2))*exp2(e); }\nvec3 cont(vec3 c,float k,float p){ return (c-p)*k+p; }\nfloat cv(int i,float x){ float y=clamp(x,0.,1.); vec4 t=texture(u_curves,vec2(y*255./256.+.5/256.,.25)); return t[i]+(x-y); }\nfloat band(float x,float lo,float hi,float s){ return smoothstep(lo-s,lo,x)*(1.-smoothstep(hi,hi+s,x)); }\nvoid main(){ vec4 t=texture(u_tex,v_uv); if(t.a<=0.){o=t;return;} vec3 c=t.rgb/t.a;\n vec3 l=L_(c)*exp2(u_exposure)*u_wb; c=G_(l);\n float y=clamp(luma(c),0.,1.); float hw=smoothstep(.35,1.,y),sw=1.-smoothstep(0.,.6,y); float m=u_hi*.25*hw*(1.-.5*hw)+u_sh*.25*sw*smoothstep(-.02,.12,y+.02)*(1.-.3*sw); c*=max(0.,1.+m/max(y,.08)*1.); c=c+u_wh*.2*pow(max(c,0.),vec3(3.))+u_bl*.12*pow(max(1.-c,0.),vec3(4.));\n c=cont(c,u_contrast,u_pivot); c=c*(u_gain-u_lift)+u_lift+u_offset; c=sign(c)*pow(abs(c),1./max(u_gamma,vec3(.05)));\n if(u_hasCurves==1) c=vec3(cv(0,c.r),cv(1,c.g),cv(2,c.b));\n if(u_hue!=0.) c=rot(c,u_hue); vec3 h=hsl(clamp(c,0.,1.)); float s=u_sat*(1.+u_vib*(1.-h.y)*step(.001,h.y)); \n if(u_hasHue==1){ vec4 q=texture(u_curves,vec2(h.x*255./256.+.5/256.,.75)),w=texture(u_curves,vec2(clamp(luma(c),0.,1.)*255./256.+.5/256.,.75)); s*=mix(1.,q.r,smoothstep(.02,.12,h.y))*w.b; c=rot(c,q.g*smoothstep(.02,.12,h.y)); }\n c=sat(c,s);\n vec3 base=c; float shown=0.;\n for(int i=0;i<u_ns;i++){ vec3 k=hsl(clamp(base,0.,1.)); float dh=abs(fract(k.x-u_s1[i].x+.5)-.5)*2.; float sf=u_s3[i].x+.002; float w=(1.-smoothstep(u_s1[i].y,u_s1[i].y+sf,dh))*band(k.y,u_s1[i].z,u_s1[i].w,sf)*band(luma(base),u_s2[i].x,u_s2[i].y,sf); if(u_s1[i].y>=1.) w=band(k.y,u_s1[i].z,u_s1[i].w,sf)*band(luma(base),u_s2[i].x,u_s2[i].y,sf);\n  if(u_s4[i].y>.5&&u_hasMask==1) w*=mk(i,(v_uv-u_box.xy)/(u_box.zw-u_box.xy)); if(u_s4[i].x>.5) w=1.-w; if(u_show==i) shown=w; if(w<=0.) continue; vec3 e=c; vec3 L=L_(e)*exp2(u_s2[i].z)*vec3(1.+u_s3[i].z*.3,1.,1.-u_s3[i].z*.3); e=G_(L); e=cont(e,1.+u_s3[i].w,u_pivot); e=rot(e,u_s3[i].y); e=sat(e,u_s2[i].w); c=mix(c,e,w); }\n if(u_lutN>0){ vec3 q=clamp((c-u_dmin)/(u_dmax-u_dmin),0.,1.); float n=float(u_lutN); c=mix(c,texture(u_lut,q*(n-1.)/n+.5/n).rgb,u_lutMix); }\n if(u_show>=0) c=mix(vec3(.18),c,shown);\n o=vec4(max(c,0.)*t.a,t.a); }",
+  "GRADE": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\n\nfloat hlg(float x){ return x<=.5?x*x/3.:(exp((x-.55991073)/.17883277)+.28466892)/12.; }\nfloat hlgO(float e){ e=max(e,0.); return e<=1./12.?sqrt(3.*e):.17883277*log(12.*e-.28466892)+.55991073; }\nfloat pq(float x){ float p=pow(max(x,0.),1./78.84375); return pow(max(p-.8359375,0.)/(18.8515625-18.6875*p),1./.1593017578125); }\nfloat pqO(float y){ float p=pow(clamp(y,0.,1.),.1593017578125); return pow((.8359375+18.8515625*p)/(1.+18.6875*p),78.84375); }\nvec3 hlg3(vec3 c){return vec3(hlg(c.r),hlg(c.g),hlg(c.b));} vec3 hlgO3(vec3 c){return vec3(hlgO(c.r),hlgO(c.g),hlgO(c.b));}\nconst mat3 M27=mat3(1.660491,-.124550,-.018151,-.587641,1.132900,-.100579,-.072850,-.008349,1.118730); const mat3 M72=mat3(.627404,.069097,.016391,.329283,.919540,.088013,.043313,.011362,.895595);\nconst vec3 Y20=vec3(.2627,.678,.0593);\nvec3 knee(vec3 c){ float m=max(c.r,max(c.g,c.b)); const float k=.6; if(m<=k) return max(c,0.); float t=k+(1.-k)*(1.-exp(-(m-k)/(1.-k))); vec3 r=c*(t/m); float w=clamp((m-1.)/6.,0.,.7); return max(mix(r,vec3(t),w),0.); }\nvec3 hlgLight(vec3 c){ vec3 e=hlg3(clamp(c,0.,1.)); return e*pow(max(dot(e,Y20),1e-5),.2); }\nvec3 lightHlg(vec3 l){ return hlgO3(l*pow(max(dot(l,Y20),1e-6),-1./6.)); }\nvec3 hlg2sdr(vec3 c){ return pow(knee(M27*(hlgLight(c)*1000./203.)),vec3(1./2.2)); }\nvec3 sdr2hlg(vec3 c){ return lightHlg(max(M72*pow(max(c,0.),vec3(2.2)),0.)*.203); }\n\nuniform int u_hdr; vec3 L_(vec3 c){ return u_hdr==1?hlg3(max(c,0.)):sign(c)*pow(abs(c),vec3(2.2)); } vec3 G_(vec3 l){ return u_hdr==1?hlgO3(l):sign(l)*pow(abs(l),vec3(1./2.2)); }\nuniform sampler2D u_tex,u_curves; uniform sampler3D u_lut; uniform int u_lutN; uniform vec3 u_dmin,u_dmax; uniform float u_lutMix;\nuniform float u_exposure,u_contrast,u_pivot,u_sat,u_vib,u_hi,u_sh,u_wh,u_bl,u_hue; uniform vec3 u_wb,u_lift,u_gamma,u_gain,u_offset; uniform int u_hasCurves,u_hasHue,u_ns,u_show;\nuniform vec4 u_s1[4],u_s2[4],u_s3[4],u_s4[4]; uniform sampler2D u_mask,u_maskB,u_maskC,u_maskD; uniform int u_hasMask; uniform vec4 u_box;\nfloat mk(int i,vec2 q){ return i==0?texture(u_mask,q).r:i==1?texture(u_maskB,q).r:i==2?texture(u_maskC,q).r:texture(u_maskD,q).r; }\nvec3 hsl(vec3 c){ float a=max(c.r,max(c.g,c.b)),b=min(c.r,min(c.g,c.b)),d=a-b,l=(a+b)*.5,h=0.; if(d>1e-5){ if(a==c.r)h=mod((c.g-c.b)/d,6.); else if(a==c.g)h=(c.b-c.r)/d+2.; else h=(c.r-c.g)/d+4.; h/=6.; } return vec3(h,d/max(a,.0001)*smoothstep(0.,.06,a),l); }\nvec3 rot(vec3 c,float a){ const vec3 k=vec3(.57735); return c*cos(a)+cross(k,c)*sin(a)+k*dot(k,c)*(1.-cos(a)); }\nvec3 sat(vec3 c,float s){ return luma(c)+(c-luma(c))*s; }\nvec3 expo(vec3 c,float e){ return e==0.?c:sign(c)*pow(abs(c),vec3(2.2))*exp2(e); }\nvec3 cont(vec3 c,float k,float p){ return (c-p)*k+p; }\nfloat cv(int i,float x){ float y=clamp(x,0.,1.); vec4 t=texture(u_curves,vec2(y*255./256.+.5/256.,.25)); return t[i]+(x-y); }\nfloat band(float x,float lo,float hi,float s){ return smoothstep(lo-s,lo,x)*(1.-smoothstep(hi,hi+s,x)); }\nvoid main(){ vec4 t=texture(u_tex,v_uv); if(t.a<=0.){o=t;return;} vec3 c=t.rgb/t.a;\n vec3 l=L_(c)*exp2(u_exposure)*u_wb; c=G_(l);\n float y=clamp(luma(c),0.,1.); float hw=smoothstep(.35,1.,y),sw=1.-smoothstep(0.,.6,y); float m=u_hi*.25*hw*(1.-.5*hw)+u_sh*.25*sw*smoothstep(-.02,.12,y+.02)*(1.-.3*sw); c*=max(0.,1.+m/max(y,.08)*1.); c=c+u_wh*.2*pow(max(c,0.),vec3(3.))+u_bl*.12*pow(max(1.-c,0.),vec3(4.));\n c=cont(c,u_contrast,u_pivot); c=c*(u_gain-u_lift)+u_lift+u_offset; c=sign(c)*pow(abs(c),1./max(u_gamma,vec3(.05)));\n if(u_hasCurves==1) c=vec3(cv(0,c.r),cv(1,c.g),cv(2,c.b));\n if(u_hue!=0.) c=rot(c,u_hue); vec3 h=hsl(clamp(c,0.,1.)); float s=u_sat*(1.+u_vib*(1.-h.y)*step(.001,h.y)); \n if(u_hasHue==1){ vec4 q=texture(u_curves,vec2(h.x*255./256.+.5/256.,.75)),w=texture(u_curves,vec2(clamp(luma(c),0.,1.)*255./256.+.5/256.,.75)); s*=mix(1.,q.r,smoothstep(.02,.12,h.y))*w.b; c=rot(c,q.g*smoothstep(.02,.12,h.y)); }\n c=sat(c,s);\n vec3 base=c; float shown=0.,any=0.;\n for(int i=0;i<u_ns;i++){ vec3 k=hsl(clamp(base,0.,1.)); float dh=abs(fract(k.x-u_s1[i].x+.5)-.5)*2.; float sf=u_s3[i].x+.002; float w=(1.-smoothstep(u_s1[i].y,u_s1[i].y+sf,dh))*band(k.y,u_s1[i].z,u_s1[i].w,sf)*band(luma(base),u_s2[i].x,u_s2[i].y,sf); if(u_s1[i].y>=1.) w=band(k.y,u_s1[i].z,u_s1[i].w,sf)*band(luma(base),u_s2[i].x,u_s2[i].y,sf);\n  if(u_s4[i].y>.5&&u_hasMask==1) w*=mk(i,(v_uv-u_box.xy)/(u_box.zw-u_box.xy)); if(u_s4[i].x>.5) w=1.-w; any=max(any,w); if(u_show==i) shown=w; if(w<=0.) continue; vec3 e=c; vec3 L=L_(e)*exp2(u_s2[i].z)*vec3(1.+u_s3[i].z*.3,1.,1.-u_s3[i].z*.3); e=G_(L); e=cont(e,1.+u_s3[i].w,u_pivot); e=rot(e,u_s3[i].y); e=sat(e,u_s2[i].w); c=mix(c,e,w); }\n if(u_lutN>0){ vec3 q=clamp((c-u_dmin)/(u_dmax-u_dmin),0.,1.); float n=float(u_lutN); c=mix(c,texture(u_lut,q*(n-1.)/n+.5/n).rgb,u_lutMix); }\n if(u_show==4){ o=vec4(vec3(any),1.); return; } if(u_show>=0) c=mix(vec3(.18),c,shown);\n o=vec4(max(c,0.)*t.a,t.a); }",
   "HDRLIB": "\nfloat hlg(float x){ return x<=.5?x*x/3.:(exp((x-.55991073)/.17883277)+.28466892)/12.; }\nfloat hlgO(float e){ e=max(e,0.); return e<=1./12.?sqrt(3.*e):.17883277*log(12.*e-.28466892)+.55991073; }\nfloat pq(float x){ float p=pow(max(x,0.),1./78.84375); return pow(max(p-.8359375,0.)/(18.8515625-18.6875*p),1./.1593017578125); }\nfloat pqO(float y){ float p=pow(clamp(y,0.,1.),.1593017578125); return pow((.8359375+18.8515625*p)/(1.+18.6875*p),78.84375); }\nvec3 hlg3(vec3 c){return vec3(hlg(c.r),hlg(c.g),hlg(c.b));} vec3 hlgO3(vec3 c){return vec3(hlgO(c.r),hlgO(c.g),hlgO(c.b));}\nconst mat3 M27=mat3(1.660491,-.124550,-.018151,-.587641,1.132900,-.100579,-.072850,-.008349,1.118730); const mat3 M72=mat3(.627404,.069097,.016391,.329283,.919540,.088013,.043313,.011362,.895595);\nconst vec3 Y20=vec3(.2627,.678,.0593);\nvec3 knee(vec3 c){ float m=max(c.r,max(c.g,c.b)); const float k=.6; if(m<=k) return max(c,0.); float t=k+(1.-k)*(1.-exp(-(m-k)/(1.-k))); vec3 r=c*(t/m); float w=clamp((m-1.)/6.,0.,.7); return max(mix(r,vec3(t),w),0.); }\nvec3 hlgLight(vec3 c){ vec3 e=hlg3(clamp(c,0.,1.)); return e*pow(max(dot(e,Y20),1e-5),.2); }\nvec3 lightHlg(vec3 l){ return hlgO3(l*pow(max(dot(l,Y20),1e-6),-1./6.)); }\nvec3 hlg2sdr(vec3 c){ return pow(knee(M27*(hlgLight(c)*1000./203.)),vec3(1./2.2)); }\nvec3 sdr2hlg(vec3 c){ return lightHlg(max(M72*pow(max(c,0.),vec3(2.2)),0.)*.203); }\n",
   "HEAD": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\n",
   "MASK": "#version 300 es\nprecision highp float; precision highp int; precision highp sampler3D; precision highp usampler2D;\nin vec2 v_uv; out vec4 o;\nfloat luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}\nfloat hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }\nfloat noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }\nuniform sampler2D u_tex,u_mask; uniform vec4 u_box; void main(){ vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy); o=texture(u_tex,v_uv)*texture(u_mask,q).r; }",
@@ -28,6 +28,7 @@
    "type": "blur",
    "name": "Gaussian blur",
    "cat": "Blur & sharpen",
+   "about": "Softens the whole picture. Good behind titles.",
    "params": [
     {
      "k": "r",
@@ -38,11 +39,22 @@
      "def": 20,
      "step": 0.5,
      "unit": ""
+    },
+    {
+     "k": "d",
+     "label": "Direction",
+     "type": "select",
+     "opts": [
+      "All directions",
+      "Sideways",
+      "Up and down"
+     ],
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,0.001); int N=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.; for(int i=-N;i<=N;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;",
+     "frag": "if(u_d>1.5){ o=texture(u_tex,v_uv); return; } vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,0.001); int N=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.; for(int i=-N;i<=N;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;",
      "dir": [
       1,
       0
@@ -50,7 +62,7 @@
      "down": 1
     },
     {
-     "frag": "vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,0.001); int N=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.; for(int i=-N;i<=N;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;",
+     "frag": "if(u_d>.5&&u_d<1.5){ o=texture(u_tex,v_uv); return; } vec2 st=u_dir/vec2(textureSize(u_tex,0)); float s=max(u_r*.5*u_px/u_down,0.001); int N=int(min(ceil(s*2.6),28.)); vec4 a=vec4(0); float w=0.; for(int i=-N;i<=N;i++){ float g=exp(-.5*float(i*i)/(s*s)); a+=g*texture(u_tex,clamp(v_uv+st*float(i),u_box.xy,u_box.zw)); w+=g; } o=a/w;",
      "dir": [
       0,
       1
@@ -60,12 +72,33 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Slight",
+     "set": {
+      "r": 6
+     }
+    },
+    {
+     "name": "Behind titles",
+     "set": {
+      "r": 45
+     }
+    },
+    {
+     "name": "Only colors left",
+     "set": {
+      "r": 180
+     }
+    }
+   ]
   },
   {
    "type": "dirblur",
    "name": "Directional blur",
    "cat": "Blur & sharpen",
+   "about": "Smears in one direction, like fast movement.",
    "params": [
     {
      "k": "r",
@@ -100,12 +133,41 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Quick pan",
+     "set": {
+      "r": 140
+     }
+    },
+    {
+     "name": "Falling",
+     "set": {
+      "r": 110,
+      "a": 90
+     }
+    },
+    {
+     "name": "Slight",
+     "set": {
+      "r": 16
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a",
+     "len": "r",
+     "k": 0.5
+    }
+   ]
   },
   {
    "type": "zoomblur",
    "name": "Zoom blur",
    "cat": "Blur & sharpen",
+   "about": "Streaks outward from a point, as if rushing forward.",
    "params": [
     {
      "k": "r",
@@ -136,11 +198,19 @@
      "def": 50,
      "step": 0.1,
      "unit": "%"
+    },
+    {
+     "k": "in",
+     "label": "Sharp center",
+     "type": "num",
+     "min": 0,
+     "max": 1000,
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec2 c=vec2(u_x,u_y)*.01, d=(v_uv-c)*u_r*.006; vec4 a=vec4(0); float j=hash(v_uv*u_size)*.6; for(int i=0;i<32;i++) a+=texture(u_tex,v_uv-d*(float(i)+j)/32.); o=a/32.;",
+     "frag": "vec2 c=vec2(u_x,u_y)*.01, d=(v_uv-c)*u_r*.006; if(u_in>.5) d*=smoothstep(u_in*.6,u_in*1.4,length((v_uv-c)*u_size)/u_px); vec4 a=vec4(0); float j=hash(v_uv*u_size)*.6; for(int i=0;i<32;i++) a+=texture(u_tex,v_uv-d*(float(i)+j)/32.); o=a/32.;",
      "dir": [
       0,
       0
@@ -150,12 +220,48 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Rush forward",
+     "set": {
+      "r": 45
+     }
+    },
+    {
+     "name": "Tunnel vision",
+     "set": {
+      "r": 55,
+      "in": 260
+     }
+    },
+    {
+     "name": "Slight",
+     "set": {
+      "r": 7
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    },
+    {
+     "from": [
+      "x",
+      "y"
+     ],
+     "len": "in",
+     "ring": true
+    }
+   ]
   },
   {
    "type": "sharpen",
    "name": "Sharpen",
    "cat": "Blur & sharpen",
+   "about": "Makes edges crisper. Protect noise keeps grain from being sharpened too.",
    "params": [
     {
      "k": "amt",
@@ -200,12 +306,42 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Slight",
+     "set": {
+      "amt": 35
+     }
+    },
+    {
+     "name": "Crisp",
+     "set": {
+      "amt": 120
+     }
+    },
+    {
+     "name": "Bring out texture",
+     "set": {
+      "amt": 80,
+      "r": 4
+     }
+    },
+    {
+     "name": "Soft footage",
+     "set": {
+      "amt": 200,
+      "r": 2,
+      "th": 4
+     }
+    }
+   ]
   },
   {
    "type": "denoisev",
    "name": "Reduce grain",
    "cat": "Blur & sharpen",
+   "about": "Smooths grain and speckle while keeping edges.",
    "params": [
     {
      "k": "amt",
@@ -240,18 +376,43 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Slight",
+     "set": {
+      "amt": 15,
+      "r": 2
+     }
+    },
+    {
+     "name": "Dark room",
+     "set": {
+      "amt": 60,
+      "r": 4
+     }
+    },
+    {
+     "name": "Very grainy",
+     "set": {
+      "amt": 95,
+      "r": 6
+     }
+    }
+   ]
   },
   {
    "type": "chroma",
    "name": "Green screen key",
    "cat": "Keying",
+   "about": "Removes a green or blue screen. See Cut-outs for the steps.",
    "params": [
     {
      "k": "key",
      "label": "Screen color",
      "type": "color",
-     "def": "#00c840"
+     "def": "#00c840",
+     "pick": true
     },
     {
      "k": "tol",
@@ -344,12 +505,42 @@
    ],
    "pads": false,
    "time": false,
-   "first": true
+   "first": true,
+   "presets": [
+    {
+     "name": "Green screen",
+     "set": {
+      "key": "#00c840"
+     }
+    },
+    {
+     "name": "Blue screen",
+     "set": {
+      "key": "#1f4fd8"
+     }
+    },
+    {
+     "name": "Uneven light",
+     "set": {
+      "tol": 48,
+      "soft": 28
+     }
+    },
+    {
+     "name": "Fine hair",
+     "set": {
+      "tol": 24,
+      "soft": 34,
+      "shrink": 0
+     }
+    }
+   ]
   },
   {
    "type": "lumakey",
    "name": "Luma key",
    "cat": "Keying",
+   "about": "Removes dark or bright areas. Useful for fire, smoke or stars shot on black.",
    "params": [
     {
      "k": "lo",
@@ -390,12 +581,30 @@
    ],
    "pads": false,
    "time": false,
-   "first": true
+   "first": true,
+   "presets": [
+    {
+     "name": "Remove black",
+     "set": {
+      "lo": 8,
+      "soft": 25
+     }
+    },
+    {
+     "name": "Remove white",
+     "set": {
+      "inv": true,
+      "lo": 8,
+      "soft": 15
+     }
+    }
+   ]
   },
   {
    "type": "glow",
    "name": "Glow",
    "cat": "Light",
+   "about": "Bright areas spill light around them.",
    "params": [
     {
      "k": "th",
@@ -432,11 +641,36 @@
      "label": "Tint",
      "type": "color",
      "def": "#ffffff"
+    },
+    {
+     "k": "sat",
+     "label": "Color of the glow",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "so",
+     "label": "Soft start",
+     "type": "num",
+     "min": 1,
+     "max": 60,
+     "def": 10,
+     "more": true
+    },
+    {
+     "k": "only",
+     "label": "Only the glow",
+     "type": "bool",
+     "def": false,
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); float l=max(c.r,max(c.g,c.b)); o=vec4(c.rgb*smoothstep(u_th*.01-.1,u_th*.01+.1,l),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float l=max(c.r,max(c.g,c.b)); o=vec4(c.rgb*smoothstep(u_th*.01-u_so*.01,u_th*.01+u_so*.01,l),c.a);",
      "dir": [
       0,
       0
@@ -460,7 +694,7 @@
      "down": 1
     },
     {
-     "frag": "vec4 c=texture(u_orig,v_uv),g=texture(u_tex,v_uv); vec3 b=g.rgb*u_tint*u_amt*.01; o=vec4(c.rgb+b*(1.-c.rgb*.5),max(c.a,clamp(max(b.r,max(b.g,b.b)),0.,1.)*g.a));",
+     "frag": "vec4 c=texture(u_orig,v_uv),g=texture(u_tex,v_uv); float q=luma(g.rgb); vec3 b=max(q+(g.rgb-q)*u_sat*.01,0.)*u_tint*u_amt*.01; if(u_only>.5) c.rgb=vec3(0.); o=vec4(c.rgb+b*(1.-c.rgb*.5),max(c.a,clamp(max(b.r,max(b.g,b.b)),0.,1.)*g.a));",
      "dir": [
       0,
       0
@@ -470,12 +704,57 @@
    ],
    "pads": true,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Soft light",
+     "set": {
+      "th": 35,
+      "r": 90,
+      "amt": 45
+     }
+    },
+    {
+     "name": "Neon sign",
+     "set": {
+      "th": 45,
+      "r": 60,
+      "amt": 190,
+      "sat": 180
+     }
+    },
+    {
+     "name": "Bright spots only",
+     "set": {
+      "th": 85,
+      "r": 30,
+      "amt": 160
+     }
+    },
+    {
+     "name": "Golden hour",
+     "set": {
+      "tint": "#ffb45e",
+      "r": 110,
+      "amt": 90,
+      "th": 45
+     }
+    },
+    {
+     "name": "Title glow",
+     "set": {
+      "th": 0,
+      "r": 35,
+      "amt": 130
+     }
+    }
+   ]
   },
   {
    "type": "shadow",
    "name": "Drop shadow",
    "cat": "Light",
+   "about": "A soft shadow behind the clip or title.",
    "params": [
     {
      "k": "color",
@@ -522,6 +801,21 @@
      "def": 24,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "sp",
+     "label": "Spread",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "only",
+     "label": "Only the shadow",
+     "type": "bool",
+     "def": false,
+     "more": true
     }
    ],
    "passes": [
@@ -542,7 +836,7 @@
      "down": 1
     },
     {
-     "frag": "vec4 c=texture(u_orig,v_uv); vec2 d=vec2(cos(radians(u_ang)),sin(radians(u_ang)))*u_dist*u_px/u_size; float a=texture(u_tex,v_uv-d).a*u_op*.01; o=c+vec4(u_color*a,a)*(1.-c.a);",
+     "frag": "vec4 c=texture(u_orig,v_uv); vec2 d=vec2(cos(radians(u_ang)),sin(radians(u_ang)))*u_dist*u_px/u_size; float a=min(texture(u_tex,v_uv-d).a*(1.+u_sp*.12),1.)*u_op*.01; if(u_only>.5){ o=vec4(u_color*a,a)*(1.-c.a); return; } o=c+vec4(u_color*a,a)*(1.-c.a);",
      "dir": [
       0,
       0
@@ -552,12 +846,65 @@
    ],
    "pads": true,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Soft",
+     "set": {
+      "dist": 20,
+      "r": 60,
+      "op": 45
+     }
+    },
+    {
+     "name": "Hard",
+     "set": {
+      "dist": 10,
+      "r": 0,
+      "op": 80,
+      "ang": 45
+     }
+    },
+    {
+     "name": "Floating high",
+     "set": {
+      "dist": 70,
+      "r": 90,
+      "op": 40
+     }
+    },
+    {
+     "name": "Dark glow",
+     "set": {
+      "dist": 0,
+      "r": 50,
+      "op": 90,
+      "sp": 30
+     }
+    },
+    {
+     "name": "Colored light",
+     "set": {
+      "color": "#3ad0ff",
+      "dist": 0,
+      "r": 45,
+      "op": 100,
+      "sp": 40
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "ang",
+     "len": "dist"
+    }
+   ]
   },
   {
    "type": "outline",
    "name": "Outline",
    "cat": "Light",
+   "about": "A line around the visible edge, including cut-outs.",
    "params": [
     {
      "k": "color",
@@ -574,11 +921,26 @@
      "def": 8,
      "step": 0.5,
      "unit": ""
+    },
+    {
+     "k": "so",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "only",
+     "label": "Only the line",
+     "type": "bool",
+     "def": false,
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); float a=c.a; for(int j=1;j<=3;j++) for(int i=0;i<24;i++){ float t=float(i)*.2618; a=max(a,texture(u_tex,v_uv+vec2(cos(t),sin(t))*u_w*float(j)/3.*u_px/u_size).a); } o=c+vec4(u_color*a,a)*(1.-c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float a=c.a; for(int j=1;j<=3;j++) for(int i=0;i<24;i++){ float t=float(i)*.2618; a=max(a,texture(u_tex,v_uv+vec2(cos(t),sin(t))*u_w*float(j)/3.*u_px/u_size).a*(1.-u_so*.01*(float(j)-.4)/2.6)); } if(u_only>.5){ o=vec4(u_color*a,a)*(1.-c.a); return; } o=c+vec4(u_color*a,a)*(1.-c.a);",
      "dir": [
       0,
       0
@@ -588,12 +950,42 @@
    ],
    "pads": true,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Sticker",
+     "set": {
+      "w": 16
+     }
+    },
+    {
+     "name": "Fine line",
+     "set": {
+      "w": 3
+     }
+    },
+    {
+     "name": "Black comic line",
+     "set": {
+      "w": 9,
+      "color": "#000000"
+     }
+    },
+    {
+     "name": "Soft halo",
+     "set": {
+      "w": 40,
+      "so": 100,
+      "color": "#fff2b0"
+     }
+    }
+   ]
   },
   {
    "type": "vignette",
    "name": "Vignette",
    "cat": "Light",
+   "about": "Darkens the corners, or lightens them with a negative amount.",
    "params": [
     {
      "k": "amt",
@@ -634,11 +1026,35 @@
      "def": 30,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#000000"
+    },
+    {
+     "k": "x",
+     "label": "Center X",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "y",
+     "label": "Center Y",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy)-.5; float ar=u_size.x*(u_box.z-u_box.x)/(u_size.y*(u_box.w-u_box.y)); q.x*=mix(1.,ar,u_round*.01); float d=length(q)*1.414; float v=smoothstep(u_sizeP*.01,u_sizeP*.01+u_soft*.01+.001,d); o=vec4(u_amt>0.?c.rgb*(1.-v*u_amt*.01):mix(c.rgb,vec3(c.a),v*-u_amt*.01),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)/(u_box.zw-u_box.xy)-vec2(u_x,u_y)*.01; float ar=u_size.x*(u_box.z-u_box.x)/(u_size.y*(u_box.w-u_box.y)); q.x*=mix(1.,ar,u_round*.01); float d=length(q)*1.414; float v=smoothstep(u_sizeP*.01,u_sizeP*.01+u_soft*.01+.001,d); o=vec4(u_amt>0.?mix(c.rgb,u_col*c.a,v*u_amt*.01):mix(c.rgb,vec3(c.a),v*-u_amt*.01),c.a);",
      "dir": [
       0,
       0
@@ -648,12 +1064,52 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Slight",
+     "set": {
+      "amt": 30,
+      "soft": 80
+     }
+    },
+    {
+     "name": "Spotlight",
+     "set": {
+      "amt": 90,
+      "size": 25,
+      "soft": 45,
+      "round": 100
+     }
+    },
+    {
+     "name": "Old photo",
+     "set": {
+      "amt": 60,
+      "col": "#2b1605",
+      "soft": 75
+     }
+    },
+    {
+     "name": "White fog",
+     "set": {
+      "amt": -70,
+      "soft": 70
+     }
+    }
+   ],
+   "grips": [
+    {
+     "x": "x",
+     "y": "y"
+    }
+   ]
   },
   {
    "type": "leak",
    "name": "Light leak",
    "cat": "Light",
+   "about": "Warm light drifting across, like an old film camera.",
    "params": [
     {
      "k": "a",
@@ -686,11 +1142,38 @@
      "def": 60,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "an",
+     "label": "Turn",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
+    },
+    {
+     "k": "sz",
+     "label": "Size",
+     "type": "num",
+     "min": 30,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "mv",
+     "label": "Move",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0,
+     "unit": "%"
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); float t=u_time*u_spd*.006; float x=v_uv.x*1.3+sin(v_uv.y*2.+t)*.25; float f=pow(max(0.,sin(x*2.1+t*1.7)*.5+.5),4.)+.6*pow(max(0.,sin(x*3.7-t*1.1+2.)*.5+.5),6.); vec3 l=mix(u_a,u_b,noise(v_uv*2.+t))*f*u_amt*.008; o=vec4(1.-(1.-min(c.rgb,1.))*(1.-l*c.a),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float t=u_time*u_spd*.006; vec2 w=v_uv; if(u_an!=0.){ float A=radians(u_an); w=mat2(cos(A),-sin(A),sin(A),cos(A))*(v_uv-.5)+.5; } w=(w-.5)*100./u_sz+.5; w.x-=u_mv*.01; float x=w.x*1.3+sin(w.y*2.+t)*.25; float f=pow(max(0.,sin(x*2.1+t*1.7)*.5+.5),4.)+.6*pow(max(0.,sin(x*3.7-t*1.1+2.)*.5+.5),6.); vec3 l=mix(u_a,u_b,noise(v_uv*2.+t))*f*u_amt*.008; o=vec4(1.-(1.-min(c.rgb,1.))*(1.-l*c.a),c.a);",
      "dir": [
       0,
       0
@@ -700,12 +1183,44 @@
    ],
    "pads": false,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Sunset",
+     "set": {
+      "a": "#ff4d2e",
+      "b": "#ffb35a",
+      "amt": 100
+     }
+    },
+    {
+     "name": "Cold light",
+     "set": {
+      "a": "#3a7bff",
+      "b": "#a8f0ff"
+     }
+    },
+    {
+     "name": "Pink dream",
+     "set": {
+      "a": "#ff4fa3",
+      "b": "#ffc3f0",
+      "amt": 90
+     }
+    },
+    {
+     "name": "From above",
+     "set": {
+      "an": 90
+     }
+    }
+   ]
   },
   {
    "type": "grain",
    "name": "Film grain",
    "cat": "Stylize",
+   "about": "Moving film grain.",
    "params": [
     {
      "k": "amt",
@@ -732,11 +1247,29 @@
      "label": "Color grain",
      "type": "bool",
      "def": false
+    },
+    {
+     "k": "fps",
+     "label": "Changes per second",
+     "type": "num",
+     "min": 0,
+     "max": 60,
+     "def": 24,
+     "more": true
+    },
+    {
+     "k": "dk",
+     "label": "Also in dark areas",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=v_uv*u_size/(u_sz*max(u_px,.35)); float s=floor(u_time*24.); vec3 g=vec3(noise(q+s*17.3),noise(q*1.01+s*31.7+50.),noise(q*.99+s*11.1+99.))-.5; if(u_color<.5)g=g.rrr; float l=luma(c.rgb); o=vec4(c.rgb+g*u_amt*.006*c.a*(1.-.6*l)*smoothstep(-.05,.2,l),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=v_uv*u_size/(u_sz*max(u_px,.35)); float s=floor(u_time*u_fps); vec3 g=vec3(noise(q+s*17.3),noise(q*1.01+s*31.7+50.),noise(q*.99+s*11.1+99.))-.5; if(u_color<.5)g=g.rrr; float l=luma(c.rgb); o=vec4(c.rgb+g*u_amt*.006*c.a*(1.-.6*l)*mix(smoothstep(-.05,.2,l),1.,u_dk*.01),c.a);",
      "dir": [
       0,
       0
@@ -746,12 +1279,45 @@
    ],
    "pads": false,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Fine 35 mm",
+     "set": {
+      "amt": 14,
+      "sz": 1
+     }
+    },
+    {
+     "name": "16 mm",
+     "set": {
+      "amt": 34,
+      "sz": 1.9
+     }
+    },
+    {
+     "name": "Night footage",
+     "set": {
+      "amt": 45,
+      "sz": 1.6,
+      "color": true,
+      "dk": 60
+     }
+    },
+    {
+     "name": "Coarse",
+     "set": {
+      "amt": 60,
+      "sz": 3.4
+     }
+    }
+   ]
   },
   {
    "type": "vhs",
    "name": "VHS tape",
    "cat": "Stylize",
+   "about": "Color bleed, wobble and noise from old tape.",
    "params": [
     {
      "k": "amt",
@@ -782,11 +1348,46 @@
      "def": 35,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "trk",
+     "label": "Tracking errors",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "soft",
+     "label": "Softness",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "ln",
+     "label": "Line strength",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 100,
+     "unit": "%",
+     "more": true
+    },
+    {
+     "k": "cs",
+     "label": "Color shift",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0,
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "float a=u_amt*.01,t=floor(u_time*30.); float y=v_uv.y; float w=(noise(vec2(y*90.,t))-.5)*.004*a+smoothstep(.985,1.,sin(y*3.+u_time*1.3))*.03*a*(noise(vec2(y*300.,t))-.5); vec2 u=v_uv+vec2(w,0.); float b=u_bleed*.00008; vec4 c=texture(u_tex,u); vec3 s=vec3(0); for(int i=0;i<8;i++) s+=texture(u_tex,u+vec2(float(i)*b*1.6,0.)).rgb; s/=8.; float l=luma(c.rgb); vec3 r=vec3(l)+(s-luma(s)); r*=1.-.16*a*step(.5,fract(v_uv.y*270.)); r+=(noise(vec2(v_uv.x*600.,v_uv.y*480.)+t*7.)-.5)*u_noiseAmt*.004; r=mix(c.rgb,r*vec3(1.03,.99,1.04)+.02*a,min(1.,a*1.6)); o=vec4(r*c.a,c.a);",
+     "frag": "float a=u_amt*.01,t=floor(u_time*30.); float y=v_uv.y; float w=(noise(vec2(y*90.,t))-.5)*.004*a+smoothstep(.985,1.,sin(y*3.+u_time*1.3))*.03*a*(noise(vec2(y*300.,t))-.5); if(u_trk>.5){ float z=fract(y*.8-u_time*.17),b2=smoothstep(.0,.03,z)*smoothstep(.16,.03,z); w+=b2*u_trk*.0012*(noise(vec2(y*220.,t))-.25); float e=smoothstep(1.-u_trk*.0007,1.,y); w+=e*(.06+noise(vec2(y*400.,t))*.05); } vec2 u=v_uv+vec2(w,0.); float b=u_bleed*.00008; vec4 c=texture(u_tex,u); if(u_soft>.5){ for(int i=1;i<5;i++) c+=texture(u_tex,u+vec2(float(i)*u_soft*.00001*5.,0.))+texture(u_tex,u-vec2(float(i)*u_soft*.00001*5.,0.)); c/=9.; } vec3 s=vec3(0); for(int i=0;i<8;i++) s+=texture(u_tex,u+vec2(float(i)*b*1.6+u_cs*.00012,0.)).rgb; s/=8.; float l=luma(c.rgb); vec3 r=vec3(l)+(s-luma(s)); r*=1.-.0016*u_ln*a*step(.5,fract(v_uv.y*270.)); r+=(noise(vec2(v_uv.x*600.,v_uv.y*480.)+t*7.)-.5)*u_noiseAmt*.004; if(u_trk>.5){ float z=fract(y*.8-u_time*.17); float q=smoothstep(.0,.03,z)*smoothstep(.16,.03,z); r+=step(1.-q*u_trk*.0022,noise(vec2(v_uv.x*70.+t*31.,y*260.)))*.7; } r=mix(c.rgb,r*vec3(1.03,.99,1.04)+.02*a,min(1.,a*1.6)); o=vec4(r*c.a,c.a);",
      "dir": [
       0,
       0
@@ -796,12 +1397,51 @@
    ],
    "pads": false,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Worn tape",
+     "set": {
+      "amt": 90,
+      "bleed": 80,
+      "noiseAmt": 60,
+      "trk": 60,
+      "soft": 50
+     }
+    },
+    {
+     "name": "Home video 1992",
+     "set": {
+      "amt": 70,
+      "bleed": 60,
+      "noiseAmt": 25,
+      "soft": 35,
+      "cs": 25
+     }
+    },
+    {
+     "name": "Paused tape",
+     "set": {
+      "amt": 100,
+      "trk": 100,
+      "noiseAmt": 50
+     }
+    },
+    {
+     "name": "A hint",
+     "set": {
+      "amt": 30,
+      "bleed": 30,
+      "noiseAmt": 15
+     }
+    }
+   ]
   },
   {
    "type": "glitch",
    "name": "Digital glitch",
    "cat": "Stylize",
+   "about": "Blocks jump and colors separate at random.",
    "params": [
     {
      "k": "amt",
@@ -832,11 +1472,46 @@
      "def": 24,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "sp",
+     "label": "Color split",
+     "type": "num",
+     "min": 0,
+     "max": 400,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "of",
+     "label": "How often",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 100,
+     "unit": "%"
+    },
+    {
+     "k": "ln",
+     "label": "Line noise",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "seed",
+     "label": "Variation",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "float t=floor(u_time*u_spd),a=u_amt*.01; vec2 b=floor(v_uv*vec2(u_blk*.35,u_blk)); float r=hash(b+t*1.37),h=hash(vec2(b.y,t)); vec2 d=vec2(0.); if(h<a*.55) d.x=(hash(vec2(b.y*3.1,t+4.))-.5)*.22*a; if(r<a*.12) d+=(vec2(hash(b+t),hash(b-t))-.5)*.25*a; float s=(hash(vec2(t,2.))-.5)*.03*a; vec4 c=texture(u_tex,v_uv+d); o=vec4(texture(u_tex,v_uv+d+vec2(s,0)).r,c.g,texture(u_tex,v_uv+d-vec2(s,0)).b,c.a);",
+     "frag": "float t=floor(u_time*u_spd),a=u_amt*.01; t+=u_seed*7.; if(u_of<99.5&&hash(vec2(floor(t/3.),9.))*100.>u_of) a=0.; vec2 b=floor(v_uv*vec2(u_blk*.35,u_blk)); float r=hash(b+t*1.37),h=hash(vec2(b.y,t)); vec2 d=vec2(0.); if(h<a*.55) d.x=(hash(vec2(b.y*3.1,t+4.))-.5)*.22*a; if(r<a*.12) d+=(vec2(hash(b+t),hash(b-t))-.5)*.25*a; float s=(hash(vec2(t,2.))-.5)*.0003*u_sp*a; if(u_ln>.5) d.x+=(hash(vec2(floor(v_uv.y*u_size.y/u_px/3.),t))-.5)*u_ln*.0006*step(.001,a); vec4 c=texture(u_tex,v_uv+d); o=vec4(texture(u_tex,v_uv+d+vec2(s,0)).r,c.g,texture(u_tex,v_uv+d-vec2(s,0)).b,c.a);",
      "dir": [
       0,
       0
@@ -846,12 +1521,46 @@
    ],
    "pads": false,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Now and then",
+     "set": {
+      "of": 30,
+      "amt": 60
+     }
+    },
+    {
+     "name": "Broken file",
+     "set": {
+      "amt": 90,
+      "blk": 14,
+      "sp": 200
+     }
+    },
+    {
+     "name": "Only colors",
+     "set": {
+      "amt": 60,
+      "blk": 2,
+      "sp": 300
+     }
+    },
+    {
+     "name": "Bad cable",
+     "set": {
+      "amt": 35,
+      "ln": 60,
+      "spd": 24
+     }
+    }
+   ]
   },
   {
    "type": "rgb",
    "name": "RGB split",
    "cat": "Stylize",
+   "about": "Pulls red and blue apart.",
    "params": [
     {
      "k": "r",
@@ -872,11 +1581,21 @@
      "def": 0,
      "step": 1,
      "unit": "°"
+    },
+    {
+     "k": "m",
+     "label": "Way",
+     "type": "select",
+     "opts": [
+      "In one direction",
+      "From the center"
+     ],
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec2 d=vec2(cos(radians(u_a)),sin(radians(u_a)))*u_r*u_px/u_size; vec4 c=texture(u_tex,v_uv),x=texture(u_tex,v_uv+d),y=texture(u_tex,v_uv-d); o=vec4(x.r,c.g,y.b,max(c.a,max(x.a,y.a)));",
+     "frag": "vec2 d=vec2(cos(radians(u_a)),sin(radians(u_a)))*u_r*u_px/u_size; if(u_m>.5) d=(v_uv-(u_box.xy+u_box.zw)*.5)*u_r*.004; vec4 c=texture(u_tex,v_uv),x=texture(u_tex,v_uv+d),y=texture(u_tex,v_uv-d); o=vec4(x.r,c.g,y.b,max(c.a,max(x.a,y.a)));",
      "dir": [
       0,
       0
@@ -886,12 +1605,41 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Cheap lens",
+     "set": {
+      "m": 1,
+      "r": 10
+     }
+    },
+    {
+     "name": "3D glasses",
+     "set": {
+      "r": 14
+     }
+    },
+    {
+     "name": "Strong",
+     "set": {
+      "r": 40,
+      "a": 20
+     }
+    }
+   ],
+   "grips": [
+    {
+     "angle": "a",
+     "len": "r"
+    }
+   ]
   },
   {
    "type": "pixel",
    "name": "Mosaic",
    "cat": "Stylize",
+   "about": "Large blocks. Use it with a mask to hide a number plate or screen.",
    "params": [
     {
      "k": "s",
@@ -902,11 +1650,22 @@
      "def": 24,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "sh",
+     "label": "Shape",
+     "type": "select",
+     "opts": [
+      "Squares",
+      "Round lights",
+      "Diamonds"
+     ],
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec2 b=max(vec2(1.),vec2(u_s*u_px))/u_size; vec2 q=(floor(v_uv/b)+.5)*b; vec4 a=vec4(0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) a+=texture(u_tex,clamp(q+vec2(x,y)*b*.3,u_box.xy,u_box.zw)); o=a/9.;",
+     "frag": "vec2 b=max(vec2(1.),vec2(u_s*u_px))/u_size; vec2 q=(floor(v_uv/b)+.5)*b; vec4 a=vec4(0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) a+=texture(u_tex,clamp(q+vec2(x,y)*b*.3,u_box.xy,u_box.zw)); o=a/9.; if(u_sh>.5){ vec2 g=abs(fract(v_uv/b)-.5); float k=u_sh<1.5?length(g):(g.x+g.y)*.8,f=.7/(u_s*u_px+.01); o.rgb*=smoothstep(.45+f,.45-f,k)*.94+.06; }",
      "dir": [
       0,
       0
@@ -916,12 +1675,40 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Hide a face",
+     "set": {
+      "s": 36
+     }
+    },
+    {
+     "name": "Retro game",
+     "set": {
+      "s": 12
+     }
+    },
+    {
+     "name": "Light wall",
+     "set": {
+      "s": 20,
+      "sh": 1
+     }
+    },
+    {
+     "name": "Huge blocks",
+     "set": {
+      "s": 120
+     }
+    }
+   ]
   },
   {
    "type": "scan",
    "name": "Scan lines",
    "cat": "Stylize",
+   "about": "Horizontal lines like an old screen.",
    "params": [
     {
      "k": "n",
@@ -942,11 +1729,35 @@
      "def": 40,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "spd",
+     "label": "Speed",
+     "type": "num",
+     "min": -100,
+     "max": 100,
+     "def": 0
+    },
+    {
+     "k": "col",
+     "label": "Color",
+     "type": "color",
+     "def": "#000000"
+    },
+    {
+     "k": "w",
+     "label": "Thickness",
+     "type": "num",
+     "min": 5,
+     "max": 95,
+     "def": 50,
+     "unit": "%",
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); o=vec4(c.rgb*(1.-u_amt*.01*(.5+.5*cos(v_uv.y*u_n*6.2832))),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float k=.5+.5*cos(v_uv.y*u_n*6.2832-u_time*u_spd*.3); if(abs(u_w-50.)>.1) k=pow(k,pow(50./u_w,1.5)); o=vec4(mix(c.rgb,u_col*c.a,u_amt*.01*k),c.a);",
      "dir": [
       0,
       0
@@ -956,12 +1767,37 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Fine",
+     "set": {
+      "n": 540,
+      "amt": 30
+     }
+    },
+    {
+     "name": "Thick and slow",
+     "set": {
+      "n": 60,
+      "amt": 50,
+      "spd": 12
+     }
+    },
+    {
+     "name": "Strong",
+     "set": {
+      "amt": 80,
+      "w": 70
+     }
+    }
+   ]
   },
   {
    "type": "halftone",
    "name": "Halftone",
    "cat": "Stylize",
+   "about": "Printed dots, like a comic or newspaper.",
    "params": [
     {
      "k": "s",
@@ -992,11 +1828,36 @@
      "def": 100,
      "step": 1,
      "unit": "%"
+    },
+    {
+     "k": "m",
+     "label": "Colors",
+     "type": "select",
+     "opts": [
+      "Picture on paper",
+      "Two colors",
+      "Print colors"
+     ],
+     "def": 0
+    },
+    {
+     "k": "ink",
+     "label": "Ink",
+     "type": "color",
+     "def": "#141414",
+     "more": true
+    },
+    {
+     "k": "pap",
+     "label": "Paper",
+     "type": "color",
+     "def": "#f6efe0",
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); float A=radians(u_a); mat2 m=mat2(cos(A),-sin(A),sin(A),cos(A)); vec2 q=m*(v_uv*u_size)/(u_s*u_px); vec2 g=fract(q)-.5; float l=luma(c.rgb); float d=smoothstep(.06,-.06,length(g)-sqrt(1.-l)*.72); o=vec4(mix(c.rgb,mix(c.rgb*.4+.6*c.a,c.rgb*.15,d),u_mix*.01),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float A=radians(u_a); mat2 m=mat2(cos(A),-sin(A),sin(A),cos(A)); vec2 q=m*(v_uv*u_size)/(u_s*u_px); vec2 g=fract(q)-.5; float l=luma(c.rgb); if(u_m>1.5){ vec3 pc=c.a>0.?c.rgb/c.a:c.rgb; vec3 out3=vec3(1.); for(int i=0;i<3;i++){ float B=A+float(i)*.5236+.26; vec2 h=fract(mat2(cos(B),-sin(B),sin(B),cos(B))*(v_uv*u_size)/(u_s*u_px))-.5; float v=1.-(i==0?pc.r:i==1?pc.g:pc.b); float t=smoothstep(.07,-.07,length(h)-sqrt(max(v,0.))*.74)*step(.015,v); out3*=mix(vec3(1.),i==0?vec3(.05,.72,.95):i==1?vec3(.95,.12,.55):vec3(1.,.93,.05),t); } o=vec4(mix(c.rgb,out3*c.a,u_mix*.01),c.a); return; } float d=smoothstep(.06,-.06,length(g)-sqrt(1.-l)*.72); o=vec4(mix(c.rgb,(u_m>.5?mix(u_pap,u_ink,d)*c.a:mix(c.rgb*.4+.6*c.a,c.rgb*.15,d)),u_mix*.01),c.a);",
      "dir": [
       0,
       0
@@ -1006,12 +1867,45 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Newspaper",
+     "set": {
+      "m": 1,
+      "s": 7,
+      "a": 45
+     }
+    },
+    {
+     "name": "Comic print",
+     "set": {
+      "m": 2,
+      "s": 9,
+      "a": 15
+     }
+    },
+    {
+     "name": "Red poster",
+     "set": {
+      "m": 1,
+      "s": 14,
+      "ink": "#c9202c"
+     }
+    },
+    {
+     "name": "Large dots",
+     "set": {
+      "s": 28
+     }
+    }
+   ]
   },
   {
    "type": "posterize",
    "name": "Posterize",
    "cat": "Stylize",
+   "about": "Reduces the picture to a few flat tones.",
    "params": [
     {
      "k": "n",
@@ -1022,11 +1916,19 @@
      "def": 6,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "so",
+     "label": "Soft steps",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); vec3 p=c.a>0.?c.rgb/c.a:c.rgb; o=vec4(floor(p*u_n+.5)/u_n*c.a,c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec3 p=c.a>0.?c.rgb/c.a:c.rgb; vec3 q=p*u_n+.5,f=fract(q); q=floor(q); if(u_so>.5) q+=smoothstep(1.-u_so*.01,1.,f); o=vec4(q/u_n*c.a,c.a);",
      "dir": [
       0,
       0
@@ -1036,12 +1938,34 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Poster",
+     "set": {
+      "n": 3
+     }
+    },
+    {
+     "name": "Slight",
+     "set": {
+      "n": 12
+     }
+    },
+    {
+     "name": "Soft poster",
+     "set": {
+      "n": 4,
+      "so": 40
+     }
+    }
+   ]
   },
   {
    "type": "edges",
    "name": "Edge sketch",
    "cat": "Stylize",
+   "about": "Shows only the outlines.",
    "params": [
     {
      "k": "amt",
@@ -1068,11 +1992,32 @@
      "def": 100,
      "step": 1,
      "unit": "%"
+    },
+    {
+     "k": "w",
+     "label": "Line width",
+     "type": "num",
+     "min": 0.5,
+     "max": 8,
+     "def": 1,
+     "step": 0.1
+    },
+    {
+     "k": "a",
+     "label": "Line color",
+     "type": "color",
+     "def": "#ffffff"
+    },
+    {
+     "k": "b",
+     "label": "Background color",
+     "type": "color",
+     "def": "#000000"
     }
    ],
    "passes": [
     {
-     "frag": "vec2 e=max(1.,u_px)/u_size; float g[9]; int i=0; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)g[i++]=luma(texture(u_tex,v_uv+vec2(x,y)*e).rgb); float gx=g[2]+2.*g[5]+g[8]-g[0]-2.*g[3]-g[6],gy=g[6]+2.*g[7]+g[8]-g[0]-2.*g[1]-g[2]; float s=clamp(length(vec2(gx,gy))*u_amt*.01,0.,1.); if(u_inv>.5)s=1.-s; vec4 c=texture(u_tex,v_uv); o=vec4(mix(c.rgb,vec3(s)*c.a,u_mix*.01),c.a);",
+     "frag": "vec2 e=max(1.,u_px)*u_w/u_size; float g[9]; int i=0; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)g[i++]=luma(texture(u_tex,v_uv+vec2(x,y)*e).rgb); float gx=g[2]+2.*g[5]+g[8]-g[0]-2.*g[3]-g[6],gy=g[6]+2.*g[7]+g[8]-g[0]-2.*g[1]-g[2]; float s=clamp(length(vec2(gx,gy))*u_amt*.01,0.,1.); if(u_inv>.5)s=1.-s; vec4 c=texture(u_tex,v_uv); o=vec4(mix(c.rgb,mix(u_b,u_a,s)*c.a,u_mix*.01),c.a);",
      "dir": [
       0,
       0
@@ -1082,12 +2027,45 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Chalk board",
+     "set": {
+      "a": "#f3f6f0",
+      "b": "#1d3b2e",
+      "amt": 220
+     }
+    },
+    {
+     "name": "Pencil",
+     "set": {
+      "inv": true,
+      "amt": 180
+     }
+    },
+    {
+     "name": "Blueprint",
+     "set": {
+      "a": "#dff0ff",
+      "b": "#123f8a",
+      "amt": 240
+     }
+    },
+    {
+     "name": "Over the picture",
+     "set": {
+      "mix": 45,
+      "amt": 300
+     }
+    }
+   ]
   },
   {
    "type": "corner",
    "name": "Corner pin",
    "cat": "Distort",
+   "about": "Moves each corner separately. Use it to place video on a screen or sign.",
    "params": [
     {
      "k": "x0",
@@ -1182,12 +2160,47 @@
    ],
    "pads": true,
    "time": false,
-   "first": false
+   "first": false,
+   "grips": [
+    {
+     "x": "x0",
+     "y": "y0",
+     "base": [
+      0,
+      0
+     ]
+    },
+    {
+     "x": "x1",
+     "y": "y1",
+     "base": [
+      100,
+      0
+     ]
+    },
+    {
+     "x": "x2",
+     "y": "y2",
+     "base": [
+      100,
+      100
+     ]
+    },
+    {
+     "x": "x3",
+     "y": "y3",
+     "base": [
+      0,
+      100
+     ]
+    }
+   ]
   },
   {
    "type": "lens",
    "name": "Lens distortion",
    "cat": "Distort",
+   "about": "Bulges or pinches the picture, or corrects a wide-angle lens.",
    "params": [
     {
      "k": "k",
@@ -1232,12 +2245,44 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Correct wide angle",
+     "set": {
+      "k": 12,
+      "z": 104
+     }
+    },
+    {
+     "name": "Action camera",
+     "set": {
+      "k": -35,
+      "z": 112
+     }
+    },
+    {
+     "name": "Door viewer",
+     "set": {
+      "k": 100,
+      "z": 70
+     }
+    },
+    {
+     "name": "Cheap lens",
+     "set": {
+      "k": 8,
+      "ca": 60,
+      "z": 104
+     }
+    }
+   ]
   },
   {
    "type": "wave",
    "name": "Wave",
    "cat": "Distort",
+   "about": "Ripples across, like water or heat.",
    "params": [
     {
      "k": "a",
@@ -1268,11 +2313,33 @@
      "def": 60,
      "step": 1,
      "unit": ""
+    },
+    {
+     "k": "m",
+     "label": "Direction",
+     "type": "select",
+     "opts": [
+      "Up and down",
+      "Sideways",
+      "Both"
+     ],
+     "def": 0
+    },
+    {
+     "k": "sh",
+     "label": "Form",
+     "type": "select",
+     "opts": [
+      "Soft",
+      "Pointed",
+      "Steps"
+     ],
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "float p=v_uv.x*u_size.x/(u_w*u_px)*6.2832+u_time*u_s*.06; o=texture(u_tex,v_uv+vec2(0.,sin(p)*u_a*u_px/u_size.y));",
+     "frag": "float p=v_uv.x*u_size.x/(u_w*u_px)*6.2832+u_time*u_s*.06,r=v_uv.y*u_size.y/(u_w*u_px)*6.2832+u_time*u_s*.06; vec2 h=vec2(sin(r),sin(p)); if(u_sh>1.5) h=sign(h); else if(u_sh>.5) h=asin(h*.999)*.6366; if(u_m<.5) h.x=0.; else if(u_m<1.5) h.y=0.; o=texture(u_tex,v_uv+h*u_a*u_px/u_size);",
      "dir": [
       0,
       0
@@ -1282,12 +2349,49 @@
    ],
    "pads": true,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Calm water",
+     "set": {
+      "a": 6,
+      "w": 320,
+      "s": 35
+     }
+    },
+    {
+     "name": "Flag",
+     "set": {
+      "a": 26,
+      "w": 700,
+      "s": 90
+     }
+    },
+    {
+     "name": "Drunk",
+     "set": {
+      "a": 30,
+      "w": 600,
+      "s": 30,
+      "m": 2
+     }
+    },
+    {
+     "name": "Shifted lines",
+     "set": {
+      "m": 1,
+      "sh": 2,
+      "w": 60,
+      "a": 10
+     }
+    }
+   ]
   },
   {
    "type": "shake",
    "name": "Camera shake",
    "cat": "Distort",
+   "about": "Adds handheld movement.",
    "params": [
     {
      "k": "a",
@@ -1342,12 +2446,50 @@
    ],
    "pads": false,
    "time": true,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Hand-held",
+     "set": {
+      "a": 8,
+      "f": 1.6,
+      "rot": 0.5
+     }
+    },
+    {
+     "name": "Running",
+     "set": {
+      "a": 30,
+      "f": 6,
+      "rot": 1.5,
+      "z": 108
+     }
+    },
+    {
+     "name": "Earthquake",
+     "set": {
+      "a": 60,
+      "f": 14,
+      "rot": 2,
+      "z": 116
+     }
+    },
+    {
+     "name": "Floating",
+     "set": {
+      "a": 18,
+      "f": 0.4,
+      "rot": 1,
+      "z": 106
+     }
+    }
+   ]
   },
   {
    "type": "mirror",
    "name": "Mirror",
    "cat": "Distort",
+   "about": "Reflects half the picture, or makes a kaleidoscope.",
    "params": [
     {
      "k": "m",
@@ -1361,11 +2503,30 @@
       "Kaleidoscope"
      ],
      "def": 0
+    },
+    {
+     "k": "p",
+     "label": "Mirror line",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 50,
+     "unit": "%"
+    },
+    {
+     "k": "a",
+     "label": "Turn (kaleidoscope)",
+     "type": "num",
+     "min": -360,
+     "max": 360,
+     "def": 0,
+     "unit": "°",
+     "more": true
     }
    ],
    "passes": [
     {
-     "frag": "vec2 u=v_uv; if(u_m<.5)u.x=u.x>.5?1.-u.x:u.x; else if(u_m<1.5)u.x=u.x<.5?1.-u.x:u.x; else if(u_m<2.5)u.y=u.y>.5?1.-u.y:u.y; else if(u_m<3.5)u.y=u.y<.5?1.-u.y:u.y; else { vec2 p=(u-.5)*vec2(u_size.x/u_size.y,1.); float a=atan(p.y,p.x),r=length(p); a=abs(mod(a,1.0472)-.5236); u=.5+vec2(cos(a),sin(a))*r*vec2(u_size.y/u_size.x,1.); u=1.-abs(1.-mod(u,2.)); } o=texture(u_tex,u);",
+     "frag": "vec2 u=v_uv; float q=u_p==50.?.5:u_p*.01; if(u_m<.5)u.x=u.x>q?2.*q-u.x:u.x; else if(u_m<1.5)u.x=u.x<q?2.*q-u.x:u.x; else if(u_m<2.5)u.y=u.y>q?2.*q-u.y:u.y; else if(u_m<3.5)u.y=u.y<q?2.*q-u.y:u.y; else { vec2 p=(u-.5)*vec2(u_size.x/u_size.y,1.); float a=atan(p.y,p.x)+radians(u_a),r=length(p); a=abs(mod(a,1.0472)-.5236); u=.5+vec2(cos(a),sin(a))*r*vec2(u_size.y/u_size.x,1.); u=1.-abs(1.-mod(u,2.)); } o=texture(u_tex,u_p==50.?u:1.-abs(1.-mod(u,2.)));",
      "dir": [
       0,
       0
@@ -1375,12 +2536,34 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Left on right",
+     "set": {
+      "m": 0
+     }
+    },
+    {
+     "name": "Reflection in water",
+     "set": {
+      "m": 2,
+      "p": 60
+     }
+    },
+    {
+     "name": "Kaleidoscope",
+     "set": {
+      "m": 4
+     }
+    }
+   ]
   },
   {
    "type": "duotone",
    "name": "Duotone",
    "cat": "Color",
+   "about": "Maps dark and light to two colors.",
    "params": [
     {
      "k": "a",
@@ -1417,12 +2600,46 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Blue and peach",
+     "set": {}
+    },
+    {
+     "name": "Purple and mint",
+     "set": {
+      "a": "#2b0a4d",
+      "b": "#8dffd2"
+     }
+    },
+    {
+     "name": "Red and cream",
+     "set": {
+      "a": "#5c0a14",
+      "b": "#fff0d6"
+     }
+    },
+    {
+     "name": "Black and gold",
+     "set": {
+      "a": "#0d0a05",
+      "b": "#f0c45a"
+     }
+    },
+    {
+     "name": "Slight tint",
+     "set": {
+      "mix": 35
+     }
+    }
+   ]
   },
   {
    "type": "bw",
    "name": "Black and white",
    "cat": "Color",
+   "about": "Black and white, with control over how bright each color becomes.",
    "params": [
     {
      "k": "r",
@@ -1467,12 +2684,51 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Natural",
+     "set": {}
+    },
+    {
+     "name": "Dark sky",
+     "set": {
+      "r": 90,
+      "g": 30,
+      "b": -20
+     }
+    },
+    {
+     "name": "Bright skin",
+     "set": {
+      "r": 80,
+      "g": 25,
+      "b": 0
+     }
+    },
+    {
+     "name": "Dramatic",
+     "set": {
+      "r": 140,
+      "g": -10,
+      "b": -20
+     }
+    },
+    {
+     "name": "Bright leaves",
+     "set": {
+      "r": 10,
+      "g": 110,
+      "b": -20
+     }
+    }
+   ]
   },
   {
    "type": "invert",
    "name": "Invert",
    "cat": "Color",
+   "about": "Swaps every color for its opposite.",
    "params": [
     {
      "k": "mix",
@@ -1483,11 +2739,22 @@
      "def": 100,
      "step": 1,
      "unit": "%"
+    },
+    {
+     "k": "m",
+     "label": "What",
+     "type": "select",
+     "opts": [
+      "Colors and brightness",
+      "Only brightness",
+      "Only colors"
+     ],
+     "def": 0
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); o=vec4(mix(c.rgb,c.a-c.rgb,u_mix*.01),c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec3 v=c.a-c.rgb; float l=luma(c.rgb); if(u_m>1.5) v=v+l-luma(v); else if(u_m>.5) v=c.rgb+c.a-2.*l; o=vec4(mix(c.rgb,v,u_mix*.01),c.a);",
      "dir": [
       0,
       0
@@ -1497,12 +2764,31 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Negative",
+     "set": {}
+    },
+    {
+     "name": "Night colors",
+     "set": {
+      "m": 1
+     }
+    },
+    {
+     "name": "Swapped colors",
+     "set": {
+      "m": 2
+     }
+    }
+   ]
   },
   {
    "type": "gradmap",
    "name": "Color wash",
    "cat": "Generate",
+   "about": "Lays a two-color gradient over the picture.",
    "params": [
     {
      "k": "a",
@@ -1525,11 +2811,20 @@
      "def": 40,
      "step": 1,
      "unit": "%"
+    },
+    {
+     "k": "an",
+     "label": "Turn",
+     "type": "num",
+     "min": -180,
+     "max": 180,
+     "def": 0,
+     "unit": "°"
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); vec3 g=mix(u_a,u_b,v_uv.y); vec3 p=c.a>0.?c.rgb/c.a:c.rgb; vec3 s=mix(2.*p*g,1.-2.*(1.-p)*(1.-g),step(.5,p)); o=vec4(mix(p,s,u_op*.01)*c.a,c.a);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec3 g=mix(u_a,u_b,u_an==0.?v_uv.y:clamp(dot(v_uv-.5,vec2(-sin(radians(u_an)),cos(radians(u_an))))+.5,0.,1.)); vec3 p=c.a>0.?c.rgb/c.a:c.rgb; vec3 s=mix(2.*p*g,1.-2.*(1.-p)*(1.-g),step(.5,p)); o=vec4(mix(p,s,u_op*.01)*c.a,c.a);",
      "dir": [
       0,
       0
@@ -1539,12 +2834,44 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Sunset",
+     "set": {
+      "a": "#ff8a3d",
+      "b": "#8a2d7a",
+      "op": 50
+     }
+    },
+    {
+     "name": "Teal and orange",
+     "set": {
+      "a": "#18a0a8",
+      "b": "#ff8f45"
+     }
+    },
+    {
+     "name": "Night",
+     "set": {
+      "a": "#0d1c5a",
+      "b": "#3a63c8",
+      "op": 60
+     }
+    },
+    {
+     "name": "From left to right",
+     "set": {
+      "an": -90
+     }
+    }
+   ]
   },
   {
    "type": "letterbox",
    "name": "Letterbox bars",
    "cat": "Generate",
+   "about": "Bars for a wide cinema shape.",
    "params": [
     {
      "k": "r",
@@ -1561,11 +2888,20 @@
      "label": "Color",
      "type": "color",
      "def": "#000000"
+    },
+    {
+     "k": "op",
+     "label": "Opacity",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 100,
+     "unit": "%"
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); float ar=u_size.x/u_size.y; float b=ar<u_r?step(ar/u_r,abs(v_uv.y-.5)*2.):step(u_r/ar,abs(v_uv.x-.5)*2.); o=mix(c,vec4(u_color,1.),b);",
+     "frag": "vec4 c=texture(u_tex,v_uv); float ar=u_size.x/u_size.y; float b=ar<u_r?step(ar/u_r,abs(v_uv.y-.5)*2.):step(u_r/ar,abs(v_uv.x-.5)*2.); o=mix(c,vec4(u_color,1.),b*min(u_op*.01,1.));",
      "dir": [
       0,
       0
@@ -1575,12 +2911,45 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Cinema 2.39:1",
+     "set": {
+      "r": 2.39
+     }
+    },
+    {
+     "name": "Cinema 1.85:1",
+     "set": {
+      "r": 1.85
+     }
+    },
+    {
+     "name": "Old TV 4:3",
+     "set": {
+      "r": 1.333
+     }
+    },
+    {
+     "name": "Square",
+     "set": {
+      "r": 1
+     }
+    },
+    {
+     "name": "IMAX 1.43:1",
+     "set": {
+      "r": 1.43
+     }
+    }
+   ]
   },
   {
    "type": "border",
    "name": "Border",
    "cat": "Generate",
+   "about": "A frame around the clip.",
    "params": [
     {
      "k": "w",
@@ -1597,11 +2966,28 @@
      "label": "Color",
      "type": "color",
      "def": "#ffffff"
+    },
+    {
+     "k": "rd",
+     "label": "Round corners",
+     "type": "num",
+     "min": 0,
+     "max": 300,
+     "def": 0
+    },
+    {
+     "k": "op",
+     "label": "Opacity",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 100,
+     "unit": "%"
     }
    ],
    "passes": [
     {
-     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)*u_size,e=(u_box.zw-v_uv)*u_size; float d=min(min(q.x,q.y),min(e.x,e.y)); float b=(1.-smoothstep(u_w*u_px-.5,u_w*u_px+.5,d))*step(0.,d); o=mix(c,vec4(u_color,1.),b);",
+     "frag": "vec4 c=texture(u_tex,v_uv); vec2 q=(v_uv-u_box.xy)*u_size,e=(u_box.zw-v_uv)*u_size; float d=min(min(q.x,q.y),min(e.x,e.y)); if(u_rd>.5){ vec2 h=(u_box.zw-u_box.xy)*u_size*.5,z=abs(v_uv*u_size-(u_box.xy+u_box.zw)*.5*u_size)-h+(u_w+u_rd)*u_px; d=u_w*u_px-(length(max(z,0.))+min(max(z.x,z.y),0.)-u_rd*u_px); } float b=(1.-smoothstep(u_w*u_px-.5,u_w*u_px+.5,d))*step(0.,d); if(u_rd>.5) b*=c.a; o=mix(c,vec4(u_color,1.),b*u_op*.01);",
      "dir": [
       0,
       0
@@ -1611,12 +2997,39 @@
    ],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "White frame",
+     "set": {}
+    },
+    {
+     "name": "Photo",
+     "set": {
+      "w": 40
+     }
+    },
+    {
+     "name": "Fine black line",
+     "set": {
+      "w": 4,
+      "color": "#000000"
+     }
+    },
+    {
+     "name": "Round frame",
+     "set": {
+      "w": 24,
+      "rd": 60
+     }
+    }
+   ]
   },
   {
    "type": "bars",
    "name": "Background blur fill",
    "cat": "Generate",
+   "about": "Fills empty space around a clip with a blurred copy of itself. Made for vertical video in a wide frame.",
    "params": [
     {
      "k": "r",
@@ -1652,7 +3065,26 @@
    "passes": [],
    "pads": false,
    "time": false,
-   "first": false
+   "first": false,
+   "presets": [
+    {
+     "name": "Soft",
+     "set": {}
+    },
+    {
+     "name": "Dark",
+     "set": {
+      "dim": 60
+     }
+    },
+    {
+     "name": "Very blurred",
+     "set": {
+      "r": 170,
+      "z": 200
+     }
+    }
+   ]
   }
  ],
  "transitions": [

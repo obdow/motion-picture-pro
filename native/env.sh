@@ -17,4 +17,6 @@ if [ "$_os" = windows ]; then
 else
   unset CARGO_BUILD_TARGET BINDGEN_EXTRA_CLANG_ARGS
   export LD_LIBRARY_PATH="$_d/$_n/lib"
+  # The app starts this one too, as on Windows. The system's own is often older and behaves differently.
+  export MPP_FFMPEG="$_d/$_n/bin/ffmpeg"
 fi

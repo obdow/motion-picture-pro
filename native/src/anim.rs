@@ -12,11 +12,13 @@ pub enum Spot {
     Gain,
     Pan,
     Speed,
-    /// Number of a setting in `GRADE`.
-    Grade(u8),
+    /// A node of the grade, and the number of a setting in `GRADE`.
+    Grade(Id, u8),
     Effect(Id, String),
     /// A mask, and the number of a setting in `MASK`.
     Mask(Id, u8),
+    /// A sound effect and its setting.
+    Sound(Id, String),
 }
 /// Name, unit, and the smallest and largest value.
 type About = (&'static str, &'static str, f64, f64);
@@ -45,7 +47,7 @@ pub const SCALE: u8 = 2;
 pub const ROTATION: u8 = 5;
 pub const TILT_Y: u8 = 7;
 pub const OPACITY: u8 = 10;
-const GRADE: [About; 12] = [
+const GRADE: [About; 13] = [
     ("Exposure", "", -FAR, FAR),
     ("Contrast", "", -FAR, FAR),
     ("Pivot", "", 0.0, 1.0),
@@ -58,6 +60,7 @@ const GRADE: [About; 12] = [
     ("Whites", "", -FAR, FAR),
     ("Blacks", "", -FAR, FAR),
     ("Hue", "°", -FAR, FAR),
+    ("Strength", "%", 0.0, 100.0),
 ];
 const MASK: [About; 9] = [
     ("Center X", "%", -FAR, FAR),
@@ -100,11 +103,12 @@ impl Spot {
             Spot::Gain => &c.audio.gain,
             Spot::Pan => &c.audio.pan,
             Spot::Speed => &c.speed,
-            Spot::Grade(i) => c.grade.as_ref()?.primary.params().get(*i as usize).copied()?,
+            Spot::Grade(n, i) => c.grade.as_ref()?.node(n)?.params().get(*i as usize).copied()?,
             Spot::Effect(id, k) => match c.effects.iter().find(|e| e.id == *id)?.params.get(k)? {
                 Value::P(p) => p,
                 _ => return None,
             },
+            Spot::Sound(id, k) => c.audio.fx.iter().find(|f| f.id == *id)?.params.get(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter().find(|m| m.id == *id)?;
                 match i {
@@ -121,11 +125,12 @@ impl Spot {
             Spot::Gain => &mut c.audio.gain,
             Spot::Pan => &mut c.audio.pan,
             Spot::Speed => &mut c.speed,
-            Spot::Grade(i) => Arc::make_mut(c.grade.as_mut()?).primary.params_mut().into_iter().nth(*i as usize)?,
+            Spot::Grade(n, i) => Arc::make_mut(c.grade.as_mut()?).node_mut(n)?.params_mut().into_iter().nth(*i as usize)?,
             Spot::Effect(id, k) => match c.effects.iter_mut().find(|e| e.id == *id)?.params.get_mut(k)? {
                 Value::P(p) => p,
                 _ => return None,
             },
+            Spot::Sound(id, k) => c.audio.fx.iter_mut().find(|f| f.id == *id)?.params.get_mut(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter_mut().find(|m| m.id == *id)?;
                 match i {
@@ -145,11 +150,25 @@ impl Spot {
             Spot::Gain => ("Volume".into(), "dB".into(), -96.0, 12.0),
             Spot::Pan => ("Pan".into(), String::new(), -100.0, 100.0),
             Spot::Speed => ("Speed".into(), "×".into(), 0.05, 20.0),
-            Spot::Grade(i) => of("Grade: ", GRADE[*i as usize]),
+            Spot::Grade(n, i) => {
+                // With several nodes, their names tell the settings apart.
+                let name = c.grade.as_ref().filter(|g| g.nodes.len() > 1).and_then(|g| Some(g.title(g.node(n)?)));
+                of(&format!("{}: ", name.as_deref().unwrap_or("Grade")), GRADE[*i as usize])
+            }
+            Spot::Sound(id, k) => {
+                let Some(f) = c.audio.fx.iter().find(|f| f.id == *id) else { return (k.clone(), String::new(), -FAR, FAR) };
+                if let Some(p) = &f.plug {
+                    return (format!("{}: {}", p.name, p.names.get(k).unwrap_or(k)), String::new(), 0.0, 1.0);
+                }
+                match looks::audio_fx(&f.kind).and_then(|d| Some((d, d.params.iter().find(|p| p.k == *k)?))) {
+                    Some((d, p)) => (format!("{}: {}", d.name, p.label), p.unit.clone(), p.min, p.max),
+                    None => (k.clone(), String::new(), -FAR, FAR),
+                }
+            }
             Spot::Mask(_, i) => of("Mask: ", MASK[*i as usize]),
             Spot::Effect(id, k) => {
                 let e = c.effects.iter().find(|e| e.id == *id).and_then(|e| looks::effect(&e.kind));
-                match e.and_then(|e| Some((e, e.params.iter().find(|p| p.k == *k)?))) {
+                match e.and_then(|e| Some((e, e.param(k)?))) {
                     Some((e, p)) => {
                         (format!("{}: {}", e.name, p.label), p.unit.clone(), p.min.min(p.min * 10.0), (p.max * 10.0).max(p.max))
                     }
@@ -192,10 +211,13 @@ fn all(c: &Clip) -> Vec<Spot> {
     for m in &c.masks {
         l.extend((0..MASK.len() as u8).map(|i| Spot::Mask(m.id.clone(), i)));
     }
-    if c.grade.is_some() {
-        l.extend((0..GRADE.len() as u8).map(Spot::Grade));
+    for n in c.grade.iter().flat_map(|g| &g.nodes).filter(|n| !n.kind.joins()) {
+        l.extend((0..GRADE.len() as u8).map(|i| Spot::Grade(n.id.clone(), i)));
     }
     l.extend([Spot::Gain, Spot::Pan, Spot::Speed]);
+    for f in &c.audio.fx {
+        l.extend(f.params.keys().map(|k| Spot::Sound(f.id.clone(), k.clone())));
+    }
     l
 }
 /// The settings that have keyframes, in the order of the panels.
@@ -215,6 +237,20 @@ pub fn same(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.5
 }
 impl Param {
+    /// Adds a keyframe, or removes the one that is there. The last one leaves its value.
+    pub fn toggle_key(&mut self, t: f64) {
+        match self {
+            Param::Num(v) => *self = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease, s: None }])),
+            Param::Keys(k) => match k.iter().position(|k| same(k.t, t)) {
+                Some(i) if k.len() == 1 => *self = Param::Num(k[i].v),
+                Some(i) => _ = Arc::make_mut(k).remove(i),
+                None => {
+                    let v = self.at(t);
+                    self.set_key(t, v, Ease::Ease);
+                }
+            },
+        }
+    }
     /// Writes a list of keyframes. An empty one leaves the number `or`.
     pub fn set_keys(&mut self, mut l: Vec<Key>, or: f64) {
         l.sort_by(|a, b| a.t.total_cmp(&b.t));

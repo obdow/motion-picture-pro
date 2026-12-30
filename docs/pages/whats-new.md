@@ -23,6 +23,13 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
 - 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
 - [Captions that move softly](#captions--style-them): color, size and box glide from word to word, and there are two new entrances
+- [59 more effects](#effects-list): lens blur, light rays, lens flares, film damage, old TV, oil painting, heat haze, echo, rain, snow, fog and many more
+- [Presets, mix, blend mode and handles in the picture](#effects--drag-an-effect-in-the-picture) for effects, new settings for the older ones, and your own presets
+- [Steadier stabilizing](#motion--steady-a-shaky-clip) and [cleaner frames in between](#motion--smoother-slow-motion) for slow motion, both with the full color depth of your footage. Clips you processed earlier stay as they were until you do it again.
+- [Color nodes](#color--build-a-grade-from-several-nodes): build a grade from steps in a row, side by side or in layers, each with its own mask
+- [VST3 plug-ins](#audio--use-your-own-plug-ins) for sound: on clips, tracks and the whole mix, with their own windows
+- [OpenFX plug-ins](#effects--use-plug-ins-from-other-makers) for the picture, which work like the built-in effects
+- Keyframes for every setting of the sound effects
 - [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
 - A new logo
 
@@ -100,6 +107,5 @@ First release.
 - Graphics and disk use are read from Windows and haven't been tested on many PCs yet. If a graph is missing, everything else still works.
 - Erase works best with a steady camera. See [Erase an object](#masks--erase-an-object).
 - The preview can't show HDR.
-- Stabilizing and smooth slow motion work in 8-bit, even with 10-bit footage.
-- Audio plug-ins (VST) and video effect plug-ins aren't supported.
+- Plug-ins have been tried with only a few free ones. Video plug-ins use the processor, and their curves and on-screen controls aren't shown.
 - The app doesn't update itself. Install new versions by hand.

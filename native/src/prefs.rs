@@ -45,6 +45,9 @@ pub struct Prefs {
     pub panels: [f32; 4],
     /// Width of the keyframe graph. Zero means about half of the timeline.
     pub curves: f32,
+    /// Whether the nodes of a grade are drawn beside the picture, and how much of the width they get.
+    pub nodes: bool,
+    pub nodes_width: f32,
     pub closed: Vec<String>,
     pub preview: f32,
     pub volume: f32,
@@ -62,6 +65,14 @@ pub struct Prefs {
     pub video: Option<String>,
     pub video_on: bool,
     pub models: HashMap<String, String>,
+    pub effect_presets: Vec<OwnPreset>,
+}
+/// Settings of an effect that were saved under a name.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct OwnPreset {
+    pub kind: String,
+    pub name: String,
+    pub params: indexmap::IndexMap<String, crate::model::Value>,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -76,6 +87,8 @@ impl Default for Prefs {
             seen: String::new(),
             panels: [300.0, 330.0, 356.0, 430.0],
             curves: 0.0,
+            nodes: false,
+            nodes_width: 0.45,
             closed: vec![],
             preview: 0.5,
             volume: 1.0,
@@ -90,6 +103,7 @@ impl Default for Prefs {
             video: None,
             video_on: false,
             models: HashMap::new(),
+            effect_presets: vec![],
         }
     }
 }

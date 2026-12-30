@@ -1,12 +1,10 @@
 //! Sound: settings of a clip, effect chains, the mixer and the meters.
 use super::inspector::{buttons, ib_small, little};
+use super::plugins::{Owner, panel};
 use super::pre::*;
 use super::shell::plain;
 use crate::dsp::Eq;
 use crate::looks::{self, LOOKS};
-
-/// A list of effects and what is done with a changed one.
-type SetFx<'a> = &'a dyn Fn(&mut App, &str, bool, &dyn Fn(&mut Vec<AudioFx>));
 
 pub fn clip(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let fps = a.fps();
@@ -37,8 +35,8 @@ pub fn clip(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         },
     );
     voice(a, ui, c);
-    let id = c.id.clone();
-    chain(a, ui, &c.audio.fx, &|a, n, merge, f| a.patch(n, &[id.clone()], merge, |c| f(&mut c.audio.fx)));
+    let t = (a.playhead() - c.start).clamp(0, c.dur) as f64;
+    chain(a, ui, &c.audio.fx, &c.id, t, Some(c.start));
 }
 fn voice(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let Some(m) = c.media_id.clone() else { return };
@@ -76,7 +74,7 @@ fn voice(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         },
     );
 }
-fn eq_graph(ui: &mut Ui, f: &AudioFx) {
+fn eq_graph(ui: &mut Ui, f: &AudioFx, t: f64) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 70.0), Sense::hover());
     let p = ui.painter().with_clip_rect(r);
     p.rect_filled(r, 2.0, Color32::from_rgb(0x1a, 0x1a, 0x1a));
@@ -86,7 +84,7 @@ fn eq_graph(ui: &mut Ui, f: &AudioFx) {
     }
     p.hline(r.x_range(), r.center().y, l);
     let n = (r.width() / 2.0) as usize;
-    let v = Eq::response(f, (0..=n).map(|i| 20.0 * 1000f64.powf(i as f64 / n as f64)));
+    let v = Eq::response(f, t, (0..=n).map(|i| 20.0 * 1000f64.powf(i as f64 / n as f64)));
     let line = v.iter().enumerate().map(|(i, v)| {
         let db = 20.0 * (v + 1e-6).log10() as f32;
         pos2(r.left() + i as f32 * 2.0, r.center().y - db / 24.0 * r.height() / 2.0)
@@ -94,7 +92,8 @@ fn eq_graph(ui: &mut Ui, f: &AudioFx) {
     p.line(line.collect(), Stroke::new(1.5, Color32::from_rgb(0x8f, 0xc7, 0x9a)));
     ui.add_space(5.0);
 }
-fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], set: SetFx) {
+/// A list of effects. `t` is the frame to show, counted like the keyframes, and `start` the first frame when it is a clip.
+fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], owner: &Owner, t: f64, start: Option<i64>) {
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
         ui.label(bold("Audio effects"));
@@ -104,40 +103,52 @@ fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], set: SetFx) {
                     let r = ui.scope(|ui| plain(ui, &d.name, true));
                     r.response.on_hover_text(&d.hint);
                     if r.inner {
-                        set(a, &format!("Add {}", d.name), false, &|l| l.push(looks::new_audio_fx(&d.kind)));
+                        a.edit_sound(owner, &format!("Add {}", d.name), false, |l, _| l.push(looks::new_audio_fx(&d.kind)));
                     }
+                }
+                ui.separator();
+                if plain(ui, "Plug-in…", true) {
+                    a.open_plugins(Some(owner.clone()));
                 }
             });
         });
     });
     for (i, f) in fx.iter().enumerate() {
-        let Some(d) = looks::audio_fx(&f.kind) else { continue };
-        let up = |a: &mut App, n: &str, merge: bool, g: &dyn Fn(&mut AudioFx)| {
-            set(a, n, merge, &|l| l.iter_mut().filter(|x| x.id == f.id).for_each(g))
+        let d = looks::audio_fx(&f.kind);
+        let name = match (&f.plug, d) {
+            (Some(p), _) => p.name.clone(),
+            (_, Some(d)) => d.name.clone(),
+            _ => continue,
+        };
+        let up = |a: &mut App, n: &str, g: &dyn Fn(&mut AudioFx)| {
+            a.edit_sound(owner, n, false, |l, _| l.iter_mut().filter(|x| x.id == f.id).for_each(g))
         };
         let right = |a: &mut App, ui: &mut Ui| {
             if ib_small(ui, "trash", "Remove") {
-                set(a, &format!("Remove {}", d.name), false, &|l| l.retain(|x| x.id != f.id));
+                crate::plugs::close(&crate::plugs::key(owner, &f.id));
+                a.edit_sound(owner, &format!("Remove {name}"), false, |l, _| l.retain(|x| x.id != f.id));
             }
             if let Some(v) = toggle(ui, f.enabled, "") {
-                up(a, "Toggle effect", false, &|x| x.enabled = v);
+                up(a, "Toggle effect", &|x| x.enabled = v);
             }
             if i > 0 && ib_small(ui, "up", "Move earlier") {
-                set(a, "Reorder effects", false, &|l| l.swap(i - 1, i));
+                a.edit_sound(owner, "Reorder effects", false, |l, _| l.swap(i - 1, i));
             }
         };
         ui.push_id(&f.id, |ui| {
-            section(a, ui, &d.name, right, |a, ui| {
+            section(a, ui, &name, right, |a, ui| {
+                let Some(d) = d else { return panel(a, ui, owner, f, t, start) };
                 if f.kind == "eq" {
-                    eq_graph(ui, f);
+                    eq_graph(ui, f, t);
                 }
                 for p in &d.params {
                     let usual = if let looks::Def::Num(n) = p.def { n } else { 0.0 };
-                    let v = f.params.get(&p.k).copied().unwrap_or(usual);
+                    let now = f.params.get(&p.k).cloned().unwrap_or(Param::Num(usual));
                     let s = Span { min: p.min, max: p.max, step: p.step, def: Some(usual), unit: &p.unit, log: p.log };
-                    if let Some(v) = sld(ui, &p.label, v, s) {
-                        up(a, &p.label, true, &|x| _ = x.params.insert(p.k.clone(), v));
-                    }
+                    let act = keyed(ui, &p.label, &now, t, s, None, start.is_some());
+                    a.do_sound(owner, f, &p.label, act, &p.k, usual, start, |f, g| {
+                        g(f.params.entry(p.k.clone()).or_insert(Param::Num(usual)))
+                    });
                 }
             })
         });
@@ -372,9 +383,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
                 if o == master {
-                    return chain(a, ui, &s.master_fx, &|a, n, merge, f| {
-                        if merge { a.tune_seq(n, |s| f(&mut s.master_fx)) } else { a.edit_seq(n, |s| f(&mut s.master_fx)) }
-                    });
+                    return chain(a, ui, &s.master_fx, &s.id, f, None);
                 }
                 let Some(t) = tracks.iter().find(|t| t.id == o) else { return };
                 section(
@@ -413,7 +422,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
                         }
                     },
                 );
-                chain(a, ui, &t.fx, &|a, n, _, f| up(a, &t.id, n, &|t| f(&mut t.fx)));
+                chain(a, ui, &t.fx, &t.id, f, None);
             })
         });
     });

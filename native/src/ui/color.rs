@@ -19,9 +19,17 @@ impl App {
         }
     }
     /// Changes the grade of every selected clip.
-    fn grade(&mut self, label: &str, merge: bool, f: impl Fn(&mut Grade)) {
+    pub fn grade(&mut self, label: &str, merge: bool, mut f: impl FnMut(&mut Grade)) {
         let ids = self.sel_of(TrackKind::Video);
         self.patch(label, &ids, merge, |c| f(Arc::make_mut(c.grade.get_or_insert_default())));
+    }
+    /// Changes the chosen node of every selected clip.
+    pub fn node(&mut self, label: &str, merge: bool, f: impl Fn(&mut Node)) {
+        let at = self.ui.nodes.sel.clone();
+        self.grade(label, merge, |g| {
+            let id = g.near(at.as_ref()).id.clone();
+            f(g.node_mut(&id).unwrap());
+        });
     }
 }
 
@@ -60,6 +68,7 @@ pub fn hue_bar(ui: &mut Ui) {
 pub fn panel(a: &mut App, ui: &mut Ui) {
     let Some(c) = a.first(Some(TrackKind::Video)) else { return empty(ui, "Select a clip on the timeline to grade it") };
     let g: Arc<Grade> = c.grade.clone().unwrap_or_default();
+    let n = g.near(a.ui.nodes.sel.as_ref()).clone();
     let all = ui.max_rect();
     let w = all.width();
     let first = if w < 1500.0 { 290.0 } else { 330.0 };
@@ -81,15 +90,23 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
         ui.scope_builder(UiBuilder::new().max_rect(rects[i].shrink2(vec2(10.0, 7.0))).id_salt(("color", i)), |ui| f(ui));
     };
     area(ui, 0, &mut |ui| {
-        ScrollArea::vertical().id_salt("adjust").auto_shrink([false, false]).show(ui, |ui| adjust(a, ui, &c, &g));
+        ScrollArea::vertical().id_salt("adjust").auto_shrink([false, false]).show(ui, |ui| adjust(a, ui, &c, &g, &n));
     });
+    if n.kind.joins() {
+        let r = rects[1].union(rects[3]);
+        ui.painter().rect_filled(r.with_min_x(r.left() + 1.0), 0.0, PANEL);
+        ui.scope_builder(UiBuilder::new().max_rect(r.shrink(10.0)).id_salt("joins"), |ui| {
+            empty(ui, "This node joins the results of others. Choose one of those to change colors.")
+        });
+        return;
+    }
     area(ui, 1, &mut |ui| {
         ScrollArea::vertical().id_salt("wheels").auto_shrink([false, false]).show(ui, |ui| {
             let l: [(&str, fn(&mut Primary) -> &mut Wheel, &Wheel); 4] = [
-                ("Shadows", |p| &mut p.lift, &g.primary.lift),
-                ("Midtones", |p| &mut p.gamma, &g.primary.gamma),
-                ("Highlights", |p| &mut p.gain, &g.primary.gain),
-                ("Offset", |p| &mut p.offset, &g.primary.offset),
+                ("Shadows", |p| &mut p.lift, &n.primary.lift),
+                ("Midtones", |p| &mut p.gamma, &n.primary.gamma),
+                ("Highlights", |p| &mut p.gain, &n.primary.gain),
+                ("Offset", |p| &mut p.offset, &n.primary.offset),
             ];
             if cols == 4 {
                 ui.add_space(((all.height() - 14.0 - 190.0) / 2.0).max(0.0));
@@ -107,19 +124,33 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
             }
         });
     });
-    area(ui, 2, &mut |ui| curves(a, ui, &g));
-    area(ui, 3, &mut |ui| selections(a, ui, &c, &g));
+    area(ui, 2, &mut |ui| curves(a, ui, &n));
+    area(ui, 3, &mut |ui| selections(a, ui, &c, &g, &n));
 }
-fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
+fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>, n: &Node) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         if ui.available_width() > 290.0 {
             ui.label(bold("Adjust"));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if little(ui, "Reset") {
+            let all = |a: &mut App| {
                 let ids = a.sel_of(TrackKind::Video);
                 a.patch("Reset grade", &ids, false, |c| c.grade = Some(Default::default()));
+            };
+            if g.nodes.len() == 1 {
+                if little(ui, "Reset") {
+                    all(a);
+                }
+            } else {
+                ui.menu_button(RichText::new("Reset").size(12.0), |ui| {
+                    if plain(ui, "Reset this node", !n.kind.joins()) {
+                        a.node("Reset node", false, |n| *n = n.fresh());
+                    }
+                    if plain(ui, "Remove all nodes", true) {
+                        all(a);
+                    }
+                });
             }
             ui.menu_button(RichText::new("Match").size(12.0), |ui| {
                 let on = a.ui.match_ref.as_ref() == Some(&c.id);
@@ -150,13 +181,20 @@ fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
             }
         });
     });
-    if let Some((m, inv)) = limit_row(a, ui, c, g.mask.as_ref(), g.mask_invert, false) {
-        a.grade("Limit grade", false, |g| (g.mask, g.mask_invert) = (m.clone(), inv));
+    super::nodes::row_of(a, ui, g, n);
+    if n.kind.joins() {
+        return super::nodes::inputs(a, ui, g, n);
     }
+    if let Some((m, inv)) = limit_row(a, ui, c, n.mask.as_ref(), n.mask_invert, false) {
+        a.node("Limit grade", false, |n| (n.mask, n.mask_invert) = (m.clone(), inv));
+    }
+    let id = n.id.clone();
     macro_rules! p {
-        ($l:expr, $k:ident, $s:expr) => {
-            prow(a, ui, c, $l, &g.primary.$k, $s, path(|c| Some(&mut Arc::make_mut(c.grade.get_or_insert_default()).primary.$k)))
-        };
+        ($l:expr, $k:ident, $s:expr) => {{
+            let id = id.clone();
+            let of = path(move |c| Some(&mut chosen(Arc::make_mut(c.grade.get_or_insert_default()), &id).primary.$k));
+            prow(a, ui, c, $l, &n.primary.$k, $s, of)
+        }};
     }
     let even = span(-100.0, 100.0).def(0.0);
     p!("Exposure", exposure, span(-4.0, 4.0).step(0.01).def(0.0));
@@ -170,22 +208,28 @@ fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
     p!("Saturation", saturation, span(0.0, 200.0).def(100.0));
     p!("Vibrance", vibrance, even);
     p!("Hue", hue, span(-180.0, 180.0).def(0.0).unit("°"));
+    let of = path(move |c| Some(&mut chosen(Arc::make_mut(c.grade.get_or_insert_default()), &id).strength));
+    prow(a, ui, c, "Strength", &n.strength, span(0.0, 100.0).def(100.0).unit("%"), of);
     let mut l: Vec<(Option<Id>, String)> = vec![(None, "None".into())];
     l.extend(a.doc.p.luts.values().map(|l| (Some(l.id.clone()), l.name.clone())));
     let load: Id = "+".into();
     l.push((Some(load.clone()), "Load .cube file…".into()));
-    if let Some(v) = row(ui, "LUT", |ui| choose(ui, "lut", &g.lut, &l, 0.0)) {
+    if let Some(v) = row(ui, "LUT", |ui| choose(ui, "lut", &n.lut, &l, 0.0)) {
         if v == Some(load) {
-            a.load_lut(|a, id| a.grade("LUT", false, |g| g.lut = Some(id.clone())));
+            a.load_lut(|a, id| a.node("LUT", false, |n| n.lut = Some(id.clone())));
         } else {
-            a.grade("LUT", false, |g| g.lut = v.clone());
+            a.node("LUT", false, |n| n.lut = v.clone());
         }
     }
-    if g.lut.is_some()
-        && let Some(v) = sld(ui, "LUT strength", g.lut_mix, span(0.0, 100.0).def(100.0).unit("%"))
+    if n.lut.is_some()
+        && let Some(v) = sld(ui, "LUT strength", n.lut_mix, span(0.0, 100.0).def(100.0).unit("%"))
     {
-        a.grade("LUT strength", true, |g| g.lut_mix = v);
+        a.node("LUT strength", true, |n| n.lut_mix = v);
     }
+}
+fn chosen<'a>(g: &'a mut Grade, id: &Id) -> &'a mut Node {
+    let id = g.near(Some(id)).id.clone();
+    g.node_mut(&id).unwrap()
 }
 fn wheel_ui(a: &mut App, ui: &mut Ui, name: &str, of: fn(&mut Primary) -> &mut Wheel, w: &Wheel) {
     const R: f32 = 48.0;
@@ -194,7 +238,7 @@ fn wheel_ui(a: &mut App, ui: &mut Ui, name: &str, of: fn(&mut Primary) -> &mut W
         ui.add_space(14.0);
         ui.label(bold(name));
         if *w != Wheel::default() && ib_small(ui, "reset", &format!("Reset {}", name.to_lowercase())) {
-            a.grade(&format!("Reset {name}"), false, |g| *of(&mut g.primary) = Wheel::default());
+            a.node(&format!("Reset {name}"), false, |n| *of(&mut n.primary) = Wheel::default());
         }
     });
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(R * 2.0), Sense::click_and_drag());
@@ -229,7 +273,7 @@ fn wheel_ui(a: &mut App, ui: &mut Ui, name: &str, of: fn(&mut Primary) -> &mut W
     // Moves relative to where it was, slowly, because small changes matter most.
     let id = resp.id.with("from");
     if resp.double_clicked() {
-        a.grade(name, true, |g| (of(&mut g.primary).x, of(&mut g.primary).y) = (0.0, 0.0));
+        a.node(name, true, |n| (of(&mut n.primary).x, of(&mut n.primary).y) = (0.0, 0.0));
     } else if resp.drag_started() {
         ui.data_mut(|d| d.insert_temp(id, (w.x, w.y)));
     } else if resp.dragged()
@@ -239,14 +283,14 @@ fn wheel_ui(a: &mut App, ui: &mut Ui, name: &str, of: fn(&mut Primary) -> &mut W
         let k = if ui.input(|i| i.modifiers.shift) { 260.0 } else { 90.0 };
         let (x, y) = (x0 + t.x as f64 / k, y0 + t.y as f64 / k);
         let n = x.hypot(y).max(1.0);
-        a.grade(name, true, |g| (of(&mut g.primary).x, of(&mut g.primary).y) = (x / n, y / n));
+        a.node(name, true, |m| (of(&mut m.primary).x, of(&mut m.primary).y) = (x / n, y / n));
     }
     resp.on_hover_cursor(CursorIcon::Crosshair);
     let s = span(-1.0, 1.0).def(0.0);
     let l = format!("Brightness of {}", name.to_lowercase());
     let v = slider(ui, w.l, s.step(0.005), 90.0, &l);
     if let Some(v) = number(ui, w.l, s.step(0.01), 58.0, &l).or(v) {
-        a.grade(name, true, |g| of(&mut g.primary).l = v);
+        a.node(name, true, |n| of(&mut n.primary).l = v);
     }
 }
 
@@ -261,7 +305,7 @@ const CURVES: [(&str, CurveOf, Color32); 7] = [
     ("Hue / hue", |c| &mut c.hue_hue, Color32::from_rgb(0xdd, 0xdd, 0xdd)),
     ("Brightness / saturation", |c| &mut c.lum_sat, Color32::from_rgb(0xdd, 0xdd, 0xdd)),
 ];
-fn curves(a: &mut App, ui: &mut Ui, g: &Arc<Grade>) {
+fn curves(a: &mut App, ui: &mut Ui, n: &Node) {
     let id = egui::Id::unique("curve");
     let mut k = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
     let flat = k >= 4;
@@ -272,11 +316,11 @@ fn curves(a: &mut App, ui: &mut Ui, g: &Arc<Grade>) {
             ui.data_mut(|d| d.insert_temp(id, v));
         }
         if little(ui, "Reset") {
-            a.grade("Reset curve", false, |g| *CURVES[k].1(&mut g.curves) = start());
+            a.node("Reset curve", false, |n| *CURVES[k].1(&mut n.curves) = start());
         }
     });
     k = k.min(6);
-    let mut all = g.curves.clone();
+    let mut all = n.curves.clone();
     let pts = CURVES[k].1(&mut all).clone();
     let (r, resp) = ui.allocate_exact_size(ui.available_size().max(vec2(60.0, 60.0)), Sense::click_and_drag());
     let p = ui.painter().with_clip_rect(r);
@@ -316,7 +360,7 @@ fn curves(a: &mut App, ui: &mut Ui, g: &Arc<Grade>) {
     let Some(q) = ui.input(|i| i.pointer.latest_pos()) else { return };
     let (x, y) = (((q.x - r.left()) / r.width()).clamp(0.0, 1.0) as f64, ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0) as f64);
     let near = pts.iter().position(|p| (at(p.0, p.1) - q).length() < 10.0);
-    let set = |a: &mut App, l: CurvePts| a.grade("Curve", true, |g| *CURVES[k].1(&mut g.curves) = l.clone());
+    let set = |a: &mut App, l: CurvePts| a.node("Curve", true, |n| *CURVES[k].1(&mut n.curves) = l.clone());
     let (down, pressed, right, alt) =
         ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.modifiers.alt));
     if let Some((i, base)) = held {
@@ -355,22 +399,23 @@ fn curves(a: &mut App, ui: &mut Ui, g: &Arc<Grade>) {
 }
 
 // ---- color selections ------------------------------------------------------------------
-fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
+fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>, node: &Node) {
     ui.horizontal(|ui| {
         ui.label(bold("Color selections"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add_enabled(g.secondaries.len() < 4, Button::new(RichText::new("Add").size(12.0)).min_size(vec2(0.0, 19.0))).clicked() {
-                let n = Secondary { id: uid(), name: format!("Selection {}", g.secondaries.len() + 1), ..Default::default() };
+            if ui.add_enabled(node.secondaries.len() < 4, Button::new(RichText::new("Add").size(12.0)).min_size(vec2(0.0, 19.0))).clicked()
+            {
+                let n = Secondary { id: uid(), name: format!("Selection {}", node.secondaries.len() + 1), ..Default::default() };
                 a.ui.sel_color = Some(n.id.clone());
-                a.grade("Add color selection", false, |g| g.secondaries.push(n.clone()));
+                a.node("Add color selection", false, |x| x.secondaries.push(n.clone()));
             }
         });
     });
-    let Some(s) = g.secondaries.iter().find(|s| Some(&s.id) == a.ui.sel_color.as_ref()).or(g.secondaries.first()) else {
+    let Some(s) = node.secondaries.iter().find(|s| Some(&s.id) == a.ui.sel_color.as_ref()).or(node.secondaries.first()) else {
         return empty(ui, "Change one color, such as a sky or skin tone, without touching the rest");
     };
     ui.horizontal(|ui| {
-        let l: Vec<(Id, &str)> = g.secondaries.iter().map(|x| (x.id.clone(), x.name.as_str())).collect();
+        let l: Vec<(Id, &str)> = node.secondaries.iter().map(|x| (x.id.clone(), x.name.as_str())).collect();
         for (id, n) in l {
             let on = id == s.id;
             if ui.add(Button::new(RichText::new(n).size(12.0)).fill(if on { RAISE2 } else { DEEP })).clicked() {
@@ -379,18 +424,18 @@ fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
         }
     });
     let up = |a: &mut App, n: &str, f: &dyn Fn(&mut Secondary)| {
-        a.grade(n, true, |g| g.secondaries.iter_mut().filter(|x| x.id == s.id).for_each(f))
+        a.node(n, true, |n| n.secondaries.iter_mut().filter(|x| x.id == s.id).for_each(f))
     };
     ScrollArea::vertical().id_salt("selection").auto_shrink([false, false]).show(ui, |ui| {
         buttons(ui, |ui| {
             if little(ui, "Pick from picture") {
                 let id = s.id.clone();
-                a.grade("Show selection", true, |g| g.show_mask = None);
+                a.grade("Show selection", true, |g| g.show = None);
                 a.ui.picking = Some(Arc::new(move |a, _, rgb| {
                     let w = rgb.map(|v| v as f64 / 255.0);
                     let (h, st, l) = hsl(if a.seq().hdr { sdr_to_hlg(w) } else { w });
-                    a.grade("Pick color range", true, |g| {
-                        for x in g.secondaries.iter_mut().filter(|x| x.id == id) {
+                    a.node("Pick color range", true, |n| {
+                        for x in n.secondaries.iter_mut().filter(|x| x.id == id) {
                             (x.hue, x.hue_w) = (h, 24.0);
                             (x.sat_lo, x.sat_hi) = ((st - 28.0).max(0.0), (st + 40.0).min(100.0));
                             (x.lum_lo, x.lum_hi) = ((l - 32.0).max(0.0), (l + 32.0).min(100.0));
@@ -399,19 +444,19 @@ fn selections(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>) {
                 }));
                 a.say("Click a color in the picture");
             }
-            let on = g.show_mask.as_ref() == Some(&s.id);
+            let on = g.show.as_ref() == Some(&s.id);
             let b =
                 Button::new(RichText::new("Show selection").size(12.0)).fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 });
             if ui.add(b).clicked() {
-                a.grade("Show selection", true, |g| g.show_mask = if on { None } else { Some(s.id.clone()) });
+                a.grade("Show selection", true, |g| g.show = if on { None } else { Some(s.id.clone()) });
             }
             if let Some(v) = toggle(ui, s.enabled, "") {
                 up(a, "Toggle selection", &|x| x.enabled = v);
             }
             if ib_small(ui, "trash", "Delete selection") {
                 a.grade("Delete selection", false, |g| {
-                    g.secondaries.retain(|x| x.id != s.id);
-                    g.show_mask = None;
+                    g.nodes.iter_mut().for_each(|n| n.secondaries.retain(|x| x.id != s.id));
+                    g.show = None;
                 });
             }
         });
@@ -473,7 +518,7 @@ static READY: LazyLock<Vec<(String, Arc<Grade>)>> = LazyLock::new(|| {
     LOOKS.looks.grades.iter().filter_map(one).collect()
 });
 fn swatch(p: &Painter, r: Rect, g: &Grade) {
-    let q = &g.primary;
+    let q = &g.near(None).primary;
     let warm = q.temp.at(0.0) / 100.0;
     let one = |w: &Wheel, l: f32| {
         let m = w.x.hypot(w.y);
@@ -500,6 +545,11 @@ pub fn looks(a: &mut App, ui: &mut Ui) {
                 }
                 a.patch("Apply look", &ids, false, |c| c.grade = Some(g.clone()));
             };
+            let add = |a: &mut App, ui: &mut Ui, g: &Arc<Grade>| {
+                if plain(ui, "Add after the current grade", a.first(Some(TrackKind::Video)).is_some()) {
+                    a.grade("Add look", false, |x| x.append(g));
+                }
+            };
             let card = |ui: &mut Ui, n: &str, g: &Grade| {
                 let w = ((ui.available_width().min(ui.max_rect().width()) - 6.0) / 2.0).floor();
                 let w = if ui.max_rect().width() > 420.0 {
@@ -520,9 +570,11 @@ pub fn looks(a: &mut App, ui: &mut Ui) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (n, g) in READY.iter() {
-                    if card(ui, n, g).clicked() {
+                    let r = card(ui, n, g);
+                    if r.clicked() {
                         apply(a, g);
                     }
+                    r.context_menu(|ui| add(a, ui, g));
                 }
             });
             ui.add_space(8.0);
@@ -535,6 +587,7 @@ pub fn looks(a: &mut App, ui: &mut Ui) {
                         apply(a, &l.grade);
                     }
                     r.context_menu(|ui| {
+                        add(a, ui, &l.grade);
                         if plain(ui, "Delete look", true) {
                             a.doc.edit("Delete look", false, |p| p.color_presets.retain(|x| x.id != l.id));
                         }

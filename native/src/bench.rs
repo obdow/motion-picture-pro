@@ -6,6 +6,7 @@ use crate::gpu::{Gpu, SCREEN};
 use crate::media::{self, AudioReader, RATE, Res, VideoReader};
 use crate::model::*;
 use crate::ops::Place;
+use crate::plan::Which;
 use crate::settings::*;
 use crate::time::sample_of;
 use std::sync::Arc;
@@ -83,12 +84,12 @@ fn decode(m: &Media, hw: bool) -> Res<(f64, &'static str, f64)> {
 fn draw(progs: &Arc<Programs>, p: &Project) -> Res<f64> {
     let s = p.seq().clone();
     let mut feed = Feeder::new(4);
-    let got: Vec<Pictures> = (0..4).map(|i| feed.get(&p.needs(&s, i, None), &FeedOpts { hw: true, ..Default::default() })).collect();
+    let got: Vec<Pictures> = (0..4).map(|i| feed.get(&p.needs(&s, i, Which::All), &FeedOpts { hw: true, ..Default::default() })).collect();
     let mut d = Compositor::new(progs.clone());
     let to = progs.gpu.target(1280, 720, SCREEN);
     let wait = || _ = progs.gpu.device.poll(eframe::wgpu::PollType::wait_indefinitely());
     let mut one = |i: usize| {
-        let pic = d.frame(p, &s, i as i64 % 4, 1280, 720, &got[i % 4], &Opts::default(), None);
+        let pic = d.frame(p, &s, i as i64 % 4, 1280, 720, &got[i % 4], &Opts::default(), Which::All);
         d.finish(&pic, &to, &s.bg, s.hdr, false);
         d.submit();
         d.trouble.take().map_or(Ok(()), Err)
@@ -130,6 +131,9 @@ pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut
         }
     }
     let progs = Programs::new(gpu.clone());
+    let t = Instant::now();
+    progs.warm_all();
+    say(format!("Preparing all effects: {:.1} s, once at every start, in the background", t.elapsed().as_secs_f64()));
     let p = project(m);
     let blurred = with_blur(&p, 40.0);
     let (plain, heavy) = (draw(&progs, &p)?, draw(&progs, &blurred)?);
@@ -206,9 +210,9 @@ impl Reading {
         Ok(Reading { p, s, feed: Feeder::new(4), draw: Compositor::new(progs.clone()), to: progs.gpu.target(Self::W, h, SCREEN) })
     }
     fn at(&mut self, f: i64) -> Option<i64> {
-        let got = self.feed.get(&self.p.needs(&self.s, f, None), &FeedOpts { hw: true, ..Default::default() });
+        let got = self.feed.get(&self.p.needs(&self.s, f, Which::All), &FeedOpts { hw: true, ..Default::default() });
         let (w, h) = (self.to.width(), self.to.height());
-        let pic = self.draw.frame(&self.p, &self.s, f, w, h, &got, &Opts::default(), None);
+        let pic = self.draw.frame(&self.p, &self.s, f, w, h, &got, &Opts::default(), Which::All);
         self.draw.finish(&pic, &self.to, "#000000", false, false);
         self.draw.submit();
         number(&self.draw.gpu.read(&self.to), w as usize, h as usize)
@@ -376,6 +380,10 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
         let (n, wrong) = speeds(&progs, footage, dir)?;
         check("Changed speeds show the right frames", wrong.is_empty(), if wrong.is_empty() { format!("{n} frames") } else { wrong });
     }
+    if quick {
+        let r = crate::motion::test(dir)?;
+        check("Steadies 10-bit footage and adds frames", r.0, r.1);
+    }
     // Canceling leaves nothing behind.
     let j = Job::default();
     j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -393,6 +401,8 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
     let mut p = project(media::probe(footage)?);
     let s = p.seq_mut();
     let f = s.fps.val();
+    // The effect that holds pictures shows a new one only so often.
+    const HOLD: i64 = 6;
     // Name, speed, backward
     let kinds = [
         ("half", 0.5, false),
@@ -401,6 +411,7 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
         ("back", 1.0, true),
         ("back fast", 1.5, true),
         ("ramp", 0.0, false),
+        ("stop motion", 1.0, false),
     ];
     for t in &mut s.tracks {
         let t = Arc::make_mut(t);
@@ -408,12 +419,17 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
         t.clips = kinds
             .iter()
             .enumerate()
-            .map(|(i, (_, speed, back))| {
-                let mut c = Clip { start: i as i64 * 40, dur: 40, src_in: (30 + i * 70) as f64 / f, reverse: *back, ..first.copy() };
+            .map(|(i, (name, speed, back))| {
+                let mut c = Clip { start: i as i64 * 40, dur: 40, src_in: (30 + i * 60) as f64 / f, reverse: *back, ..first.copy() };
                 if *speed > 0.0 {
                     c.speed = Param::Num(*speed)
                 } else {
                     c.ramp("hero")
+                }
+                if *name == "stop motion" {
+                    let mut e = crate::looks::new_effect("hold");
+                    e.params.insert("rate".into(), Value::P((f / HOLD as f64).into()));
+                    c.effects.push(e);
                 }
                 Arc::new(c)
             })
@@ -428,7 +444,8 @@ fn speeds(progs: &Arc<Programs>, footage: &str, dir: &std::path::Path) -> Res<(i
     for n in 0..s.duration() {
         let (c, got) = (&clips[n as usize / 40], v.at(n));
         // Files round their times, so at the border between two frames of the film either one is right.
-        let t = c.source_time((n - c.start) as f64, f) * f;
+        let at = if c.effects.is_empty() { n - c.start } else { (n - c.start) / HOLD * HOLD };
+        let t = c.source_time(at as f64, f) * f;
         if got != Some((t - 0.05).floor() as i64) && got != Some((t + 0.05).floor() as i64) {
             wrong.push(format!("{} {}: {got:?}, not {t:.2}", kinds[n as usize / 40].0, n % 40));
         }
