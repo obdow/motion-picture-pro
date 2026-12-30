@@ -1,4 +1,4 @@
-// Shows what a change does to the picture: draws about 200 scenes with every effect, title, mask and color tool, before and after.
+// Shows what a change does to the picture: draws about 350 scenes with every effect, title, mask and color tool, before and after.
 //   node native/compare.mjs save     before the change: draws the scenes with the program in target/release and keeps them
 //   node native/compare.mjs          after it: draws them again, and compares. The most different ones are in .test/compare/sheet.png
 // The scenes use the test footage in .test/m (node build/get-assets.mjs media).
@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 const here = path.dirname(new URL(import.meta.url).pathname),
   T = path.join(here, '../.test/compare/'),
-  looks = JSON.parse(fs.readFileSync(path.join(here, 'assets/looks.json')));
+  read = (n) => JSON.parse(fs.readFileSync(path.join(here, 'assets', n))),
+  looks = read('looks.json');
+looks.effects.push(...read('effects.json').effects);
 const STEP = 30;
 let uid = 0;
 const id = () => 'q' + ++uid;
@@ -33,6 +35,7 @@ function cases(base, M, hdr) {
     add('hdr sdr clip', [clip(A)]);
     add('hdr hlg clip', [clip('hlg.mp4')]);
     add('hdr text', [clip('hlg.mp4')], [other('text', { text: looks.looks.titles[0].text })]);
+    for (const t of ['lensblur', 'flare', 'neon', 'film8', 'oil', 'tones', 'echo', 'snow']) add('hdr ' + t, [clip('hlg.mp4', { effects: [fx(t)] })]);
     add('hdr effects', [clip(A, { effects: [fx('glow'), fx('shadow')], tf: tf({ scale: 60 }) })]);
     add('hdr grade', [clip('hlg.mp4', { grade: looks.looks.grades[1].grade })]);
     return out;
@@ -60,6 +63,8 @@ function cases(base, M, hdr) {
     }
     add('fx+ ' + e.type, [clip(B)], [clip(A, { tf: tf({ scale: 70 }), effects: [fx(e.type, more)] })]);
   }
+  for (const b of ['screen', 'multiply', 'color']) add('fx blend ' + b, [clip(A, { effects: [fx('blur', { r: 30, _mix: 70, _blend: b })] })]);
+  for (const t of ['echo', 'hold']) add('fx below ' + t, [clip(B)], [other('adjustment', { effects: [fx(t)] })]);
   add('fx bars', [clip('phone_rot.mp4', { effects: [fx('bars')] })]);
   for (const t of looks.transitions) {
     const x = { ...base, start: 0 };

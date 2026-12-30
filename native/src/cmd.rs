@@ -616,6 +616,7 @@ impl App {
         let one = ids.first().cloned();
         self.patch(&format!("Add {}", d.name), &ids, false, |c| c.effects.push(looks::new_effect(kind)));
         let new = one.and_then(|c| self.seq().clip(&c)?.effects.last().map(|e| e.id.clone()));
+        self.ui.new_fx = new.clone();
         self.ui.sel_fx = new.filter(|_| !d.grips.is_empty());
         self.ui.tab = Tab::Effects;
     }

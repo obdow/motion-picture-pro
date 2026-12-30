@@ -31,7 +31,8 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `app.rs`, `cmd.rs`, `work.rs` | The app, commands and background jobs |
 | `ui/` | Interface |
 | `anim.rs`, `rich.rs` | Keyframes and movements, and titles whose letters have their own style |
-| `assets/looks.json` | Effects, transitions, sound effects, looks and titles |
+| `assets/effects.json` | The effects added in version 2 |
+| `assets/looks.json` | The older effects, transitions, sound effects, looks and titles |
 | `assets/titles.json` | More titles and caption styles |
 
 ## How it fits together

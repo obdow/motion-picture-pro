@@ -23,6 +23,8 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
 - 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
 - [Captions that move softly](#captions--style-them): color, size and box glide from word to word, and there are two new entrances
+- [59 more effects](#effects-list): lens blur, light rays, lens flares, film damage, old TV, oil painting, heat haze, echo, rain, snow, fog and many more
+- [Presets, mix, blend mode and handles in the picture](#effects--drag-an-effect-in-the-picture) for effects, new settings for the older ones, and your own presets
 - [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
 - A new logo
 

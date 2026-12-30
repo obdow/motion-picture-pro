@@ -32,6 +32,7 @@ const facts = (what, least, s, re) => {
   return l;
 };
 const looks = json('native/assets/looks.json'),
+  newer = json('native/assets/effects.json').effects,
   more = json('native/assets/titles.json');
 const COMMANDS = facts('shortcut groups', 5, text('native/src/cmd.rs'), /^ {4}"([^"]+)": \{\n([\s\S]*?)^ {4}\}/gm).flatMap(
   ([, group, l]) =>
@@ -56,7 +57,7 @@ const PRESETS = facts(
 const A = {
   COMMANDS,
   PRESETS,
-  EFFECTS: looks.effects,
+  EFFECTS: [...looks.effects, ...newer],
   TRANSITIONS: looks.transitions,
   LOOKS: looks.looks.grades,
   TITLES: [...looks.looks.titles, ...more.titles],
@@ -124,9 +125,9 @@ const gallery = (list, kind, pre) =>
         `\n## ${c}\n\n<div class="gal">${list
           .filter((e) => e.cat === c)
           .map((e) => {
-            const t = blurbs[kind][e.type];
+            const t = e.about || blurbs[kind][e.type];
             if (!t) bad(`docs/blurbs.json has no description for ${kind} "${e.type}"`);
-            return `<div>${pic(pre + e.type, `${e.name} example`)}<h3 class="q">${esc(e.name)}</h3><p>${esc(t)}</p>${set(e.params)}</div>`;
+            return `<div>${pic(pre + e.type, `${e.name} example`)}<h3 class="q">${esc(e.name)}</h3><p>${esc(t)}${e.heavy ? ' <b>Heavy.</b>' : ''}</p>${e.presets?.length ? `<p>Presets: ${esc(e.presets.map((p) => p.name).join(', '))}</p>` : ''}${set(e.params)}</div>`;
           })
           .join('')}</div>\n`,
     )
@@ -141,6 +142,7 @@ const GEN = {
             .join('')}</div>\n`,
       )
       .join(''),
+  effectcount: () => String(A.EFFECTS.length),
   effects: () => gallery(A.EFFECTS, 'effects', 'fx-'),
   transitions: () => gallery(A.TRANSITIONS, 'transitions', 'tr-'),
   looks: () =>

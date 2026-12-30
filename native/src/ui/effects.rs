@@ -55,7 +55,11 @@ pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 resp.on_hover_cursor(CursorIcon::Grab).on_hover_text("Drag to reorder");
             }
         };
-        ui.push_id(&e.id, |ui| section(a, ui, &d.name, right, |a, ui| settings(a, ui, c, e, d)));
+        let r = ui.push_id(&e.id, |ui| section(a, ui, &d.name, right, |a, ui| settings(a, ui, c, e, d))).response.rect;
+        if a.ui.new_fx.as_ref() == Some(&e.id) {
+            a.ui.new_fx = None;
+            ui.scroll_to_rect(r, Some(Align::Min));
+        }
     }
     if let Some((from, y)) = dropped {
         let to = tops.iter().filter(|t| **t <= y).count().max(1) - 1;
@@ -206,17 +210,17 @@ fn presets(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, d: &EffectDef) {
     if d.presets.is_empty() && own.is_empty() {
         return;
     }
-    let made: Vec<(&str, Params)> = d.presets.iter().map(|p| (p.name.as_str(), filled(d, &p.set))).collect();
+    let mut made: Vec<(&str, Params)> = d.presets.iter().map(|p| (p.name.as_str(), filled(d, &p.set))).collect();
+    // Some effects have a name for their usual settings.
     let usual = filled(d, &Default::default());
+    if !made.iter().any(|p| p.1 == usual) {
+        made.insert(0, ("Standard", usual));
+    }
     let hit = own.iter().find(|p| same(e, d, &p.params)).map(|p| p.name.as_str());
     let hit = hit.or_else(|| made.iter().find(|p| same(e, d, &p.1)).map(|p| p.0));
-    let now = hit.unwrap_or(if same(e, d, &usual) { "Standard" } else { "Your settings" });
     let mut take: Option<Params> = None;
     row(ui, "Preset", |ui| {
-        ComboBox::from_id_salt((&e.id, "preset")).selected_text(now).height(420.0).show_ui(ui, |ui| {
-            if ui.selectable_label(now == "Standard", "Standard").clicked() {
-                take = Some(usual.clone());
-            }
+        ComboBox::from_id_salt((&e.id, "preset")).selected_text(hit.unwrap_or("Your settings")).height(420.0).show_ui(ui, |ui| {
             for (n, set) in &made {
                 if ui.selectable_label(hit == Some(n), *n).clicked() {
                     take = Some(set.clone());
@@ -319,7 +323,7 @@ fn unit(a: &App, l: &Place2) -> (f64, f64) {
     (h / 1080.0 / cw, h / 1080.0 / ch)
 }
 /// A length without a value still needs a place to take hold of.
-const SHORT: f64 = 24.0;
+const SHORT: f64 = 60.0;
 /// The length of an arm that only turns.
 const TURN: f64 = 160.0;
 fn middle(e: &Effect, d: &EffectDef, from: &Option<[String; 2]>, f: f64) -> [f64; 2] {
@@ -438,5 +442,72 @@ pub fn paint(p: &Painter, l: &[Handle], on: &dyn Fn([f64; 2]) -> Pos2) {
             }
         }
         p.circle(c, 5.5, Color32::WHITE, Stroke::new(1.5, DARK));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::looks::LOOKS;
+
+    #[test]
+    fn effects_are_complete() {
+        for d in LOOKS.effects.iter() {
+            let has = |k: &str| assert!(d.params.iter().any(|p| p.k == k), "{} has no setting {k}", d.kind);
+            assert!(!d.about.is_empty(), "{} is not explained", d.kind);
+            for p in &d.params {
+                if let Some(v) = usual_num(p).filter(|_| p.kind == PKind::Num) {
+                    assert!(p.min <= v && v <= p.max, "{} {}: {v}", d.kind, p.k);
+                }
+                assert!(p.kind != PKind::Select || value_num(&p.usual()) < p.opts.len() as f64, "{} {}", d.kind, p.k);
+            }
+            for g in &d.grips {
+                match g {
+                    GripDef::Point { x, y, .. } => [x, y].map(|k| has(k)).into_iter().for_each(drop),
+                    GripDef::Arm { from, angle, len, .. } => {
+                        from.iter().flatten().chain(angle).chain(len).for_each(|k| has(k));
+                        assert!(angle.is_some() || len.is_some(), "{} has a handle that does nothing", d.kind);
+                    }
+                }
+            }
+            let mut usual = 0;
+            for q in &d.presets {
+                for (k, v) in &q.set {
+                    has(k);
+                    let p = d.param(k).unwrap();
+                    let n = value_num(&v.value());
+                    match p.kind {
+                        PKind::Num => assert!(p.min <= n && n <= p.max, "{} {}: {k} {n}", d.kind, q.name),
+                        PKind::Select => assert!(n < p.opts.len() as f64, "{} {}: {k} {n}", d.kind, q.name),
+                        PKind::Color => assert!(matches!(v.value(), Value::Text(_)), "{} {}: {k}", d.kind, q.name),
+                        PKind::Bool => {}
+                    }
+                }
+                let mut e = looks::new_effect(&d.kind);
+                let set = filled(d, &q.set);
+                usual += same(&e, d, &set) as usize;
+                apply(&mut e, &set);
+                assert!(same(&e, d, &set), "{} {} is not recognized", d.kind, q.name);
+            }
+            assert!(usual < 2, "{} has two presets for its usual settings", d.kind);
+        }
+    }
+    #[test]
+    fn numbers_keep_their_keyframes() {
+        let mut e = looks::new_effect("flare");
+        looks::put_all(&mut e, 5.0, &[("x".into(), 40.0)]);
+        assert!(matches!(&e.params["x"], Value::P(p) if !p.animated() && p.at(0.0) == 40.0));
+        let Some(Value::P(p)) = e.params.get_mut("x") else { panic!() };
+        let key = |t, v| Key { t, v, e: Ease::Linear, s: None };
+        *p = Param::Keys(Arc::new(vec![key(0.0, 10.0), key(10.0, 20.0)]));
+        looks::put_all(&mut e, 10.0, &[("x".into(), 60.0)]);
+        assert!(matches!(&e.params["x"], Value::P(p) if p.at(0.0) == 10.0 && p.at(10.0) == 60.0));
+    }
+    #[test]
+    fn blend_mode_is_kept() {
+        let mut e = looks::new_effect("blur");
+        looks::set_blend(&mut e, Blend::Screen);
+        let e: Effect = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert!(strength(&e, 0.0) == (1.0, Blend::Screen));
     }
 }

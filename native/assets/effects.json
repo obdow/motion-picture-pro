@@ -3681,6 +3681,22 @@
      "def": 0
     },
     {
+     "k": "bu",
+     "label": "Burnt rim",
+     "type": "num",
+     "min": 0,
+     "max": 100,
+     "def": 0,
+     "more": true
+    },
+    {
+     "k": "bc",
+     "label": "Rim color",
+     "type": "color",
+     "def": "#1f0d05",
+     "more": true
+    },
+    {
      "k": "seed",
      "label": "Variation",
      "type": "num",
@@ -3715,7 +3731,7 @@
     },
     {
      "frag": [
-      "vec4 c=texture(u_orig,v_uv); float b=texture(u_tex,v_uv).a; float t=floor(u_time*u_spd)*5.3+u_seed*3.; vec2 q=P()/u_sz+t; float n=fbm(q,int(u_det+.5)); float k=smoothstep(.5-u_so*.004-.02,.5+u_so*.004+.02,min(b*1.45,1.)+(n-.59)*1.15*min(1.,u_r*.2)); float w=smoothstep(u_wear*.0085-.06,u_wear*.0085+.02,fbm(q*2.3+9.,5)); if(u_wear<.5)w=1.; o=c*k*w;"
+      "vec4 c=texture(u_orig,v_uv); float b=texture(u_tex,v_uv).a; float t=floor(u_time*u_spd)*5.3+u_seed*3.; vec2 q=P()/u_sz+t; float n=fbm(q,int(u_det+.5)); float e=min(b*1.45,1.)+(n-.59)*1.15*min(1.,u_r*.2); float k=smoothstep(.5-u_so*.004-.02,.5+u_so*.004+.02,e); if(u_bu>.5) c.rgb=mix(c.rgb,u_bc*c.a,1.-smoothstep(.5,.52+u_bu*.0042,e)); float w=smoothstep(u_wear*.0085-.06,u_wear*.0085+.02,fbm(q*2.3+9.,5)); if(u_wear<.5)w=1.; o=c*k*w;"
      ],
      "dir": [
       0,
@@ -3728,9 +3744,10 @@
     {
      "name": "Torn paper",
      "set": {
-      "r": 15,
+      "r": 32,
       "sz": 60,
-      "det": 6
+      "det": 6,
+      "so": 3
      }
     },
     {
@@ -3753,10 +3770,11 @@
     {
      "name": "Burnt",
      "set": {
-      "r": 26,
-      "sz": 60,
+      "r": 30,
+      "sz": 50,
       "det": 6,
-      "so": 25
+      "so": 4,
+      "bu": 70
      }
     }
    ],
@@ -5939,7 +5957,7 @@
      }
     },
     {
-     "name": "Rainbow trail",
+     "name": "Rainbow behind a cut-out",
      "set": {
       "m": 0,
       "n": 12,
@@ -5952,11 +5970,11 @@
     {
      "name": "Tunnel",
      "set": {
-      "m": 0,
+      "m": 1,
       "n": 16,
       "gap": 1,
-      "z": 92,
-      "fade": 10
+      "z": 88,
+      "fade": 5
      }
     }
    ],

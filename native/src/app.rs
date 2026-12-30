@@ -96,6 +96,8 @@ pub struct Ui {
     pub sel_mask: Option<Id>,
     /// The effect whose handles are in the picture.
     pub sel_fx: Option<Id>,
+    /// An effect that was just added: the panel scrolls to it.
+    pub new_fx: Option<Id>,
     pub copied_fx: Vec<Effect>,
     /// The title that is written on the picture right now.
     pub typing: Option<crate::ui::typing::Typing>,
@@ -165,6 +167,7 @@ impl Default for Ui {
             sel_media: HashSet::new(),
             sel_mask: None,
             sel_fx: None,
+            new_fx: None,
             copied_fx: vec![],
             typing: None,
             letters: None,
