@@ -122,6 +122,9 @@ pub struct Key {
     pub v: f64,
     #[serde(default = "ease")]
     pub e: Ease,
+    /// Only for a position: how far the curve of the path reaches before and after this point, in pixels. Nothing means a corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s: Option<[f64; 2]>,
 }
 fn ease() -> Ease {
     Ease::Ease

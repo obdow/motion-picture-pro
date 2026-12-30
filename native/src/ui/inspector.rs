@@ -1,6 +1,7 @@
 //! The panel on the right: every setting of the selected clip or transition, and the keyframe graph.
 use super::masks::limit_row;
 use super::pre::*;
+use crate::anim::{self, Part};
 use crate::looks::{self, LOOKS, PDef, PKind};
 use crate::ops::{Limits, RAMPS, linked};
 
@@ -41,7 +42,6 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let (v, snd) = (a.first(Some(TrackKind::Video)), a.first(Some(TrackKind::Audio)));
     let cap = a.first(Some(TrackKind::Caption));
     let Some(c) = v.clone().or(snd.clone()).or(cap.clone()) else {
-        a.ui.graph = None;
         return empty(ui, "Select a clip to see its settings");
     };
     Frame::new().inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
@@ -89,11 +89,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     if tab != Tab::Masks {
         a.leave_masks();
     }
-    let graph = a.ui.graph.clone().filter(|g| {
-        let mut q = (*c).clone();
-        (g.path.0)(&mut q).is_some_and(|p| p.animated())
-    });
-    let room = ui.available_height() - if graph.is_some() { 226.0 } else { 0.0 };
+    let room = ui.available_height();
     ScrollArea::vertical().id_salt(("inspector", tab as u8)).max_height(room).min_scrolled_height(room).auto_shrink([false, false]).show(
         ui,
         |ui| {
@@ -108,9 +104,6 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             });
         },
     );
-    if let Some(g) = graph {
-        curve(a, ui, &c, &g);
-    }
 }
 pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, now: &mut T, l: &[(T, &str)]) {
     let r = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 29.0));
@@ -199,18 +192,8 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 .tf
                 .motion_blur =
                 v);
-            buttons(ui, |ui| {
-                if ui.button("Slow zoom").clicked() {
-                    a.ken_burns();
-                }
-                if ui.button("Zoom in on start").clicked() {
-                    ready(a, false);
-                }
-                if ui.button("Fade in and out").clicked() {
-                    ready(a, true);
-                }
-            });
         });
+        section(a, ui, "Movements", |_, _| (), |a, ui| movements(a, ui, c));
     }
     section(
         a,
@@ -278,26 +261,124 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
 pub fn ib_small(ui: &mut Ui, icon: &'static str, hint: &str) -> bool {
     icon_button(ui, Ib { icon, hint: hint.into(), on: false, enabled: true, size: 11.0 }).clicked()
 }
-/// Finished movements for a clip.
-fn ready(a: &mut App, fade: bool) {
-    let d = (a.fps() * 0.5).round();
+/// Finished movements for a clip: for its start, its end, and the time between.
+fn movements(a: &mut App, ui: &mut Ui, c: &Clip) {
+    let id = ui.scope_id().with("movements");
+    let (mut part, mut long): (Part, f64) = ui.data(|d| d.get_temp(id)).unwrap_or((Part::In, 0.5));
+    if let Some(v) = seg(ui, part, &[(Part::In, "At the start"), (Part::While, "All the time"), (Part::Out, "At the end")]) {
+        part = v;
+    }
+    ui.add_space(5.0);
+    if part != Part::While
+        && let Some(v) = sld(ui, "Length", long, span(0.1, 3.0).step(0.05).def(0.5).unit("s"))
+    {
+        long = v;
+    }
+    ui.data_mut(|d| d.insert_temp(id, (part, long)));
+    let l: Vec<(&str, &str)> = match part {
+        Part::In => anim::ENTER.to_vec(),
+        Part::Out => anim::ENTER.iter().zip(anim::LEAVE).map(|(e, n)| (e.0, n)).collect(),
+        Part::While => anim::DURING.to_vec(),
+    };
+    let (w, h, fps) = (a.seq().width as f64, a.seq().height as f64, a.fps());
     let ids = a.ui.sel.clone();
-    a.patch(if fade { "Fade in and out" } else { "Zoom in" }, &ids, false, |c| {
-        let k = |t: f64, v: f64, e| Key { t, v, e };
-        let n = c.dur as f64;
-        if fade {
-            let b = c.tf.opacity.at(0.0);
-            c.tf.opacity = Param::Keys(Arc::new(vec![
-                k(0.0, 0.0, Ease::Ease),
-                k(d, b, Ease::Linear),
-                k((d + 1.0).max(n - d), b, Ease::Ease),
-                k(n.max(d + 2.0), 0.0, Ease::Linear),
-            ]));
-        } else {
-            let b = c.tf.scale.at(0.0);
-            c.tf.scale = Param::Keys(Arc::new(vec![k(0.0, b * 0.8, Ease::Out), k(d, b, Ease::Linear)]));
+    let room = ui.available_width();
+    let n = ((room + 6.0) / 92.0).floor().max(2.0);
+    let size = vec2(((room - 6.0 * (n - 1.0)) / n).floor(), 66.0);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for row in l.chunks(n as usize) {
+            ui.horizontal(|ui| {
+                for (k, name) in row {
+                    if card(ui, part, k, name, size) {
+                        a.patch(name, &ids, false, |c| c.add_move(part, k, long * fps, fps, w, h));
+                    }
+                }
+            });
         }
     });
+    ui.add_space(6.0);
+    let on = [&c.tf.x, &c.tf.y, &c.tf.scale, &c.tf.rotation, &c.tf.tilt_y, &c.tf.opacity].iter().any(|p| p.animated());
+    buttons(ui, |ui| {
+        if ui.button("Draw path…").on_hover_text("Draw the way of the clip in the picture").clicked() {
+            a.ui.overlay = Overlay::Path;
+        }
+        let t = match part {
+            Part::In => "Remove at the start",
+            Part::Out => "Remove at the end",
+            Part::While => "Remove all",
+        };
+        if ui.add_enabled(on, Button::new(t)).clicked() {
+            a.patch("Remove movement", &ids, false, |c| c.clear_moves(part, long * fps));
+        }
+    });
+}
+/// A movement that shows itself while the mouse is on it.
+fn card(ui: &mut Ui, part: Part, k: &str, name: &str, size: Vec2) -> bool {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let on = resp.hovered();
+    ui.painter().rect_filled(r, 4.0, if on { RAISE2 } else { RAISE });
+    let stage = Rect::from_min_max(r.min + vec2(4.0, 4.0), pos2(r.right() - 4.0, r.bottom() - 19.0));
+    let p = ui.painter().with_clip_rect(stage.intersect(ui.clip_rect()));
+    p.rect_filled(stage, 2.0, Color32::from_gray(0x1a));
+    // A small clip gets the real movement.
+    let (w, h) = (160.0, 90.0);
+    let mut c = Clip::new(ClipKind::Text, 0, 60);
+    c.add_move(part, k, 26.0, 30.0, w, h);
+    let start: Option<f64> = ui.data(|d| d.get_temp(resp.id));
+    let now = ui.input(|i| i.time);
+    let f = if on {
+        let t0 = start.unwrap_or(now);
+        ui.data_mut(|d| d.insert_temp(resp.id, t0));
+        ui.ctx().request_repaint();
+        let t = (now - t0) * 30.0;
+        match part {
+            Part::In => (t % 45.0).min(30.0),
+            Part::Out => 30.0 + (t % 45.0).min(30.0),
+            Part::While => t % 60.0,
+        }
+    } else {
+        ui.data_mut(|d| d.remove::<f64>(resp.id));
+        match part {
+            Part::In => 8.0,
+            Part::Out => 45.0,
+            Part::While => 50.0,
+        }
+    };
+    let draw = |f: f64, alpha: f32| {
+        let t = &c.tf;
+        let q = t.pos(f);
+        let s = t.scale.at(f) / 100.0;
+        let (sn, cs) = t.rotation.at(f).to_radians().sin_cos();
+        let (bw, bh) = (34.0 * s * t.tilt_y.at(f).to_radians().cos(), 22.0 * s);
+        let u = (stage.width() as f64 / w).min(stage.height() as f64 / h);
+        let l = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
+            let (x, y) = (x * bw, y * bh);
+            stage.center() + vec2(((x * cs - y * sn + q[0]) * u) as f32, ((x * sn + y * cs + q[1]) * u) as f32)
+        });
+        let a = (t.opacity.at(f) as f32 / 100.0).clamp(0.0, 1.0) * alpha;
+        p.add(Shape::convex_polygon(l.to_vec(), MARK.gamma_multiply(a), Stroke::NONE));
+    };
+    if !on {
+        // Where it comes from or goes to.
+        [0.25, 0.5].iter().zip([0.18, 0.3]).for_each(|(s, a)| {
+            draw(if part == Part::Out { 60.0 - 15.0 * s } else { f * s * 2.0 }, a);
+        });
+    }
+    draw(f, 1.0);
+    let ink = if on { Color32::WHITE } else { INK };
+    let mut font = FontId::proportional(11.0);
+    let mut g = ui.painter().layout_no_wrap(name.into(), font.clone(), ink);
+    if g.size().x > r.width() - 4.0 {
+        font.size = 9.5;
+        g = ui.painter().layout_no_wrap(name.into(), font, ink);
+    }
+    ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 10.0 - g.size().y / 2.0), g, ink);
+    if resp.has_focus() {
+        ui.painter().rect_stroke(r, 4.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
+    }
+    resp.clicked()
 }
 /// Progress of a background task, with a way to stop it.
 pub fn progress(ui: &mut Ui, t: &crate::work::Task) {
@@ -505,7 +586,7 @@ fn speed(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
         });
     };
     let show_graph = |a: &mut App| {
-        a.ui.graph = Some(Graph { label: "Speed".into(), path: path(|c| Some(&mut c.speed)) });
+        a.show_graph(Some(Spot::Speed));
     };
     section(
         a,
@@ -566,7 +647,7 @@ fn speed(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 } else if ui.button("Draw your own").clicked() {
                     a.patch("Speed ramp", &both, false, |c| {
                         let v = c.speed.at(0.0);
-                        let k = |t: i64| Key { t: t as f64, v, e: Ease::Ease };
+                        let k = |t: i64| Key { t: t as f64, v, e: Ease::Ease, s: None };
                         c.speed = Param::Keys(Arc::new(vec![k(0), k(c.dur / 2), k(c.dur)]));
                     });
                     show_graph(a);
@@ -911,183 +992,5 @@ fn trans(a: &mut App, ui: &mut Ui, t: &Arc<Track>, x: &Transition) {
                 });
             },
         );
-    });
-}
-
-// ---- the graph -----------------------------------------------------------------------
-fn bezier(e: Ease) -> Option<[f64; 4]> {
-    match e {
-        Ease::Hold => None,
-        Ease::Linear => Some([0.0, 0.0, 1.0, 1.0]),
-        Ease::Ease => Some([0.42, 0.0, 0.58, 1.0]),
-        Ease::In => Some([0.42, 0.0, 1.0, 1.0]),
-        Ease::Out => Some([0.0, 0.0, 0.58, 1.0]),
-        Ease::Curve(b) => Some(b),
-    }
-}
-#[derive(Clone)]
-struct Pull {
-    /// Which keyframe, and which of its handles.
-    key: usize,
-    handle: Option<usize>,
-    keys: Arc<Vec<Key>>,
-    range: (f64, f64),
-}
-/// Keyframes over the length of a clip, with handles for the curves between them.
-fn curve(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Graph) {
-    let mut probe = (**c).clone();
-    let Some(Param::Keys(keys)) = (g.path.0)(&mut probe).cloned() else { return };
-    let speed = g.label == "Speed";
-    let ids: Vec<Id> = if speed { linked(a.seq(), &crate::app::ids(&[c.id.clone()])).into_iter().collect() } else { vec![c.id.clone()] };
-    hr(ui);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.label(bold(&g.label));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ib_small(ui, "x", "Close graph") {
-                a.ui.graph = None;
-            }
-        });
-    });
-    let id = ui.scope_id().with("graph");
-    let sel_id = id.with(&g.label);
-    let sel = ui.data(|d| d.get_temp::<usize>(sel_id)).unwrap_or(0).min(keys.len() - 1);
-    let mut pull: Option<Pull> = ui.data(|d| d.get_temp(id));
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 130.0), Sense::click_and_drag());
-    const PAD: f32 = 14.0;
-    let (lo, hi) = pull.as_ref().map_or_else(
-        || {
-            let (lo, hi) = keys.iter().fold((f64::MAX, f64::MIN), |r, k| (r.0.min(k.v), r.1.max(k.v)));
-            let sp = if hi - lo > 1e-9 { hi - lo } else { (hi.abs() * 0.2).max(1.0) };
-            (lo - sp * 0.25, hi + sp * 0.25)
-        },
-        |p| p.range,
-    );
-    let n = c.dur.max(1) as f64;
-    let w = (r.width() - 2.0 * PAD) as f64;
-    let h = (r.height() - 2.0 * PAD) as f64;
-    let x = |t: f64| r.left() + PAD + (t / n * w) as f32;
-    let y = |v: f64| r.bottom() - PAD - ((v - lo) / (hi - lo) * h) as f32;
-    let at = |q: Pos2| (((q.x - r.left() - PAD) as f64 / w).clamp(0.0, 1.0) * n, lo + (r.bottom() - PAD - q.y) as f64 / h * (hi - lo));
-    let param = Param::Keys(keys.clone());
-    let p = ui.painter().with_clip_rect(r);
-    p.rect_filled(r, 0.0, Color32::from_rgb(0x1c, 0x1c, 0x1c));
-    for i in 0..5 {
-        let y = r.top() + PAD + i as f32 * (h as f32) / 4.0;
-        p.hline(r.left() + PAD..=r.right() - PAD, y, Stroke::new(1.0, Color32::from_gray(0x33)));
-    }
-    p.vline(x((a.playhead() - c.start) as f64), r.y_range(), Stroke::new(1.0, Color32::from_gray(0x77)));
-    let line: Vec<Pos2> = (0..=(w as usize)).step_by(2).map(|i| i as f64 / w * n).map(|t| pos2(x(t), y(param.at(t)))).collect();
-    p.line(line, Stroke::new(1.5, Color32::from_gray(0xd8)));
-    let now = keys[sel];
-    let next = keys.get(sel + 1).copied();
-    let bz = next.and_then(|_| bezier(now.e));
-    let handles: Vec<Pos2> = match (next, bz) {
-        (Some(m), Some(b)) => {
-            [(0, 1), (2, 3)].map(|(i, j)| pos2(x(now.t + (m.t - now.t) * b[i]), y(now.v + (m.v - now.v) * b[j]))).to_vec()
-        }
-        _ => vec![],
-    };
-    if let (Some(m), [h0, h1]) = (next, &handles[..]) {
-        let l = Stroke::new(1.0, Color32::from_rgb(0x8f, 0x7a, 0x35));
-        p.line_segment([pos2(x(now.t), y(now.v)), *h0], l);
-        p.line_segment([pos2(x(m.t), y(m.v)), *h1], l);
-        for q in &handles {
-            p.circle_filled(*q, 4.0, Color32::from_rgb(0xc9, 0xa9, 0x3b));
-        }
-    }
-    for (i, k) in keys.iter().enumerate() {
-        let q = pos2(x(k.t), y(k.v));
-        let d = [vec2(0.0, -6.0), vec2(6.0, 0.0), vec2(0.0, 6.0), vec2(-6.0, 0.0)].map(|v| q + v);
-        p.add(Shape::convex_polygon(d.to_vec(), if i == sel { MARK } else { Color32::from_gray(0xe8) }, Stroke::NONE));
-    }
-    resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Graph of {}", g.label)));
-    let put = |a: &mut App, label: &str, l: Vec<Key>| {
-        a.patch(label, &ids, true, |c| {
-            if let Some(p) = (g.path.0)(c).filter(|p| p.animated()) {
-                *p = Param::Keys(Arc::new(l.clone()));
-            }
-        })
-    };
-    let choose_key = |ui: &Ui, i: usize| ui.data_mut(|d| d.insert_temp(sel_id, i));
-    if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
-        let shift = ui.input(|i| i.modifiers.shift);
-        if let Some(h) = &pull {
-            if ui.input(|i| i.pointer.primary_down()) {
-                let (t, v) = at(q);
-                let mut l = (*h.keys).clone();
-                let k0 = l[h.key];
-                if let (Some(j), Some(m), Some(mut b)) = (h.handle, h.keys.get(h.key + 1), bezier(k0.e)) {
-                    b[j * 2] = ((t - k0.t) / (m.t - k0.t)).clamp(0.0, 1.0);
-                    b[j * 2 + 1] = if m.v == k0.v { 0.0 } else { ((v - k0.v) / (m.v - k0.v)).clamp(-2.0, 3.0) };
-                    l[h.key].e = Ease::Curve(b);
-                } else {
-                    let a0 = if h.key > 0 { l[h.key - 1].t + 1.0 } else { f64::MIN };
-                    let b0 = l.get(h.key + 1).map_or(f64::MAX, |k| k.t - 1.0);
-                    l[h.key].t = t.round().max(a0).min(b0);
-                    if !shift {
-                        l[h.key].v = if speed { v.clamp(0.05, 20.0) } else { v };
-                    }
-                }
-                a.doc.live(|p| {
-                    for id in &ids {
-                        if let Some(p) = p.seq_mut().clip_mut(id).and_then(|c| (g.path.0)(c)).filter(|p| p.animated()) {
-                            *p = Param::Keys(Arc::new(l.clone()));
-                        }
-                    }
-                });
-            } else {
-                a.doc.commit();
-                pull = None;
-            }
-        } else if resp.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
-            let handle = handles.iter().position(|h| (*h - q).length() < 8.0);
-            let key = keys.iter().position(|k| (pos2(x(k.t), y(k.v)) - q).length() < 10.0);
-            if handle.is_some() || key.is_some() {
-                let key = if handle.is_some() { sel } else { key.unwrap() };
-                choose_key(ui, key);
-                a.doc.begin("Edit keyframe");
-                pull = Some(Pull { key, handle, keys: keys.clone(), range: (lo, hi) });
-            } else {
-                let t = at(q).0.round();
-                let v = param.at(t);
-                if (y(v) - q.y).abs() < 10.0 && !keys.iter().any(|k| k.t == t) {
-                    let mut l = (*keys).clone();
-                    let i = l.partition_point(|k| k.t < t);
-                    l.insert(i, Key { t, v, e: Ease::Ease });
-                    put(a, "Add keyframe", l);
-                    choose_key(ui, i);
-                }
-            }
-        }
-    }
-    ui.data_mut(|d| match pull {
-        Some(h) => _ = d.insert_temp(id, h),
-        None => d.remove::<Pull>(id),
-    });
-    ui.add_space(3.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(4.0);
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        for (e, l) in [(Ease::Linear, "Linear"), (Ease::Ease, "Ease"), (Ease::In, "Ease in"), (Ease::Out, "Ease out"), (Ease::Hold, "Hold")]
-        {
-            let on = now.e == e;
-            let b = Button::new(RichText::new(l).size(12.0)).fill(if on { Color32::from_rgb(0x6d, 0x5d, 0x25) } else { RAISE2 });
-            if ui.add(b).clicked() {
-                let mut l = (*keys).clone();
-                l[sel].e = e;
-                put(a, "Keyframe easing", l);
-            }
-        }
-        if ib_small(ui, "trash", "Delete this keyframe") && keys.len() > 1 {
-            let mut l = (*keys).clone();
-            l.remove(sel);
-            put(a, "Delete keyframe", l);
-        }
-        if let Some(v) = number(ui, now.v, span(-1e6, 1e6).step(0.01), 62.0, "Value of this keyframe") {
-            let mut l = (*keys).clone();
-            l[sel].v = if speed { v.clamp(0.05, 20.0) } else { v };
-            put(a, "Edit keyframe", l);
-        }
     });
 }

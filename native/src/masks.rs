@@ -362,7 +362,7 @@ impl App {
                     let (lo, hi) = (keys[0].t, keys[n - 1].t);
                     let put = |p: &mut Param, f: &dyn Fn(&Step) -> f64| {
                         let mut l: Vec<Key> = p.keys().iter().filter(|k| k.t < lo || k.t > hi).copied().collect();
-                        l.extend(keys.iter().map(|k| Key { t: k.t, v: f(k), e: Ease::Linear }));
+                        l.extend(keys.iter().map(|k| Key { t: k.t, v: f(k), e: Ease::Linear, s: None }));
                         l.sort_by(|a, b| a.t.total_cmp(&b.t));
                         *p = Param::Keys(Arc::new(l));
                     };
@@ -392,14 +392,15 @@ impl App {
             let z = a.tf.scale.at(l) / 100.0;
             let (sn, cs) = a.tf.rotation.at(l).to_radians().sin_cos();
             let (x, y) = ((m.x.at(l) / 100.0 - 0.5) * cw * z, (m.y.at(l) / 100.0 - 0.5) * ch * z);
-            [x * cs - y * sn + a.tf.x.at(l), x * sn + y * cs + a.tf.y.at(l)]
+            let [px, py] = a.tf.pos(l);
+            [x * cs - y * sn + px, x * sn + y * cs + py]
         };
         let f0 = a.start.max(b.start);
         let o = at(f0);
         let l0 = (f0 - b.start) as f64;
-        let from = [b.tf.x.at(l0), b.tf.y.at(l0)];
+        let from = b.tf.pos(l0);
         let keys = |i: usize| -> Vec<Key> {
-            (f0..a.end().min(b.end())).map(|f| Key { t: (f - b.start) as f64, v: from[i] + at(f)[i] - o[i], e: Ease::Linear }).collect()
+            (f0..a.end().min(b.end())).map(|f| Key { t: (f - b.start) as f64, v: from[i] + at(f)[i] - o[i], e: Ease::Linear, s: None }).collect()
         };
         let (kx, ky) = (Arc::new(keys(0)), Arc::new(keys(1)));
         if kx.is_empty() {

@@ -253,7 +253,7 @@ impl Packer {
         } else {
             copy(&mut e, &buf);
         }
-        g.queue.submit([e.finish()]);
+        g.submit(e.finish());
         let ask = |b: &Buffer| {
             let (tx, ready) = bounded(1);
             b.map_async(MapMode::Read, .., move |r| _ = tx.send(r.is_ok()));

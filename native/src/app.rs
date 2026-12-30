@@ -11,7 +11,6 @@ use crate::player::{Player, View};
 use crate::prefs::{self, Prefs, Saved};
 use crate::previews::Previews;
 use crate::smart::{Follow, Pace};
-use crate::ui::kit::Graph;
 use crate::work::Work;
 use eframe::egui::{self, ViewportCommand};
 use std::collections::{HashMap, HashSet};
@@ -26,7 +25,7 @@ plain! {
     /// The part of the window that the keys work on.
     Focus { Timeline, Source, Bin }
     /// The handles in the picture.
-    Overlay { Transform, Crop, Mask, None }
+    Overlay { Transform, Path, Crop, Mask, None }
     Tab { Video, Text, Effects, Masks, Audio, Speed }
     Tool { Select, Forward, Razor, Ripple, Roll, Slip, Slide, Hand }
     Workspace { Edit, Color, Audio, Captions, Deliver }
@@ -133,7 +132,14 @@ pub struct Ui {
     pub list: bool,
     /// Width of the timeline without the track names.
     pub lane: f32,
-    pub graph: Option<Graph>,
+    /// The graph next to the timeline, when it is open.
+    pub curves: Option<crate::ui::curves::Curves>,
+    /// The timeline scrolls to this clip.
+    pub reveal: Option<Id>,
+    /// Keyframes that are selected in the timeline or in the graph.
+    pub keys: Vec<crate::anim::Dot>,
+    /// Tracks that show a row for every setting with keyframes.
+    pub lanes: HashSet<Id>,
     /// Ranges that a dialog shows in red on the timeline.
     /// How often to draw again after a dialog closed.
     pub behind: u8,
@@ -173,6 +179,7 @@ impl Default for Ui {
             compare: false,
             safe: false,
             multiview: false,
+            reveal: None,
             overlay: Overlay::Transform,
             tab: Tab::Video,
             shelf: Shelf::Media,
@@ -181,7 +188,9 @@ impl Default for Ui {
             find: String::new(),
             list: false,
             lane: 800.0,
-            graph: None,
+            curves: None,
+            keys: vec![],
+            lanes: HashSet::new(),
             behind: 0,
             red: vec![],
             dnd: None,
@@ -239,6 +248,8 @@ pub struct App {
     /// Where files have cuts, as far as somebody asked.
     pub scenes: HashMap<Id, Result<Arc<Vec<(f64, f64)>>, String>>,
     pub copied: Option<Copied>,
+    /// Keyframes that were copied. Whatever was copied last is pasted.
+    pub copied_keys: Vec<crate::anim::Copied>,
     pub ctx: egui::Context,
     pub progs: Arc<Programs>,
     /// How many things are happening that need a moment, such as reading files.
@@ -288,6 +299,7 @@ impl App {
             exports: Default::default(),
             scenes: HashMap::new(),
             copied: None,
+            copied_keys: vec![],
             progs: progs.clone(),
             busy: 0,
             saving: false,
@@ -719,6 +731,13 @@ pub fn mouse(ctx: &egui::Context) -> Option<egui::Pos2> {
     #[cfg(not(windows))]
     ctx.input(|i| i.pointer.latest_pos())
 }
+/// The app's own picture, 256 pixels wide.
+pub fn logo() -> egui::IconData {
+    let mut r = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/icon.png"))).read_info().expect("the icon is a picture");
+    let mut rgba = vec![0; r.output_buffer_size().expect("the icon is small")];
+    let i = r.next_frame(&mut rgba).expect("the icon is a picture");
+    egui::IconData { rgba, width: i.width, height: i.height }
+}
 pub fn ids(l: &[Id]) -> Ids {
     l.iter().cloned().collect()
 }
@@ -846,6 +865,7 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
     let p = Prefs::load();
     let mut v = egui::ViewportBuilder::default()
         .with_title("Motion Picture Pro")
+        .with_icon(logo())
         .with_min_inner_size([980.0, 600.0])
         .with_inner_size([1440.0, 860.0]);
     if let Some([x, y, w, h]) = p.window.filter(|w| w[2] > 400.0 && w[3] > 300.0 && w[0] > -100.0 && w[1] > -100.0) {

@@ -175,7 +175,7 @@ impl Param {
         match k.iter_mut().find(|x| (x.t - t).abs() < 0.5) {
             Some(x) => x.v = v,
             None => {
-                k.push(Key { t, v, e });
+                k.push(Key { t, v, e, s: None });
                 k.sort_by(|a, b| a.t.total_cmp(&b.t));
             }
         }
@@ -270,7 +270,7 @@ mod tests {
     }
     #[test]
     fn speed_ramps_add_up() {
-        let k = |t, v| Key { t, v, e: Ease::Linear };
+        let k = |t, v| Key { t, v, e: Ease::Linear, s: None };
         let s = Param::Keys(Arc::new(vec![k(0.0, 1.0), k(100.0, 3.0)]));
         assert!((speed_integral(&s, 100.0) - 200.0).abs() < 0.05);
         assert!((speed_integral(&s, -10.0) + 10.0).abs() < 1e-9);

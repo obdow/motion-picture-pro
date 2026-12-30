@@ -454,7 +454,10 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
             for (v, z) in [(&mut c.tf.x, w / tw), (&mut c.tf.y, h / th)] {
                 match v {
                     Param::Num(n) => *n *= z,
-                    Param::Keys(_) => v.map_keys(|q| q.v *= z),
+                    Param::Keys(_) => v.map_keys(|q| {
+                        q.v *= z;
+                        q.s = q.s.map(|s| s.map(|x| x * z));
+                    }),
                 }
             }
         }

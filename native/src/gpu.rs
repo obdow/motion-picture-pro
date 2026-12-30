@@ -66,6 +66,11 @@ pub struct Pipes {
     pub linear: Sampler,
 }
 impl Gpu {
+    /// Sends work to the graphics chip. Never do this without the gate: a window may be changing its size.
+    pub fn submit(&self, c: CommandBuffer) {
+        let _gate = eframe::egui_wgpu::GATE.read().unwrap_or_else(|e| e.into_inner());
+        self.queue.submit([c]);
+    }
     pub fn new(device: Device, queue: Queue, info: AdapterInfo) -> Self {
         let m = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("shaders"),
@@ -153,7 +158,7 @@ impl Gpu {
             TexelCopyBufferInfo { buffer: &b, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
             t.size(),
         );
-        self.queue.submit([e.finish()]);
+        self.submit(e.finish());
         b.map_async(MapMode::Read, .., |_| ());
         self.device.poll(PollType::wait_indefinitely()).unwrap();
         let m = b.get_mapped_range(..).unwrap();

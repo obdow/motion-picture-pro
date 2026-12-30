@@ -1,4 +1,5 @@
 //! Everything the menus, buttons and shortcuts can do.
+use crate::anim::{self, Dot, Spot, Way};
 use crate::app::{App, Dialog, Focus, Tab, Tool, Workspace};
 use crate::library::short;
 use crate::looks;
@@ -46,6 +47,7 @@ impl App {
     pub fn set_sel(&mut self, l: impl IntoIterator<Item = Id>) {
         self.ui.sel = l.into_iter().collect();
         self.ui.sel_trans = None;
+        self.ui.keys.clear();
     }
     /// Selects clips together with the sound or picture that belongs to them.
     pub fn pick(&mut self, l: impl IntoIterator<Item = Id>) {
@@ -214,6 +216,9 @@ impl App {
         if self.ui.focus == Focus::Bin && !self.ui.sel_media.is_empty() {
             return self.delete_media();
         }
+        if !self.ui.keys.is_empty() {
+            return self.delete_keys();
+        }
         let ids = self.sel();
         if ids.is_empty() {
             return;
@@ -325,6 +330,10 @@ impl App {
         }
     }
     pub fn nudge(&mut self, n: i64) {
+        if !self.ui.keys.is_empty() {
+            let d = self.ui.keys.clone();
+            return self.move_dots("Move keyframes", &d, n);
+        }
         let ids = self.sel();
         if ids.is_empty() {
             return self.step(n);
@@ -403,6 +412,10 @@ impl App {
         }
     }
     pub fn copy(&mut self, cut: bool) {
+        if !self.ui.keys.is_empty() {
+            return self.copy_keys(cut);
+        }
+        self.copied_keys.clear();
         let (s, ids) = (self.seq(), self.sel());
         let own = |(i, t): (usize, &Arc<Track>)| {
             let k = t.kind;
@@ -418,6 +431,9 @@ impl App {
         }
     }
     pub fn paste(&mut self, insert: bool) {
+        if !self.copied_keys.is_empty() {
+            return self.paste_keys();
+        }
         let Some(Copied { clips, at }) = self.copied.clone() else { return };
         let (f, fps) = (self.playhead(), self.fps());
         let len = clips.iter().map(|x| x.0.end()).max().unwrap_or(at) - at;
@@ -455,7 +471,7 @@ impl App {
         self.seek(f + len);
     }
     pub fn has_attrs(&self) -> bool {
-        self.copied.is_some()
+        self.copied.is_some() && self.copied_keys.is_empty()
     }
     pub fn paste_attrs(&mut self, w: Attrs) {
         let Some(k) = self.copied.as_ref().map(|c| c.clips[0].0.clone()) else { return };
@@ -599,14 +615,6 @@ impl App {
         self.patch(&format!("Add {}", d.name), &ids, false, |c| c.effects.push(looks::new_effect(kind)));
         self.ui.tab = Tab::Effects;
     }
-    pub fn ken_burns(&mut self) {
-        let ids = self.sel_of(TrackKind::Video);
-        self.patch("Slow zoom", &ids, false, |c| {
-            let b = c.tf.scale.at(0.0);
-            let k = |t: i64, v| Key { t: t as f64, v, e: Ease::Linear };
-            c.tf.scale = Param::Keys(Arc::new(vec![k(0, b), k(c.dur, b * 1.12)]));
-        });
-    }
     pub fn select_all(&mut self) {
         let l: Vec<Id> = self.seq().clips().map(|c| c.id.clone()).collect();
         self.set_sel(l);
@@ -623,13 +631,118 @@ impl App {
             }
         });
     }
+    // ---- chosen keyframes ------------------------------------------------------------
+    /// Forgets chosen keyframes that are gone.
+    pub fn check_keys(&mut self) {
+        let s = self.seq().clone();
+        self.ui.keys.retain(|d| {
+            let k = s.clip(&d.clip).and_then(|c| d.spot.get(c)).map(|p| p.keys());
+            k.is_some_and(|k| k.iter().any(|k| anim::same(k.t, d.t)))
+        });
+    }
+    pub fn delete_keys(&mut self) {
+        let l = std::mem::take(&mut self.ui.keys);
+        let n = if l.len() > 1 { "Delete keyframes" } else { "Delete keyframe" };
+        self.edit_seq(n, |s| anim::each_spot(s, &l, |c, k, t| k.get_mut(c).into_iter().for_each(|p| p.remove_keys(t))));
+    }
+    pub fn ease_keys(&mut self, w: Way) {
+        let l = self.ui.keys.clone();
+        self.edit_seq("Keyframe easing", |s| anim::each_spot(s, &l, |c, k, t| anim::ease_keys(c, k, t, w)));
+    }
+    pub fn move_dots(&mut self, label: &str, l: &[Dot], n: i64) {
+        let n = n as f64;
+        self.tune_seq(label, |s| {
+            anim::each_spot(s, l, |c, k, t| k.get_mut(c).into_iter().for_each(|p| p.move_keys(t, n, |v| v, false)));
+        });
+        self.ui.keys = l.iter().map(|d| Dot { t: d.t + n, ..d.clone() }).collect();
+    }
+    fn copy_keys(&mut self, cut: bool) {
+        // One clip at a time. The first one that was chosen counts.
+        let Some(c) = self.ui.keys.first().and_then(|d| self.seq().clip(&d.clip)).cloned() else { return };
+        let l = anim::copy_keys(&c, &self.ui.keys);
+        if l.is_empty() {
+            return self.say("Keyframes of the speed cannot be copied. Use a ready-made speed ramp instead");
+        }
+        self.copied_keys = l;
+        self.ctx.copy_text("Motion Picture Pro keyframes".into());
+        if cut {
+            self.delete_keys();
+        }
+    }
+    /// Puts copied keyframes at the playhead, into all selected clips.
+    fn paste_keys(&mut self) {
+        let (ids, f, l) = (self.sel(), self.playhead(), self.copied_keys.clone());
+        let mut out = vec![];
+        self.edit_seq("Paste keyframes", |s| {
+            s.each_mut(&ids, &mut |c: &mut Clip| {
+                if (c.start..=c.end()).contains(&f) {
+                    out.extend(anim::paste_keys(c, &l, (f - c.start) as f64));
+                }
+            })
+        });
+        if out.is_empty() {
+            return self.say("Select a clip under the playhead to paste keyframes into it");
+        }
+        self.open_lanes(&out[0].clip.clone());
+        self.ui.keys = out;
+    }
+    /// Adds a keyframe that does not change anything yet, and chooses it.
+    pub fn add_key(&mut self, c: &Clip, s: &Spot, t: i64) {
+        let d = Dot { clip: c.id.clone(), spot: s.clone(), t: t.clamp(0, c.dur) as f64 };
+        self.edit_seq("Add keyframe", |q| {
+            anim::each_spot(q, std::slice::from_ref(&d), |c, s, _| {
+                if matches!(s, Spot::Tf(anim::X | anim::Y)) && c.tf.x.animated() && c.tf.y.animated() {
+                    return c.tf.add_stop(d.t);
+                }
+                s.get_mut(c).into_iter().for_each(|p| p.split_key(d.t))
+            })
+        });
+        self.ui.keys = vec![d];
+    }
+    /// Shows the keyframe rows of the track that a clip is on.
+    pub fn open_lanes(&mut self, clip: &Id) {
+        if let Some((t, _)) = self.seq().find(clip) {
+            let id = self.seq().tracks[t].id.clone();
+            self.ui.lanes.insert(id);
+        }
+    }
+    /// Shows or hides the rows for the selected clips, or for everything that has keyframes.
+    pub fn toggle_lanes(&mut self) {
+        let (s, sel) = (self.seq().clone(), self.sel());
+        if sel.is_empty() && !self.ui.lanes.is_empty() {
+            return self.ui.lanes.clear();
+        }
+        let own = |t: &&Arc<Track>| {
+            t.kind != TrackKind::Caption && if sel.is_empty() { t.clips.iter().any(|c| !anim::moving(c).is_empty()) } else { t.clips.iter().any(|c| sel.contains(&c.id)) }
+        };
+        let l: Vec<Id> = s.tracks.iter().filter(own).map(|t| t.id.clone()).collect();
+        if l.is_empty() {
+            return self.say("No clip has keyframes yet. Click the diamond next to a setting to add one");
+        }
+        if l.iter().all(|t| self.ui.lanes.contains(t)) {
+            l.iter().for_each(|t| _ = self.ui.lanes.remove(t));
+        } else {
+            self.ui.lanes.extend(l);
+        }
+    }
+    /// Opens the graph for one setting, or closes it when it already shows it.
+    pub fn show_graph(&mut self, spot: Option<Spot>) {
+        if self.ui.curves.is_none() {
+            // The timeline gets narrower.
+            self.ui.reveal = self.first(Some(TrackKind::Video)).or_else(|| self.first(None)).map(|c| c.id.clone());
+        }
+        let g = self.ui.curves.get_or_insert_default();
+        if let Some(s) = spot {
+            g.only(s);
+        }
+    }
     pub fn toggle_key(&mut self, label: &str, p: &Setting, id: &Id) {
         let f = self.playhead();
         self.patch(label, std::slice::from_ref(id), false, |c| {
             let t = (f - c.start) as f64;
             let Some(q) = p.0(c) else { return };
             match q {
-                Param::Num(v) => *q = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease }])),
+                Param::Num(v) => *q = Param::Keys(Arc::new(vec![Key { t, v: *v, e: Ease::Ease, s: None }])),
                 Param::Keys(k) => match k.iter().position(|k| (k.t - t).abs() < 0.5) {
                     Some(i) if k.len() == 1 => *q = Param::Num(k[i].v),
                     Some(i) => _ = Arc::make_mut(k).remove(i),
@@ -1049,6 +1162,11 @@ cmds! {
             let on = a.first(None).is_some_and(|c| c.link_id.is_none());
             a.link(on);
         };
+        "keyRows" "Keyframe rows" ["Shift+K"] |a| a.toggle_lanes();
+        "graph" "Keyframe graph" ["G"] |a| {
+            let on = a.ui.curves.is_some();
+            if on { a.ui.curves = None } else { a.show_graph(None) }
+        };
         "speed" "Clip speed" ["Ctrl+R"] |a| a.open_speed();
         "marker" "Add marker" ["M"] |a| a.add_marker();
         "in" "Set in point" ["I"] |a| a.mark(Some(Edge::In));
@@ -1071,6 +1189,10 @@ cmds! {
         "dup" "Duplicate" ["Ctrl+Shift+D"] |a| a.duplicate();
         "all" "Select all" ["Ctrl+A"] |a| a.select_all();
         "none" "Clear selection" ["Escape"] |a| {
+            // The first press only lets go of keyframes.
+            if !a.ui.keys.is_empty() {
+                return a.ui.keys.clear();
+            }
             a.set_sel([]);
             (a.ui.tool, a.ui.sel_mask, a.ui.picking) = (Tool::Select, None, None);
         };
@@ -1190,6 +1312,7 @@ impl App {
         let s = self.seq().clone();
         let there: Ids = s.clips().map(|c| c.id.clone()).collect();
         self.ui.sel.retain(|i| there.contains(i));
+        self.check_keys();
         self.ui.sel_trans = None;
         let p = self.doc.p.clone();
         self.ui.sel_media.retain(|i| p.media.contains_key(i));

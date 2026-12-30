@@ -1,5 +1,6 @@
 //! Colors and controls that all panels share.
 use super::icons::ICONS;
+use crate::anim::Spot;
 use crate::app::App;
 use crate::model::*;
 use eframe::egui::{Align, Id, Key, Stroke, TextStyle, *};
@@ -473,12 +474,6 @@ pub struct Path(pub Arc<dyn Fn(&mut Clip) -> Option<&mut Param> + Send + Sync>);
 pub fn path(f: impl Fn(&mut Clip) -> Option<&mut Param> + Send + Sync + 'static) -> Path {
     Path(Arc::new(f))
 }
-/// The setting whose keyframes the graph shows.
-#[derive(Clone)]
-pub struct Graph {
-    pub label: String,
-    pub path: Path,
-}
 /// Slider, value and keyframe buttons. The change goes to every selected clip.
 pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p: Path) {
     let t = (a.playhead() - c.start).clamp(0, c.dur) as f64;
@@ -487,7 +482,6 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
     ui.horizontal(|ui| {
         ui.set_min_height(23.0);
         ui.spacing_mut().item_spacing.x = 5.0;
-        let g = || Graph { label: l.into(), path: p.clone() };
         label(ui, l, LABEL).context_menu(|ui| {
             if ui.button("Reset").clicked() {
                 a.clear_keys(l, &p, &c.id);
@@ -499,7 +493,7 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
                 a.clear_keys(l, &p, &c.id);
             }
             if ui.add_enabled(now.animated(), Button::new("Show keyframe graph")).clicked() {
-                a.ui.graph = Some(g());
+                a.show_graph(Spot::of(c, &*p.0));
             }
         });
         let w = ui.available_width() - 62.0 - 40.0 - 10.0;
@@ -533,8 +527,9 @@ pub fn prow(a: &mut App, ui: &mut Ui, c: &Clip, l: &str, now: &Param, s: Span, p
         };
         if small(ui, "diamond", 10.0, col, hint, true) {
             a.toggle_key(l, &p, &c.id);
+            // The new keyframe can be seen at once.
             if !anim {
-                a.ui.graph = Some(g());
+                a.open_lanes(&c.id);
             }
         }
         if small(ui, "fwd", 8.0, gray, "Next keyframe", anim)

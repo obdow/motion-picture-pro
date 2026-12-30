@@ -1,6 +1,7 @@
 //! Everything in the window.
 pub mod captions;
 pub mod color;
+pub mod curves;
 pub mod deliver;
 pub mod dialogs;
 pub mod icons;
@@ -18,6 +19,7 @@ pub mod viewer;
 /// What every panel needs. Names that egui and the project share are settled here: `Id` is the project's.
 pub mod pre {
     pub use super::kit::*;
+    pub use crate::anim::{Dot, Spot, Way};
     pub use crate::app::*;
     pub use crate::model::*;
     pub use crate::ops::{Edge, Place};

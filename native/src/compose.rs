@@ -48,7 +48,8 @@ pub fn clip_matrix(c: &Clip, f: f64, cw: f64, ch: f64, sw: f64, sh: f64) -> M3 {
         let ((sx, cx), (sy, cy)) = (tx.sin_cos(), ty.sin_cos());
         m = mul([cy, 0.0, 0.0, sx * sy, cx, 0.0, -cx * sy / d, sx / d, 1.0], m);
     }
-    mul(shift(sw / 2.0 + t.x.at(f) + ax, sh / 2.0 + t.y.at(f) + ay), m)
+    let [x, y] = t.pos(f);
+    mul(shift(sw / 2.0 + x + ax, sh / 2.0 + y + ay), m)
 }
 /// How large a clip is in the sequence before it is moved and scaled.
 pub fn content_size(c: &Clip, m: Option<&Media>, p: &Project, sw: f64, sh: f64) -> (f64, f64) {
@@ -421,7 +422,7 @@ impl Compositor {
         self.flush_block();
         self.at = 0;
         if let Some(e) = self.enc.take() {
-            self.gpu.queue.submit([e.finish()]);
+            self.gpu.submit(e.finish());
         }
     }
     fn flush_block(&mut self) {

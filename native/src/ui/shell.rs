@@ -97,6 +97,16 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
         pane(ui, m, PANEL, 0.0, "meter", |ui| super::sound::meter(a, ui, None, m.height() - 8.0));
         t.max.x = m.left() - 1.0;
     }
+    if a.ui.curves.is_some() {
+        let wide = if a.prefs.curves > 0.0 { a.prefs.curves } else { t.width() * 0.48 };
+        let g = t.with_min_x(t.right() - wide.min(t.width() - 330.0).max(300.0));
+        pane(ui, g, PANEL, 0.0, "curves", |ui| super::curves::show(a, ui));
+        t.max.x = g.left() - 4.0;
+        let d = split(ui, Rect::from_min_max(pos2(t.max.x, g.top()), g.left_bottom()), true, "s4");
+        if d != 0.0 {
+            a.prefs.curves = (g.width() - d).max(300.0);
+        }
+    }
     pane(ui, t, BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
     // Drawn last, so that they can be grabbed over the panels.
     let bar = |x: f32| Rect::from_min_max(pos2(x, top.bottom()), pos2(x + 4.0, y1));
@@ -302,6 +312,10 @@ fn menus(a: &mut App, ui: &mut Ui) {
         cmd(a, ui, "speed", "Speed…", has, false);
         cmd(a, ui, "freeze", "", true, false);
         cmd(a, ui, "transition", "", true, false);
+        ui.separator();
+        for id in ["keyRows", "graph"] {
+            cmd(a, ui, id, "", true, false);
+        }
         ui.separator();
         for id in ["enable", "link", "nest"] {
             cmd(a, ui, id, "", has, false);
@@ -551,6 +565,14 @@ fn tool_bar(a: &mut App, ui: &mut Ui) {
             if ib(ui, icon, h, false) {
                 (command(id).run)(a);
             }
+        }
+        let h = a.hint("Keyframe rows under the clips", "keyRows");
+        if ib(ui, "diamond", h, !a.ui.lanes.is_empty()) {
+            a.toggle_lanes();
+        }
+        let h = a.hint("Keyframe graph", "graph");
+        if ib(ui, "graph", h, a.ui.curves.is_some()) {
+            (command("graph").run)(a);
         }
         gap(ui);
         let h = a.hint("Snapping", "snap");

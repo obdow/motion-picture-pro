@@ -770,13 +770,30 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::VoiceOver => return super::record::voice(a, ctx),
         Dialog::About => {
             let o = boxed(ctx, "Motion Picture Pro", 420.0, false, shut(), |ui| {
-                para(ui, format!("Version {VERSION}. A free, open source video editor, licensed under GPL 3.0."));
-                note(ui, "Built with Rust, egui, wgpu and FFmpeg. See THIRD-PARTY.md for licenses.");
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+                    egui::Image::new(&logo_texture(ui.ctx())).paint_at(ui, r);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        para(ui, format!("Version {VERSION}. A free, open source video editor, licensed under GPL 3.0."));
+                        note(ui, "Built with Rust, egui, wgpu and FFmpeg. See THIRD-PARTY.md for licenses.");
+                    });
+                });
             });
             return (!o.close).then_some(Dialog::About);
         }
     }
     None
+}
+fn logo_texture(ctx: &Context) -> egui::TextureHandle {
+    let id = egui::Id::unique("logo");
+    ctx.data(|d| d.get_temp(id)).unwrap_or_else(|| {
+        let i = logo();
+        let i = egui::ColorImage::from_rgba_unmultiplied([i.width as usize, i.height as usize], &i.rgba);
+        let t = ctx.load_texture("logo", i, egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)));
+        ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    })
 }
 fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
     let id = egui::Id::unique("recent projects");

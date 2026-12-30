@@ -292,8 +292,16 @@ impl Writer<'_> {
                 _ => 1.0,
             };
             let tf = &c.tf;
-            let center = |t: f64| format!("<horiz>{}</horiz><vert>{}</vert>", n4(tf.x.at(t) / w), n4(tf.y.at(t) / h));
+            let center = |t: f64| {
+                let [x, y] = tf.pos(t);
+                format!("<horiz>{}</horiz><vert>{}</vert>", n4(x / w), n4(y / h))
+            };
             let mut ts: Vec<f64> = tf.x.keys().iter().chain(tf.y.keys()).map(|k| k.t).collect();
+            // This format only knows straight lines, so a curve becomes many short ones.
+            let bent = tf.x.keys().iter().chain(tf.y.keys()).any(|k| k.s.is_some());
+            if let Some((lo, hi)) = ts.iter().copied().reduce(f64::min).zip(ts.iter().copied().reduce(f64::max)).filter(|_| bent) {
+                ts.extend((lo as i64..hi as i64).step_by(3).map(|t| t as f64));
+            }
             ts.sort_by(f64::total_cmp);
             ts.dedup();
             if (base - 1.0).abs() > 1e-3 || !tf.scale.is(100.0) || !ts.is_empty() || !tf.x.is(0.0) || !tf.y.is(0.0) || !tf.rotation.is(0.0)
@@ -681,7 +689,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             let val = |k: &str, m: fn(f64) -> f64| -> Option<Param> {
                 let q = find(k)?;
                 let mut l: Vec<Key> = kids(q, "keyframe")
-                    .map(|z| Key { t: (num(Some(z), "when") - a).round(), v: m(num(Some(z), "value")), e: Ease::Linear })
+                    .map(|z| Key { t: (num(Some(z), "when") - a).round(), v: m(num(Some(z), "value")), e: Ease::Linear, s: None })
                     .collect();
                 l.sort_by(|a, b| a.t.total_cmp(&b.t));
                 Some(match &l[..] {
@@ -809,7 +817,7 @@ fn settle(p: &Project, s: &mut Sequence, later: &HashMap<Id, Later>) {
                 let of = |i: usize, z: f64| -> Param {
                     match q {
                         [one] => round(one[i] * z, 10.0).into(),
-                        _ => Param::Keys(Arc::new(q.iter().map(|v| Key { t: v[0], v: round(v[i] * z, 10.0), e: Ease::Linear }).collect())),
+                        _ => Param::Keys(Arc::new(q.iter().map(|v| Key { t: v[0], v: round(v[i] * z, 10.0), e: Ease::Linear, s: None }).collect())),
                     }
                 };
                 if !q.is_empty() {
@@ -867,7 +875,7 @@ mod tests {
         };
         let mut a = clip(0, 60, 1.0, Some("l"));
         a.tf.x = 128.0.into();
-        a.tf.opacity = Param::Keys(Arc::new(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear }, Key { t: 20.0, v: 100.0, e: Ease::Linear }]));
+        a.tf.opacity = Param::Keys(Arc::new(vec![Key { t: 0.0, v: 0.0, e: Ease::Linear, s: None }, Key { t: 20.0, v: 100.0, e: Ease::Linear, s: None }]));
         let mut b = clip(60, 45, 4.0, None);
         (b.speed, b.reverse) = (2.0.into(), true);
         let sound = Clip { audio: ClipAudio { gain: (-6.0).into(), ..Default::default() }, ..clip(0, 60, 1.0, Some("l")) };

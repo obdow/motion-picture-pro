@@ -293,7 +293,7 @@ for (const [pkg, f] of [
     P(`node_modules/@fontsource/${pkg}/files/${f}.woff2`),
     path.join(out, f.replace(/-latin|-normal/g, '') + '.woff2'),
   );
-fs.copyFileSync(P('public/icon.svg'), path.join(out, 'icon.svg'));
+fs.copyFileSync(P(native ? 'native/assets/icon.svg' : 'public/icon.svg'), path.join(out, 'icon.svg'));
 const side = nav
   .map(
     (g) =>

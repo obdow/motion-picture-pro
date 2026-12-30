@@ -1,5 +1,6 @@
 //! The timeline: tracks, clips, and everything the mouse does with them.
 use super::pre::*;
+use crate::anim;
 use super::shell::{cmd, item, plain, tag};
 use crate::library::Peaks;
 use crate::looks::LOOKS;
@@ -10,6 +11,8 @@ use std::collections::BTreeSet;
 const RULER: f32 = 26.0;
 const HEAD: f32 = 156.0;
 const GAP: f32 = 2.0;
+/// Height of a row of keyframes.
+const LANE: f32 = 18.0;
 const VC: Color32 = Color32::from_rgb(0x3f, 0x6b, 0x78);
 const AC: Color32 = Color32::from_rgb(0x45, 0x6b, 0x4a);
 const TC: Color32 = Color32::from_rgb(0x6d, 0x54, 0x87);
@@ -22,7 +25,14 @@ const LOST: Color32 = Color32::from_rgb(0x7a, 0x2f, 0x2a);
 struct Row {
     t: Arc<Track>,
     y: f32,
+    /// The height of the clips. Rows for keyframes come below.
     h: f32,
+    lanes: usize,
+}
+impl Row {
+    fn full(&self) -> f32 {
+        self.h + self.lanes as f32 * LANE
+    }
 }
 struct Rows {
     list: Vec<Row>,
@@ -30,7 +40,8 @@ struct Rows {
     split: f32,
 }
 /// Rows for the current workspace: Color keeps only pictures, Audio only sound.
-fn rows(s: &Sequence, w: Workspace) -> Rows {
+fn rows(app: &App) -> Rows {
+    let (s, w, open) = (app.seq(), app.ui.workspace, &app.ui.lanes);
     let of = |k| s.tracks.iter().filter(move |t| t.kind == k).cloned();
     let (mut v, mut a, mut c): (Vec<_>, Vec<_>, Vec<_>) =
         (of(TrackKind::Video).rev().collect(), of(TrackKind::Audio).collect(), of(TrackKind::Caption).collect());
@@ -45,8 +56,12 @@ fn rows(s: &Sequence, w: Workspace) -> Rows {
     let (mut y, mut list) = (0.0, vec![]);
     let mut put = |t: Arc<Track>, y: &mut f32| {
         let h = t.height as f32;
-        list.push(Row { t, y: *y, h });
-        *y += h + GAP;
+        // One empty row shows that they are open.
+        let lanes =
+            if open.contains(&t.id) { t.clips.iter().map(|c| anim::moving(c).len()).max().unwrap_or(0).max(1) } else { 0 };
+        let r = Row { t, y: *y, h, lanes };
+        *y += r.full() + GAP;
+        list.push(r);
     };
     c.into_iter().chain(v).for_each(|t| put(t, &mut y));
     let split = y;
@@ -86,6 +101,8 @@ struct Hit {
     zone: Option<Zone>,
     /// A transition, and which end of it.
     trans: Option<(Transition, Option<Edge>)>,
+    /// A row of keyframes: which one, its setting, and the keyframe under the mouse.
+    lane: Option<(usize, Option<Spot>, Option<Dot>)>,
 }
 /// Where the timeline is on screen, and which part of it is shown.
 #[derive(Clone, Copy)]
@@ -112,9 +129,29 @@ fn hit(a: &App, v: &View, rows: &Rows, p: Pos2) -> Hit {
         return h;
     }
     let y = p.y - v.top();
-    let Some(i) = rows.list.iter().position(|r| y >= r.y && y < r.y + r.h) else { return h };
+    let Some(i) = rows.list.iter().position(|r| y >= r.y && y < r.y + r.full()) else { return h };
     h.row = Some(i);
     let (row, ly) = (&rows.list[i], y - rows.list[i].y);
+    if ly >= row.h {
+        let i = ((ly - row.h) / LANE) as usize;
+        // Keyframes at the very edge of a clip can also be grabbed from beside it.
+        let l = || row.t.clips.iter().map(|c| (c, (v.x(c.start as f64), v.x(c.end() as f64))));
+        let near = |c: &Clip| {
+            let s = anim::moving(c).into_iter().nth(i)?;
+            let d = |k: &Key| (v.x(c.start as f64 + k.t) - p.x).abs();
+            let k = s.get(c)?.keys().iter().filter(|k| d(k) < 7.0).min_by(|a, b| d(a).total_cmp(&d(b)))?;
+            Some((Dot { clip: c.id.clone(), spot: s, t: k.t }, d(k)))
+        };
+        let at = l().filter(|(_, x)| (x.0 - 7.0..x.1 + 7.0).contains(&p.x)).filter_map(|(c, _)| near(c).map(|n| (c, n)));
+        if let Some((c, (dot, _))) = at.min_by(|a, b| a.1.1.total_cmp(&b.1.1)) {
+            h.clip = Some(c.clone());
+            h.lane = Some((i, Some(dot.spot.clone()), Some(dot)));
+        } else {
+            h.clip = l().find(|(_, x)| (x.0..x.1).contains(&p.x)).map(|x| x.0.clone());
+            h.lane = Some((i, h.clip.as_ref().and_then(|c| anim::moving(c).into_iter().nth(i)), None));
+        }
+        return h;
+    }
     for t in &row.t.transitions {
         let Some((s, e)) = row.t.trans_range(t) else { continue };
         let (s, e) = (v.x(s as f64), v.x(e as f64));
@@ -190,6 +227,10 @@ enum Mode {
     Marker(Marker),
     Scrub,
     Band { from: (f64, f32), add: Vec<Id> },
+    /// Selects keyframes with a frame.
+    KeyBand { from: (f64, f32), add: Vec<Dot> },
+    /// Moves keyframes, or copies of them. The first one was grabbed.
+    Keys { dots: Vec<Dot>, copy: bool, was: bool, keys: bool },
     Transition { track: Id, t: Transition, edge: Edge },
     Fade(Arc<Clip>, bool),
     Gain { c: Arc<Clip>, key: Option<usize>, h: f32, y: f32, at: i64 },
@@ -286,6 +327,9 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
     let row = h.row.map(|i| &rows.list[i]);
     if row.is_some_and(|r| r.t.locked) && !m.shift {
         return a.set_sel([]);
+    }
+    if let Some((_, _, dot)) = h.lane {
+        return press_lane(a, st, v, h.clip, dot, p, m);
     }
     if let Some((t, end)) = &h.trans
         && tool == Tool::Select
@@ -410,6 +454,45 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
     let (kind, track) = (row.t.kind, row.t.id.clone());
     st.drag = begin(Mode::Move { c, ids, kind, track, copy: m.alt, was: was && !alone, keys: m.shift || m.command }, l);
 }
+/// A click into a row of keyframes.
+fn press_lane(a: &mut App, st: &mut State, v: &View, c: Option<Arc<Clip>>, dot: Option<Dot>, p: Pos2, m: egui::Modifiers) {
+    let base = a.seq().clone();
+    let begin = |mode: Mode, points: Vec<i64>| {
+        let (points, base) = (Arc::new(points), base.clone());
+        Some(Drag { mode, p0: p, f0: v.f(p.x), base, points, moved: false, copies: vec![] })
+    };
+    let old = a.ui.keys.clone();
+    if let Some(c) = c.as_ref().filter(|c| !a.ui.sel.contains(&c.id)) {
+        a.pick([c.id.clone()]);
+    }
+    let more = m.shift || m.command;
+    let Some(dot) = dot else {
+        a.ui.keys = if more { old } else { vec![] };
+        let add = a.ui.keys.clone();
+        st.drag = begin(Mode::KeyBand { from: (v.f(p.x), p.y - v.top()), add }, vec![]);
+        return;
+    };
+    let was = old.contains(&dot);
+    a.ui.keys = match (was, more) {
+        (true, true) => return a.ui.keys = old.into_iter().filter(|d| *d != dot).collect(),
+        (true, false) => old,
+        (false, true) => old.into_iter().chain([dot.clone()]).collect(),
+        (false, false) => vec![dot.clone()],
+    };
+    let mut dots = a.ui.keys.clone();
+    dots.sort_by_key(|d| *d != dot);
+    let mut l = (*points(a, &Ids::new(), a.playhead())).clone();
+    // Other keyframes of the same clip attract as well.
+    if let Some(c) = &c {
+        let own = anim::moving(c);
+        let of = own.iter().flat_map(|s| s.get(c).into_iter().flat_map(|p| p.keys()).map(move |k| (s, k.t)));
+        l.extend(of.filter(|(s, t)| !dots.iter().any(|d| d.spot == **s && d.t == *t)).map(|(_, t)| c.start + t.round() as i64));
+    }
+    l.sort();
+    l.dedup();
+    a.doc.begin(if m.alt { "Copy keyframes" } else { "Move keyframes" });
+    st.drag = begin(Mode::Keys { dots, copy: m.alt, was, keys: more }, l);
+}
 fn drag(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, m: egui::Modifiers) {
     let Some(mut d) = st.drag.take() else { return };
     // The frame that was grabbed stays under the mouse, also when the timeline scrolls meanwhile.
@@ -447,6 +530,36 @@ fn drag(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, m: egui::Mo
             };
             let l: Vec<Id> = rows.list.iter().filter(|r| r.y < y1 && r.y + r.h > y0 && !r.t.locked).flat_map(own).collect();
             a.pick(add.iter().cloned().chain(l.into_iter().filter(|i| !add.contains(i))));
+        }
+        Mode::KeyBand { from, add } => {
+            let b = Rect::from_two_pos(pos2(v.x(from.0), from.1 + v.top()), p);
+            st.band = Some(b);
+            let mut l = add.clone();
+            for r in rows.list.iter().filter(|r| r.lanes > 0 && !r.t.locked) {
+                for c in &r.t.clips {
+                    for (i, s) in anim::moving(c).into_iter().enumerate() {
+                        let y = v.top() + r.y + r.h + (i as f32 + 0.5) * LANE;
+                        let ks = s.get(c).into_iter().flat_map(|p| p.keys()).filter(|k| b.contains(pos2(v.x(c.start as f64 + k.t), y)));
+                        l.extend(ks.map(|k| Dot { clip: c.id.clone(), spot: s.clone(), t: k.t }).filter(|d| !add.contains(d)));
+                    }
+                }
+            }
+            // The graph shows the clip whose keyframes are chosen.
+            if let Some(d) = l.first().filter(|d| !a.ui.sel.contains(&d.clip)) {
+                a.pick([d.clip.clone()]);
+            }
+            a.ui.keys = l;
+        }
+        Mode::Keys { dots, copy, .. } => {
+            let Some(c) = d.base.clip(&dots[0].clip) else { return };
+            let at = c.start + dots[0].t.round() as i64;
+            let n = snapped(st, v, df, &[at], &d.points, snap && !m.shift).round() as i64;
+            let n = n.clamp(-(dots[0].t as i64), (c.dur - dots[0].t as i64).max(0)) as f64;
+            a.doc.live(|p| {
+                anim::each_spot(p.seq_mut(), dots, |c, s, t| s.get_mut(c).into_iter().for_each(|p| p.move_keys(t, n, |v| v, *copy)))
+            });
+            a.ui.keys = dots.iter().map(|d| Dot { t: d.t + n, ..d.clone() }).collect();
+            st.tip = Some((pos2(p.x, tip_y), format!("{}   {}", timecode(at + n as i64, fps), signed(n as i64, fps))));
         }
         Mode::Transition { track, t, edge } => {
             let both = if t.left.is_some() && t.right.is_some() { 2 } else { 1 };
@@ -524,7 +637,7 @@ fn drag(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, m: egui::Mo
             let n = snapped(st, v, df, &edges, &d.points, snap && !m.shift).round() as i64;
             let y = p.y - v.top();
             let same: Vec<&Row> = rows.list.iter().filter(|r| r.t.kind == *kind).collect();
-            let to = same.iter().find(|r| y < r.y + r.h + GAP).or(same.last()).map_or(track, |r| &r.t.id);
+            let to = same.iter().find(|r| y < r.y + r.full() + GAP).or(same.last()).map_or(track, |r| &r.t.id);
             let all: Vec<&Id> = d.base.tracks.iter().filter(|t| t.kind == *kind).map(|t| &t.id).collect();
             let i = |id: &Id| all.iter().position(|x| *x == id).unwrap_or(0) as i64;
             let dt = i(to) - i(track);
@@ -541,6 +654,7 @@ fn release(a: &mut App, st: &mut State) {
     match d.mode {
         Mode::Marker(k) if !d.moved => a.seek(k.t),
         Mode::Move { copy: true, .. } if d.moved => a.set_sel(d.copies),
+        Mode::Keys { dots, was: true, keys: false, .. } if !d.moved => a.ui.keys = vec![dots[0].clone()],
         Mode::Move { c, was: true, keys: false, .. } if !d.moved => a.pick([c.id.clone()]),
         _ => {}
     }
@@ -773,6 +887,89 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
     let edge = Rect::from_min_max(pos2(r.left().max(seen.0 - 9.0), r.top()), pos2(r.right().min(seen.1 + 9.0), r.bottom()));
     p.rect_stroke(edge, 0.0, s, StrokeKind::Inside);
 }
+/// A keyframe. Its shape tells how the movement passes it, like in other editors.
+pub fn sign(p: &Painter, at: Pos2, s: f32, w: Option<Way>, c: Color32, on: bool) {
+    let q = |l: &[(f32, f32)]| l.iter().map(|(x, y)| at + vec2(*x, *y) * s).collect::<Vec<_>>();
+    let glass = [(-1.0, -1.0), (-1.0, 1.0), (0.0, 0.0), (1.0, 1.0), (1.0, -1.0), (0.0, 0.0)];
+    let (left, right) = (&glass[..3], &glass[3..]);
+    let (pl, pr) = ([(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0)], [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0)]);
+    let parts: Vec<Vec<Pos2>> = match w {
+        Some(Way::Linear) => vec![q(&[(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)])],
+        Some(Way::Hold) => vec![q(&[(-0.8, -0.8), (0.8, -0.8), (0.8, 0.8), (-0.8, 0.8)])],
+        Some(Way::Ease) => vec![q(left), q(right)],
+        Some(Way::In) => vec![q(left), q(&pr)],
+        Some(Way::Out) => vec![q(&pl), q(right)],
+        None => {
+            p.circle_filled(at, s * 0.85, c);
+            vec![]
+        }
+    };
+    parts.into_iter().for_each(|l| _ = p.add(Shape::convex_polygon(l, c, Stroke::NONE)));
+    if on {
+        p.circle_stroke(at, s + 2.5, Stroke::new(1.5, Color32::WHITE));
+    }
+}
+/// The rows with the keyframes of one clip.
+fn lanes(a: &App, p: &Painter, v: &View, c: &Clip, row: &Row, on: bool) {
+    let (x0, x1) = (v.x(c.start as f64), v.x(c.end() as f64));
+    let seen = (x0.max(v.r.left()), x1.min(v.r.right()));
+    let list = anim::moving(c);
+    let y0 = v.top() + row.y + row.h;
+    let field = Rect::from_min_max(pos2(x0.max(seen.0 - 4.0), y0), pos2(x1.min(seen.1 + 4.0), y0 + row.lanes as f32 * LANE - 1.0));
+    p.rect_filled(field, 0.0, Color32::from_gray(if on { 0x30 } else { 0x2a }));
+    let inside = p.with_clip_rect(field.intersect(p.clip_rect()));
+    let font = FontId::proportional(10.5);
+    if list.is_empty() {
+        inside.text(pos2(seen.0 + 5.0, y0 + LANE / 2.0), Align2::LEFT_CENTER, "No keyframes", font, white(70));
+        return;
+    }
+    for (i, s) in list.iter().enumerate() {
+        let y = y0 + (i as f32 + 0.5) * LANE;
+        let k = s.get(c).map_or(&[][..], |p| p.keys());
+        p.hline(field.x_range(), y + LANE / 2.0 - 0.5, Stroke::new(1.0, Color32::from_gray(0x22)));
+        let x = |k: &Key| v.x(c.start as f64 + k.t);
+        let color = if on { MARK } else { MARK.gamma_multiply(0.65) };
+        if let [first, .., last] = k {
+            inside.hline(x(first).max(seen.0 - 2.0)..=x(last).min(seen.1 + 2.0), y, Stroke::new(1.0, color.gamma_multiply(0.45)));
+        }
+        let g = inside.layout_no_wrap(s.name(c), font.clone(), white(if on { 190 } else { 130 }));
+        let b = Rect::from_min_size(pos2(seen.0 + 11.0, y - g.size().y / 2.0), g.size());
+        inside.rect_filled(b.expand2(vec2(2.0, 0.0)), 2.0, Color32::from_rgba_unmultiplied(0x2c, 0x2c, 0x2c, 215));
+        inside.galley(b.min, g, Color32::WHITE);
+        for (j, q) in k.iter().enumerate() {
+            let at = pos2(x(q), y);
+            if at.x < v.r.left() - 8.0 || at.x > v.r.right() + 8.0 || q.t < -0.5 || q.t > c.dur as f64 + 0.5 {
+                continue;
+            }
+            let chosen = !a.ui.keys.is_empty() && a.ui.keys.iter().any(|d| d.clip == c.id && d.spot == *s && anim::same(d.t, q.t));
+            sign(p, at, 5.0, anim::way(k, j), if chosen { Color32::WHITE } else { color }, chosen);
+        }
+    }
+}
+/// What a click with the right button offers for keyframes.
+pub fn key_menu(a: &mut App, ui: &mut Ui) {
+    let k = a.ui.keys.clone();
+    let first = k.first().and_then(|d| Some((d.clone(), a.seq().clip(&d.clip)?.clone())));
+    let now = first.as_ref().and_then(|(d, c)| {
+        let l = d.spot.get(c)?.keys();
+        anim::way(l, l.iter().position(|q| anim::same(q.t, d.t))?)
+    });
+    for (w, n) in WAYS {
+        if item(ui, n, "", !k.is_empty(), now == Some(w)) {
+            a.ease_keys(w);
+        }
+    }
+    ui.separator();
+    cmd(a, ui, "copy", "Copy keyframes", !k.is_empty(), false);
+    cmd(a, ui, "paste", "Paste keyframes", !a.copied_keys.is_empty(), false);
+    cmd(a, ui, "delete", if k.len() > 1 { "Delete keyframes" } else { "Delete keyframe" }, !k.is_empty(), false);
+    ui.separator();
+    if plain(ui, "Show in graph", first.is_some()) {
+        a.show_graph(first.map(|f| f.0.spot));
+    }
+}
+pub const WAYS: [(Way, &str); 5] =
+    [(Way::Linear, "Linear"), (Way::Ease, "Ease"), (Way::In, "Ease in"), (Way::Out, "Ease out"), (Way::Hold, "Hold")];
 fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(i64, i64, Option<usize>, String)>) {
     let s = a.seq().clone();
     let (r, fps) = (v.r, s.fps.val());
@@ -782,7 +979,7 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
     p.rect_filled(r, 0.0, Color32::from_gray(0x1c));
     for q in &rows.list {
         let bg = Color32::from_gray(if q.t.locked { 0x20 } else { 0x26 });
-        p.rect_filled(Rect::from_min_size(pos2(r.left(), top + q.y), vec2(r.width(), q.h)), 0.0, bg);
+        p.rect_filled(Rect::from_min_size(pos2(r.left(), top + q.y), vec2(r.width(), q.full())), 0.0, bg);
     }
     p.rect_filled(Rect::from_min_size(pos2(r.left(), top + rows.split), vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x11));
     let clamp = |x: f32| x.clamp(r.left() - 20.0, r.right() + 20.0);
@@ -797,7 +994,7 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
     let (f0, f1) = (v.f(r.left()) as i64 - 1, v.f(r.right()) as i64 + 1);
     let sel = a.sel();
     for q in &rows.list {
-        if top + q.y > r.bottom() || top + q.y + q.h < r.top() + RULER {
+        if top + q.y > r.bottom() || top + q.y + q.full() < r.top() + RULER {
             continue;
         }
         let fade = if q.t.muted { 0.42 } else { 1.0 };
@@ -805,6 +1002,9 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
         let from = q.t.clips.partition_point(|c| c.end() < f0);
         for c in q.t.clips[from..].iter().take_while(|c| c.start <= f1) {
             clip(a, ui, &p, v, c, q, fade, sel.contains(&c.id));
+            if q.lanes > 0 {
+                lanes(a, &p, v, c, q, sel.contains(&c.id));
+            }
         }
         for t in &q.t.transitions {
             let Some((s, e)) = q.t.trans_range(t).filter(|x| x.1 >= f0 && x.0 <= f1) else { continue };
@@ -951,6 +1151,28 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
         return;
     }
     let Some(row) = h.row.map(|i| &rows.list[i]) else { return };
+    if let Some((_, spot, dot)) = h.lane {
+        if dot.is_some() || !a.ui.keys.is_empty() {
+            return key_menu(a, ui);
+        }
+        let Some(c) = h.clip else { return };
+        if let Some(s) = spot {
+            if plain(ui, "Add keyframe here", !row.t.locked) {
+                a.add_key(&c, &s, f - c.start);
+            }
+            if plain(ui, "Select all keyframes in this row", true) {
+                let ks = s.get(&c).into_iter().flat_map(|p| p.keys());
+                a.ui.keys = ks.map(|k| Dot { clip: c.id.clone(), spot: s.clone(), t: k.t }).collect();
+            }
+            if plain(ui, "Show in graph", true) {
+                a.show_graph(Some(s));
+            }
+        }
+        cmd(a, ui, "paste", "Paste keyframes", !a.copied_keys.is_empty(), false);
+        ui.separator();
+        cmd(a, ui, "keyRows", "Hide keyframe rows", true, false);
+        return;
+    }
     if let Some((t, _)) = h.trans {
         a.ui.sel_trans = Some(t.id.clone());
         a.ui.sel.clear();
@@ -1140,7 +1362,7 @@ fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
     ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
         for q in &rows.list {
-            let b = Rect::from_min_size(pos2(r.left(), r.top() - sy + q.y), vec2(r.width() - 1.0, q.h));
+            let b = Rect::from_min_size(pos2(r.left(), r.top() - sy + q.y), vec2(r.width() - 1.0, q.full()));
             if !b.intersects(r) {
                 continue;
             }
@@ -1161,7 +1383,7 @@ fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let name = match t.kind {
                         TrackKind::Caption => "CC".to_string(),
-                        _ if t.name.chars().count() > 9 => format!("{}…", t.name.chars().take(8).collect::<String>()),
+                        _ if t.name.chars().count() > 7 => format!("{}…", t.name.chars().take(6).collect::<String>()),
                         _ => t.name.clone(),
                     };
                     fonts_for(ui.ctx(), &name);
@@ -1214,6 +1436,13 @@ fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
                             MARK,
                         ) {
                             toggle(a, "Toggle track", |t| t.muted ^= true);
+                        }
+                        let open = a.ui.lanes.contains(&t.id);
+                        if t.kind != TrackKind::Caption
+                            && flag(ui, open, "diamond", "", if open { "Hide keyframe rows" } else { "Show keyframe rows" }, MARK)
+                            && !a.ui.lanes.remove(&t.id)
+                        {
+                            a.ui.lanes.insert(t.id.clone());
                         }
                     });
                 },
@@ -1361,12 +1590,12 @@ pub fn dropped(a: &mut App, ui: &Ui, files: &[String]) -> bool {
     let Some(p) = mouse(ui.ctx()) else { return false };
     let Some(r) = ui.data(|d| d.get_temp::<Rect>(state_id())).filter(|r| r.contains(p)) else { return false };
     let v = View { r, zoom: a.ui.zoom, sx: a.ui.scroll_x, sy: a.ui.scroll_y as f32 };
-    let rows = rows(a.seq(), a.ui.workspace);
+    let rows = rows(a);
     let m = ui.input(|i| i.modifiers);
     let g = ghost(a, &mut State::default(), &v, &rows, p, None, m);
     a.import(files.to_vec(), move |a, ids| {
         if !ids.is_empty() {
-            place(a, &v, &self::rows(a.seq(), a.ui.workspace), p, Dnd::Media(ids), g, m);
+            place(a, &v, &self::rows(a), p, Dnd::Media(ids), g, m);
         }
     });
     true
@@ -1380,9 +1609,15 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let r = Rect::from_min_max(pos2(all.left() + HEAD, all.top()), pos2(all.right() - 1.0, all.bottom() - low));
     ui.data_mut(|d| d.insert_temp(state_id(), r));
     a.ui.lane = r.width();
-    let rows = self::rows(a.seq(), a.ui.workspace);
+    let rows = self::rows(a);
     let most = (rows.total - r.height() + RULER).max(0.0) as f64;
     a.ui.scroll_y = a.ui.scroll_y.clamp(0.0, most);
+    if let Some(c) = a.ui.reveal.take().and_then(|i| a.seq().clip(&i).cloned()) {
+        let (x0, x1, w) = (c.start as f64 * a.ui.zoom, c.end() as f64 * a.ui.zoom, r.width() as f64);
+        if x0 > a.ui.scroll_x + w * 0.7 || x1 < a.ui.scroll_x + w * 0.1 {
+            a.ui.scroll_x = (x0 - w * 0.15).max(0.0);
+        }
+    }
     let resp = ui.interact(r, ui.scope_id().with("lane"), Sense::click_and_drag());
     resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, format!("Timeline of {}", a.seq().name)));
     // The wheel zooms with Ctrl or Alt, and otherwise scrolls.
@@ -1446,7 +1681,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     }
     // The rows may have changed by dragging.
     let v = view(a);
-    let rows = self::rows(a.seq(), a.ui.workspace);
+    let rows = self::rows(a);
     if resp.double_clicked()
         && let Some(p) = at
     {
@@ -1459,6 +1694,11 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         let h = hit(a, &v, &rows, p);
         if let Some(c) = h.clip.filter(|c| h.trans.is_none() && !a.ui.sel.contains(&c.id)) {
             a.pick([c.id.clone()]);
+        }
+        match h.lane.and_then(|l| l.2) {
+            Some(d) if a.ui.keys.contains(&d) => {}
+            Some(d) => a.ui.keys = vec![d],
+            None => a.ui.keys.clear(),
         }
     }
     if let Some(p) = st.menu {
@@ -1475,6 +1715,9 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             }
         } else if st.drag.is_none() && resp.hovered() {
             let h = hit(a, &v, &rows, p);
+            if h.lane.as_ref().is_some_and(|l| l.2.is_some()) {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            } else {
             ui.ctx().set_cursor_icon(match (a.ui.tool, &h.trans, h.zone) {
                 (Tool::Razor, ..) => CursorIcon::Crosshair,
                 (Tool::Hand, ..) => CursorIcon::Grab,
@@ -1485,6 +1728,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
                 (_, _, Some(Zone::FadeIn | Zone::FadeOut)) => CursorIcon::ResizeHorizontal,
                 _ => CursorIcon::Default,
             });
+            }
         }
     } else if st.drag.is_none() {
         st.snap = None;
@@ -1514,6 +1758,14 @@ fn double(a: &mut App, v: &View, rows: &Rows, p: Pos2) {
         return;
     }
     let Some(c) = h.clip else { return };
+    if let Some((_, spot, dot)) = h.lane {
+        if let (Some(s), None) = (spot, dot)
+            && !rows.list[h.row.unwrap()].t.locked
+        {
+            a.add_key(&c, &s, h.f.round() as i64 - c.start);
+        }
+        return;
+    }
     if let Some(m) = a.doc.p.media_of(&c).cloned() {
         match &m.sequence_id {
             Some(q) if m.kind == MediaKind::Sequence => a.open_seq(q),

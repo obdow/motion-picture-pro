@@ -858,7 +858,7 @@ impl Clip {
     pub fn ramp(&mut self, name: &str) {
         if let Some(r) = RAMPS.iter().find(|r| r.0 == name) {
             let n = self.dur as f64;
-            self.speed = Param::Keys(Arc::new(r.2.iter().map(|(t, v)| Key { t: (t * n).round(), v: *v, e: Ease::Ease }).collect()));
+            self.speed = Param::Keys(Arc::new(r.2.iter().map(|(t, v)| Key { t: (t * n).round(), v: *v, e: Ease::Ease, s: None }).collect()));
         }
     }
 }
@@ -974,7 +974,10 @@ pub fn reframe(s: &Sequence, w: u32, h: u32, name: &str) -> Sequence {
     let (rx, ry) = (w as f64 / s.width as f64, h as f64 / s.height as f64);
     let scale = |p: &mut Param, r: f64| match p {
         Param::Num(v) => *v *= r,
-        Param::Keys(_) => p.map_keys(|k| k.v *= r),
+        Param::Keys(_) => p.map_keys(|k| {
+            k.v *= r;
+            k.s = k.s.map(|s| s.map(|x| x * r));
+        }),
     };
     for t in &mut n.tracks {
         let t = Arc::make_mut(t);
@@ -1152,7 +1155,7 @@ pub mod tests {
     }
     #[test]
     fn a_split_never_changes_the_picture() {
-        let k = |t, v| Key { t, v, e: Ease::Ease };
+        let k = |t, v| Key { t, v, e: Ease::Ease, s: None };
         let ramp = Param::Keys(Arc::new(vec![k(0.0, 1.0), k(60.0, 3.0), k(120.0, 0.5)]));
         for speed in [1.0.into(), 0.5.into(), 2.0.into(), ramp] {
             for reverse in [false, true] {

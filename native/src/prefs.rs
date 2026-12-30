@@ -43,6 +43,8 @@ pub struct Prefs {
     /// The version whose news were shown.
     pub seen: String,
     pub panels: [f32; 4],
+    /// Width of the keyframe graph. Zero means about half of the timeline.
+    pub curves: f32,
     pub closed: Vec<String>,
     pub preview: f32,
     pub volume: f32,
@@ -68,6 +70,7 @@ impl Default for Prefs {
             no_hw: false,
             seen: String::new(),
             panels: [300.0, 330.0, 356.0, 430.0],
+            curves: 0.0,
             closed: vec![],
             preview: 0.5,
             volume: 1.0,

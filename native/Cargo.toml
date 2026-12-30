@@ -45,6 +45,10 @@ eframe = { version = "0.38.1", default-features = false, features = ["accesskit"
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Power", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse"] }
 
 
+# With one change of ours, see the README there.
+[patch.crates-io]
+egui-wgpu = { path = "patched/egui-wgpu" }
+
 [profile.dev]
 opt-level = 1
 [profile.dev.package."*"]

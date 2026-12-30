@@ -897,6 +897,44 @@ mod tests {
             }
         }
     }
+    /// Titles and captions of old projects must not change. The sums were made before texts could have several styles.
+    #[test]
+    fn old_texts_look_the_same() {
+        let old: serde_json::Value = serde_json::from_str(include_str!("../assets/looks.json")).unwrap();
+        let sum = |p: &Pixmap| p.data().iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+        let mut out = String::new();
+        let mut texts: Vec<(String, TextProps)> = vec![];
+        for t in old["looks"]["titles"].as_array().unwrap().iter().take(13) {
+            texts.push((t["name"].as_str().unwrap().into(), serde_json::from_value(t["text"].clone()).unwrap()));
+        }
+        let anims = TextAnim::ALL.iter().take(10);
+        for (i, a) in anims.enumerate() {
+            let unit = Unit::ALL[i % Unit::ALL.len()];
+            let mut t = TextProps { text: "Two lines\nof שלום text, long enough to be broken twice".into(), ..Default::default() };
+            (t.anim_in, t.anim_out, t.anim_unit) = (*a, *a, unit);
+            t.style = TextStyle { stroke: 4.0, shadow: 9.0 * (i % 2) as f64, tracking: 40.0 * (i % 3) as f64, boxed: i % 4 == 0, upper: i % 5 == 0, max_width: 50.0, ..t.style };
+            texts.push((format!("{a:?}"), t));
+        }
+        for (name, t) in &texts {
+            for f in [0.0, 5.0, 11.0, 45.0, 84.0] {
+                let mut p = Pixmap::new(640, 360).unwrap();
+                title(&mut p.as_mut(), t, 1920.0, 1080.0, 1.0 / 3.0, f, 90);
+                out += &format!("{name} {f} {:x}\n", sum(&p));
+            }
+        }
+        let words: Vec<crate::model::Word> = serde_json::from_str(r#"[{"w":"Say","t0":0,"t1":0.3},{"w":"it","t0":0.3,"t1":0.6},{"w":"loud","t0":0.6,"t1":1}]"#).unwrap();
+        for c in old["looks"]["captions"].as_array().unwrap().iter().take(6) {
+            let s: CaptionStyle = serde_json::from_value(c["style"].clone()).unwrap();
+            for t in [0.03, 0.4, 0.8] {
+                let mut p = Pixmap::new(640, 360).unwrap();
+                caption(&mut p.as_mut(), &s, "Say it loud", Some(&words), 1920.0, 1080.0, 1.0 / 3.0, t, 1.0);
+                out += &format!("{} {t} {:x}\n", c["name"], sum(&p));
+            }
+        }
+        if let Ok(f) = std::env::var("TEXT_SUMS") {
+            std::fs::write(f, &out).unwrap();
+        }
+    }
     /// Saves a picture to look at when TEXT_PICTURE names a file.
     #[test]
     fn many_languages() {

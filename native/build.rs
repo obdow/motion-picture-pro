@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-changed=app.manifest");
-    println!("cargo:rerun-if-changed=../build/icon.ico");
+    println!("cargo:rerun-if-changed=assets/icon.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
     }
@@ -13,7 +13,7 @@ fn main() {
     let path = |p: &str| here.join(p).to_string_lossy().replace('\\', "/");
     let text = format!(
         "#pragma code_page(65001)\n1 ICON \"{}\"\n1 24 \"{}\"\n1 VERSIONINFO\nFILEVERSION {numbers}\nPRODUCTVERSION {numbers}\nFILEOS 0x40004\nFILETYPE 1\nBEGIN\nBLOCK \"StringFileInfo\"\nBEGIN\nBLOCK \"040904b0\"\nBEGIN\n{}END\nEND\nBLOCK \"VarFileInfo\"\nBEGIN\nVALUE \"Translation\", 0x409, 1200\nEND\nEND\n",
-        path("../build/icon.ico"),
+        path("assets/icon.ico"),
         path("app.manifest"),
         [
             ("ProductName", "Motion Picture Pro 2"),

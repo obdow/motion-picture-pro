@@ -1,6 +1,6 @@
 //! The monitors, with the handles in the picture.
 use super::pre::*;
-use super::shell::small;
+use super::shell::{plain, small};
 use crate::compose::{M3, clip_matrix, content_size, inv3};
 use crate::paint::{mask_path, mask_transform, outline_at, title_box};
 use crate::work::Ask as _;
@@ -90,6 +90,10 @@ enum Grip {
     Point(usize),
     /// The handle before or after a point.
     Bend(usize, bool),
+    /// A point of the path, by its frame.
+    Stop(f64),
+    /// The handle before or after it.
+    Way(f64, bool),
 }
 #[derive(Clone)]
 struct Hold {
@@ -141,9 +145,10 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
         return;
     }
     let f = a.playhead();
+    let layers = a.ui.overlay == Overlay::Mask;
     let usable = |c: &Arc<Clip>| {
         let locked = s.find(&c.id).is_none_or(|(t, _)| s.tracks[t].locked);
-        f >= c.start && f < c.end() && !locked && (c.kind != ClipKind::Adjustment || a.ui.overlay == Overlay::Mask)
+        f >= c.start && f < c.end() && !locked && (c.kind != ClipKind::Adjustment || layers)
     };
     let clip = a.first(Some(TrackKind::Video)).filter(usable);
     let mut hold: Option<Hold> = ui.data(|d| d.get_temp(id));
@@ -159,6 +164,11 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
             pull(a, h, q, k, r, ui.input(|i| i.modifiers), &mut guide);
         }
     }
+    let path = clip.as_ref().filter(|_| a.ui.overlay == Overlay::Path).cloned();
+    if let Some(c) = path {
+        ui.data_mut(|d| d.remove::<Hold>(id));
+        return draw_path(a, ui, r, k, &resp, &c);
+    }
     // Everything below shows the state after the change.
     let place = clip.and_then(|c| a.seq().clip(&c.id).cloned()).map(|c| Place2::of(a, &c));
     if let Some(l) = place.as_ref().filter(|_| a.ui.overlay == Overlay::Mask && hold.is_none())
@@ -171,6 +181,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     let gold = Stroke::new(1.5, MARK);
     if let Some(l) = place.as_ref().filter(|_| !a.program.playing) {
         let q = l.corners().map(on);
+        let track = if a.ui.overlay == Overlay::Transform { trail(a, &p, l, &on) } else { vec![] };
         let mid = |i: usize, j: usize| q[i] + (q[j] - q[i]) / 2.0;
         let outline = |c: Stroke| p.add(Shape::closed_line(q.to_vec(), c));
         match a.ui.overlay {
@@ -191,6 +202,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                 for (i, x, y) in [(0, b[0], b[1]), (1, b[2], b[1]), (2, b[2], b[3]), (3, b[0], b[3])] {
                     grips.push((Grip::Scale(x, y, 0), q[i], 5.0, false));
                 }
+                grips.extend(track);
             }
             Overlay::Crop => {
                 outline(Stroke::new(1.0, MARK));
@@ -236,10 +248,16 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                     p.circle_stroke(c, 4.0, gold);
                 }
             }
-            Overlay::None => {}
+            Overlay::None | Overlay::Path => {}
         }
+        let l_id = Some(l.c.id.clone());
         for (g, c, n, round) in &grips {
             if matches!(g, Grip::Crop(_)) {
+                continue;
+            }
+            if let Grip::Stop(t) = g {
+                let on = is_chosen(a, l_id.as_ref(), *t);
+                super::timeline::sign(&p, *c, 5.5, Some(crate::anim::Way::Linear), if on { Color32::WHITE } else { MARK }, on);
                 continue;
             }
             if *round {
@@ -300,14 +318,20 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
         match (under, place) {
             _ if a.program.playing => a.pause(),
             (Some(Grip::Point(i)), Some(l)) if m.alt => remove_point(a, &l, i),
+            (Some(Grip::Stop(t)), Some(l)) if m.alt => _ = choose_stop(a, &l.c, t).then(|| a.delete_keys()),
             (Some(g), Some(l)) => {
                 a.doc.begin(match g {
                     Grip::Move => "Move in frame",
                     Grip::Scale(..) => "Scale",
                     Grip::Rotate => "Rotate",
                     Grip::Crop(_) => "Crop",
+                    Grip::Stop(_) => "Move point of the path",
+                    Grip::Way(..) => "Bend path",
                     _ => "Edit mask",
                 });
+                if let Grip::Stop(t) = g {
+                    choose_stop(a, &l.c, t);
+                }
                 hold = Some(Hold { grip: g, from: q, place: Arc::new(l) });
             }
             _ if r.contains(q) => {
@@ -325,11 +349,29 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
     } else if resp.double_clicked()
         && let Some(l) = a.first(Some(TrackKind::Video)).map(|c| Place2::of(a, &c))
     {
-        if l.c.kind == ClipKind::Text && a.ui.overlay == Overlay::Transform {
+        let line = mouse.filter(|_| a.ui.overlay == Overlay::Transform).and_then(|q| on_trail(a, &l, back(q), 7.0 / k));
+        if let Some(t) = line {
+            a.patch("Add point to the path", &[l.c.id.clone()], false, |c| c.tf.add_stop(t));
+            choose_stop(a, &l.c, t);
+        } else if l.c.kind == ClipKind::Text && a.ui.overlay == Overlay::Transform {
             a.ui.tab = Tab::Text;
         } else if let Some(q) = mouse.filter(|_| a.ui.overlay == Overlay::Mask) {
             add_point(a, &l, back(q));
         }
+    }
+    let menu = id.with("path menu");
+    if resp.secondary_clicked() {
+        let t = match under {
+            Some(Grip::Stop(t) | Grip::Way(t, _)) => Some(t),
+            _ => None,
+        };
+        ui.data_mut(|d| d.insert_temp(menu, t));
+    }
+    if let Some(c) = a.first(Some(TrackKind::Video)).filter(|c| usable(c) && a.ui.overlay == Overlay::Transform) {
+        resp.context_menu(|ui| {
+            let t: Option<f64> = ui.data(|d| d.get_temp(menu)).flatten();
+            path_menu(a, ui, &c, t)
+        });
     }
     ui.data_mut(|d| match hold {
         Some(h) => _ = d.insert_temp(id, h),
@@ -376,6 +418,26 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
                 c.tf.x.put(f, tenth(x));
                 c.tf.y.put(f, tenth(y));
             });
+        }
+        Grip::Stop(t) => {
+            let p0 = c0.tf.pos(t);
+            let (mut x, mut y) = (p0[0] + dx, p0[1] + dy);
+            if m.shift {
+                if dx.abs() > dy.abs() { y = p0[1] } else { x = p0[0] }
+            }
+            set(&mut |c| c.tf.move_stop(t, [tenth(x), tenth(y)]));
+        }
+        Grip::Way(t, after) => {
+            let mut h = c0.tf.handles(t);
+            let i = after as usize;
+            let v = [tenth(h[i][0] + dx), tenth(h[i][1] + dy)];
+            let (old, far) = (h[1 - i][0].hypot(h[1 - i][1]), v[0].hypot(v[1]).max(1e-6));
+            h[i] = v;
+            // Both handles stay in line, unless Alt is held.
+            if !m.alt && old > 0.0 {
+                h[1 - i] = [tenth(-v[0] / far * old), tenth(-v[1] / far * old)];
+            }
+            set(&mut |c| c.tf.set_handles(t, Some(h)));
         }
         Grip::Scale(x, y, which) => {
             let (p0, c) = (ap(&l.m, x, y), ap(&l.m, 0.5, 0.5));
@@ -459,6 +521,155 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
             });
         }
     }
+}
+// ---- the path of a clip ----------------------------------------------------------------
+type Grips = Vec<(Grip, Pos2, f32, bool)>;
+/// From a position to the place in the picture.
+fn middle(a: &App, c: &Clip, t: f64) -> [f64; 2] {
+    let s = a.seq();
+    [s.width as f64 / 2.0 + c.tf.anchor_x.at(t), s.height as f64 / 2.0 + c.tf.anchor_y.at(t)]
+}
+fn is_chosen(a: &App, id: Option<&crate::model::Id>, t: f64) -> bool {
+    a.ui.keys.iter().any(|d| Some(&d.clip) == id && matches!(d.spot, Spot::Tf(crate::anim::X | crate::anim::Y)) && crate::anim::same(d.t, t))
+}
+/// Chooses the keyframes of a point. Says whether there are any.
+fn choose_stop(a: &mut App, c: &Clip, t: f64) -> bool {
+    let l = [crate::anim::X, crate::anim::Y].map(|i| Dot { clip: c.id.clone(), spot: Spot::Tf(i), t });
+    a.ui.keys = l.to_vec();
+    a.check_keys();
+    !a.ui.keys.is_empty()
+}
+/// Draws the path, with a dot for every frame, and gives its points and handles.
+fn trail(a: &App, p: &Painter, l: &Place2, on: &dyn Fn([f64; 2]) -> Pos2) -> Grips {
+    let c = &l.c;
+    let stops = c.tf.stops();
+    if stops.len() < 2 {
+        return vec![];
+    }
+    let at = |t: f64| {
+        let (o, q) = (middle(a, c, t), c.tf.pos(t));
+        on([o[0] + q[0], o[1] + q[1]])
+    };
+    let (t0, t1) = (stops[0], stops[stops.len() - 1]);
+    let n = (t1 - t0).round().clamp(1.0, 3000.0);
+    let line: Vec<Pos2> = (0..=n as usize).map(|i| at(t0 + (t1 - t0) * i as f64 / n)).collect();
+    if line.iter().all(|q| (*q - line[0]).length() < 1.0) {
+        return vec![];
+    }
+    p.add(Shape::line(line.clone(), Stroke::new(1.0, MARK.gamma_multiply(0.45))));
+    // Close dots mean slow, wide ones fast.
+    let mut last = line[0];
+    for q in &line {
+        if (*q - last).length() >= 3.0 {
+            p.circle_filled(*q, 1.3, MARK);
+            last = *q;
+        }
+    }
+    let mut out = vec![];
+    for t in stops {
+        let q = at(t);
+        let chosen = is_chosen(a, Some(&c.id), t);
+        for (h, after) in c.tf.handles(t).into_iter().zip([false, true]) {
+            if (h[0] != 0.0 || h[1] != 0.0) && (chosen || a.ui.keys.is_empty()) {
+                let (o, v) = (middle(a, c, t), c.tf.pos(t));
+                let e = on([o[0] + v[0] + h[0], o[1] + v[1] + h[1]]);
+                p.line_segment([q, e], Stroke::new(1.0, Color32::from_white_alpha(150)));
+                out.push((Grip::Way(t, after), e, 3.5, true));
+            }
+        }
+        out.push((Grip::Stop(t), q, 5.0, false));
+    }
+    // Points lie above handles.
+    out.sort_by_key(|g| matches!(g.0, Grip::Stop(_)));
+    out
+}
+/// The frame of the path that is under a place in the picture.
+fn on_trail(a: &App, l: &Place2, q: [f64; 2], near: f64) -> Option<f64> {
+    let s = l.c.tf.stops();
+    let (t0, t1) = (*s.first()?, *s.last()?);
+    let far = |t: f64| {
+        let (o, p) = (middle(a, &l.c, t), l.c.tf.pos(t));
+        (o[0] + p[0] - q[0]).hypot(o[1] + p[1] - q[1])
+    };
+    // Between two frames the clip can move far.
+    let t = (0..=((t1 - t0) * 4.0) as usize).map(|i| t0 + i as f64 / 4.0).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    let f = t.round();
+    (far(t) < near && !s.iter().any(|x| crate::anim::same(*x, f))).then_some(f)
+}
+fn path_menu(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, t: Option<f64>) {
+    let ids = [c.id.clone()];
+    if let Some(t) = t {
+        if plain(ui, "Smooth curve", true) {
+            a.patch("Bend path", &ids, false, |c| c.tf.smooth(t));
+        }
+        if plain(ui, "Corner", true) {
+            a.patch("Straighten path", &ids, false, |c| c.tf.set_handles(t, None));
+        }
+        if plain(ui, "Go to this point", true) {
+            a.seek(c.start + (t.round() as i64).clamp(0, c.dur - 1));
+        }
+        if plain(ui, "Delete point", true) && choose_stop(a, c, t) {
+            a.delete_keys();
+        }
+        ui.separator();
+    }
+    let l = c.tf.stops();
+    if plain(ui, "Draw path", true) {
+        a.ui.overlay = Overlay::Path;
+    }
+    if plain(ui, "Smooth whole path", l.len() > 2) {
+        a.patch("Bend path", &ids, false, |c| l.iter().for_each(|t| c.tf.smooth(*t)));
+    }
+    if plain(ui, "Straighten path", l.len() > 1) {
+        a.patch("Straighten path", &ids, false, |c| l.iter().for_each(|t| c.tf.set_handles(*t, None)));
+    }
+    if plain(ui, "Show in graph", l.len() > 1) {
+        a.show_graph(None);
+    }
+}
+/// Draws a path by hand. The clip follows it from the playhead to its end.
+fn draw_path(a: &mut App, ui: &mut Ui, r: Rect, k: f64, resp: &Response, c: &Arc<Clip>) {
+    let id = ui.scope_id().with("drawn path");
+    let mut l: Vec<[f64; 2]> = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let (mouse, pressed, down, escape) =
+        ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.key_pressed(Press::Escape)));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+    }
+    let p = ui.painter().with_clip_rect(ui.clip_rect());
+    if let Some(q) = mouse {
+        let at = [(q.x - r.left()) as f64 / k, (q.y - r.top()) as f64 / k];
+        if (pressed && resp.contains_pointer()) || (down && l.last().is_some_and(|b| (b[0] - at[0]).hypot(b[1] - at[1]) * k > 1.5)) {
+            l.push(at);
+        }
+    }
+    let on = |q: &[f64; 2]| r.min + vec2((q[0] * k) as f32, (q[1] * k) as f32);
+    p.add(Shape::line(l.iter().map(on).collect(), Stroke::new(2.5, MARK)));
+    if l.is_empty() {
+        let g = p.layout_no_wrap("Draw the way the clip should take. Escape cancels.".into(), FontId::proportional(13.0), Color32::WHITE);
+        let b = Align2::CENTER_BOTTOM.anchor_size(r.center_bottom() - vec2(0.0, 12.0), g.size());
+        p.rect_filled(b.expand2(vec2(8.0, 5.0)), 4.0, Color32::from_black_alpha(190));
+        p.galley(b.min, g, Color32::WHITE);
+    }
+    if escape {
+        l.clear();
+        a.ui.overlay = Overlay::Transform;
+    } else if !down && !l.is_empty() {
+        let (f, n) = ((a.playhead() - c.start) as f64, c.dur as f64);
+        let t0 = if n - f < a.fps() * 0.2 { 0.0 } else { f };
+        let line: Vec<[f64; 2]> = std::mem::take(&mut l);
+        let (t, o) = (&line, middle(a, c, t0));
+        let line: Vec<[f64; 2]> = t.iter().map(|q| [q[0] - o[0], q[1] - o[1]]).collect();
+        let long: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        a.ui.overlay = Overlay::Transform;
+        if long * k > 12.0 {
+            a.patch("Draw path", &[c.id.clone()], false, |c| c.tf.draw_path(&line, t0, n, 4.0 / k));
+            a.ui.keys.clear();
+        } else {
+            a.say("Hold the mouse button while you draw the path");
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, l));
 }
 /// Every version of the outline keeps the same number of points.
 fn outlines(m: &mut Mask) -> Vec<&mut Vec<MaskPoint>> {
@@ -583,7 +794,7 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
             a.prefs.preview = v;
             a.prefs.save();
         }
-        let o = [(Overlay::Transform, "Move and scale"), (Overlay::Crop, "Crop"), (Overlay::Mask, "Masks"), (Overlay::None, "No handles")];
+        let o = [(Overlay::Transform, "Move and scale"), (Overlay::Path, "Draw path"), (Overlay::Crop, "Crop"), (Overlay::Mask, "Masks"), (Overlay::None, "No handles")];
         if let Some(v) = choose(ui, "handles", &a.ui.overlay, &options(&o), 112.0) {
             a.ui.overlay = v;
         }

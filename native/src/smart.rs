@@ -1095,7 +1095,7 @@ impl Walk {
             for (i, x) in self.t.iter().enumerate() {
                 let t = c.frame_of(*x, fps).round() - c.start as f64;
                 if o.last().is_none_or(|l| t > l.t) {
-                    o.push(Key { t, v: (g(i) * 100.0).round() / 100.0, e: Ease::Linear });
+                    o.push(Key { t, v: (g(i) * 100.0).round() / 100.0, e: Ease::Linear, s: None });
                 }
             }
             // A clip that plays backward meets them in the opposite order.
@@ -1104,7 +1104,7 @@ impl Walk {
                     .t
                     .iter()
                     .enumerate()
-                    .map(|(i, x)| Key { t: c.frame_of(*x, fps).round() - c.start as f64, v: g(i), e: Ease::Linear })
+                    .map(|(i, x)| Key { t: c.frame_of(*x, fps).round() - c.start as f64, v: g(i), e: Ease::Linear, s: None })
                     .collect();
                 o.sort_by(|a, b| a.t.total_cmp(&b.t));
                 o.dedup_by(|a, b| a.t == b.t);
@@ -1116,11 +1116,11 @@ impl Walk {
         let (first, last, pad, end) = (vis[0].t, vis[vis.len() - 1].t, (fps * 0.15).round(), (c.dur - 1) as f64);
         let mut show = vec![];
         if first > pad {
-            show.push(Key { t: 0.0, v: 0.0, e: Ease::Hold });
+            show.push(Key { t: 0.0, v: 0.0, e: Ease::Hold, s: None });
         }
-        show.push(Key { t: (first - pad).max(0.0), v: 100.0, e: Ease::Hold });
+        show.push(Key { t: (first - pad).max(0.0), v: 100.0, e: Ease::Hold, s: None });
         if last < end - pad {
-            show.push(Key { t: last + pad, v: 0.0, e: Ease::Hold });
+            show.push(Key { t: last + pad, v: 0.0, e: Ease::Hold, s: None });
         }
         Mask {
             name: Some(format!("Face {n}")),
@@ -1310,7 +1310,7 @@ fn follow_keys(
             let n = l.len();
             k.extend(l.into_iter().enumerate().map(|(j, (t, v))| {
                 let e = if j == n - 1 && i < runs.len() - 1 { Ease::Hold } else { Ease::Linear };
-                Key { t, v: (v * 10.0).round() / 10.0, e }
+                Key { t, v: (v * 10.0).round() / 10.0, e, s: None }
             }));
         }
         if k.iter().all(|q| (q.v - k[0].v).abs() < 0.5) { k[0].v.into() } else { Param::Keys(Arc::new(k)) }
