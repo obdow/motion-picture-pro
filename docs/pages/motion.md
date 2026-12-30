@@ -74,12 +74,12 @@ Open the {u:Speed} tab, or press {k:speed}. Speeds from 10% to 800% work, and {u
 Slowing 30 fps footage to 50% shows each frame twice, which looks jerky. From best to quickest:
 
 1. **Shoot at a higher frame rate** and [interpret it](#import--play-60-or-120-fps-footage-in-slow-motion).
-2. {u:Create smooth motion} draws new frames in between. It can take minutes for each clip, and fast or complicated movement may show warping.
+2. {u:Create smooth motion} draws new frames in between. It can take minutes for each clip, and fast or complicated movement may show warping. The new frames keep the color depth of your footage.
 3. {u:Blend neighboring frames} is instant and slightly blurry.
 
 ## Steady a shaky clip
 
-Choose {m:Clip > Stabilize…}. Higher {u:Smoothness} is steadier. {u:Zoom in slightly to hide black edges} crops a little of the picture. It runs in the background, then swaps in the steadied version. Your original isn't changed.
+Choose {m:Clip > Stabilize…}. Higher {u:Smoothness} is steadier. {u:Zoom in slightly to hide black edges} crops a little of the picture, and up to a quarter when the camera shook a lot. Without it, the edges show black. It runs in the background, then swaps in the steadied version. Your original isn't changed, and 10-bit, HDR and transparent footage stays what it is.
 
 ## Follow something that moves
 

@@ -1,12 +1,14 @@
 //! The effects of a clip: their settings, presets and menu in the panel, and what can be dragged in the picture.
-use super::inspector::{BLENDS, ib_small, little};
+use super::inspector::{BLENDS, buttons, ib_small, little};
 use super::masks::limit_row;
 use super::pre::*;
 use super::shell::{item, plain};
 use super::viewer::{Place2, ap};
 use crate::compose::{content_size, inv3, strength};
+use crate::films::{self, Site};
 use crate::looks::{self, BLEND, EffectDef, GripDef, MIX_DEF, PDef, PKind};
 use crate::prefs::OwnPreset;
+use crate::work::Ask as _;
 
 type Params = indexmap::IndexMap<String, Value>;
 
@@ -28,7 +30,12 @@ pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let one = [c.id.clone()];
     for (i, e) in c.effects.iter().enumerate() {
         tops.push(ui.cursor().top());
-        let Some(d) = looks::effect(&e.kind) else { continue };
+        let Some(d) = looks::effect(&e.kind) else {
+            if films::is(e) {
+                missing(a, ui, c, e);
+            }
+            continue;
+        };
         let right = |a: &mut App, ui: &mut Ui| {
             if ib_small(ui, "trash", "Remove effect") {
                 a.patch("Remove effect", &one, false, |c| c.effects.retain(|x| x.id != e.id));
@@ -78,6 +85,12 @@ fn settings(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, d: &EffectDef) 
     if d.heavy {
         ui.label(dim("Heavy: takes a lot of the graphics chip.").size(11.5));
     }
+    if d.plug.is_some() {
+        if !foreign(a, ui, c, e, d) {
+            return;
+        }
+        return common(a, ui, c, e);
+    }
     presets(a, ui, c, e, d);
     for p in d.params.iter().filter(|p| !p.more) {
         param(a, ui, c, e, p);
@@ -96,6 +109,10 @@ fn settings(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, d: &EffectDef) 
         }
         ui.add_space(2.0);
     }
+    common(a, ui, c, e);
+}
+/// What every effect has.
+fn common(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect) {
     param(a, ui, c, e, &MIX_DEF);
     let l: Vec<_> = Blend::ALL.iter().zip(BLENDS).map(|(b, n)| (*b, n.to_string())).collect();
     if let Some(v) = row(ui, "Blend mode", |ui| choose(ui, (&e.id, BLEND), &strength(e, 0.0).1, &l, 0.0)) {
@@ -103,6 +120,162 @@ fn settings(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, d: &EffectDef) 
     }
     if let Some((v, inv)) = limit_row(a, ui, c, e.mask.as_ref(), e.mask_invert, false) {
         change(a, "Limit effect", c, e, true, &|x| (x.mask, x.mask_invert) = (v.clone(), inv));
+    }
+}
+// ---- plug-ins --------------------------------------------------------------------------
+/// An effect whose plug-in is not on this PC.
+fn missing(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect) {
+    let name = films::name(e);
+    let right = |a: &mut App, ui: &mut Ui| {
+        if ib_small(ui, "trash", "Remove effect") {
+            a.patch("Remove effect", &[c.id.clone()], false, |c| c.effects.retain(|x| x.id != e.id));
+        }
+        if let Some(v) = toggle(ui, e.enabled, "") {
+            change(a, "Toggle effect", c, e, false, &|x| x.enabled = v);
+        }
+    };
+    ui.push_id(&e.id, |ui| {
+        section(a, ui, &name, right, |a, ui| {
+            note(
+                ui,
+                format!("The plug-in {name} is not installed on this PC. The picture is shown without it, and its settings are kept."),
+            );
+            buttons(ui, |ui| {
+                if little(ui, "Look for plug-ins") {
+                    a.open_plugins(None);
+                }
+            });
+        })
+    });
+}
+fn site(a: &App, c: &Clip) -> Site {
+    let s = a.seq();
+    let (cw, ch) = content_size(c, a.doc.p.media_of(c).map(|m| &**m), &a.doc.p, s.width as f64, s.height as f64);
+    Site { t: (a.playhead() - c.start).clamp(0, c.dur) as f64, dur: c.dur as f64, fps: s.fps.val(), size: [cw, ch] }
+}
+/// The settings of a plug-in. It can hide some, or change what others offer. Says whether the plug-in works.
+fn foreign(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, d: &EffectDef) -> bool {
+    if let Some(t) = films::failed(e) {
+        note(ui, format!("{t}, so it is off. Its settings are kept."));
+        buttons(ui, |ui| {
+            if little(ui, "Start it again") {
+                films::again(e);
+            }
+        });
+        return false;
+    }
+    let s = site(a, c);
+    let face = films::face(e, s, a.doc.dragging(), a.doc.step()).unwrap_or_default();
+    if let Some(t) = films::trouble(e) {
+        note(ui, format!("It can't draw this picture: {t}"));
+    }
+    if let Some(t) = &face.note {
+        note(ui, t);
+    }
+    presets(a, ui, c, e, d);
+    let (mut group, mut open) = ("", true);
+    for p in d.params.iter().filter(|p| p.kind != PKind::None && !face.hide.contains(&p.k)) {
+        if p.group != group {
+            group = &p.group;
+            open = group.is_empty() || {
+                let id = ui.scope_id().with(("group", group));
+                let was = ui.data(|t| t.get_temp::<bool>(id)).unwrap_or(!p.more);
+                let r = ui.horizontal(|ui| {
+                    ui.set_min_height(23.0);
+                    let (r, _) = ui.allocate_exact_size(vec2(10.0, 18.0), Sense::hover());
+                    paint_icon(ui, if was { "down" } else { "right" }, r.center(), 8.0, DIM);
+                    ui.add(Label::new(RichText::new(group).color(INK)).selectable(false).sense(Sense::click()))
+                });
+                r.inner.widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, was, group));
+                let now = was ^ r.inner.clicked();
+                ui.data_mut(|t| t.insert_temp(id, now));
+                now
+            };
+        }
+        let moving = matches!(e.params.get(&p.k), Some(Value::P(v)) if v.animated());
+        if !open && !moving {
+            continue;
+        }
+        let other = face.opts.iter().find(|o| o.0 == p.k).map(|o| PDef { opts: o.1.clone(), ..p.clone() });
+        let p = other.as_ref().unwrap_or(p);
+        let r = ui.add_enabled_ui(!face.off.contains(&p.k), |ui| match p.kind {
+            PKind::Button => buttons(ui, |ui| {
+                if little(ui, &p.label) {
+                    films::press(e, &p.k, s);
+                }
+            }),
+            PKind::Curves => {
+                _ = note(ui, format!("{}: the app can't show the curves of a plug-in yet, so they stay as they are.", p.label))
+            }
+            PKind::Note => {
+                let t = words(e, p);
+                note(ui, if t.is_empty() { p.label.clone() } else { t });
+            }
+            _ => param(a, ui, c, e, p),
+        });
+        if !p.hint.is_empty() {
+            r.response.on_hover_text(&p.hint);
+        }
+    }
+    true
+}
+fn words(e: &Effect, p: &PDef) -> String {
+    if let Value::Text(t) = e.params.get(&p.k).cloned().unwrap_or_else(|| p.usual()) { t } else { String::new() }
+}
+/// Text that is only taken over when it is finished. Every letter could start a long piece of work in the plug-in.
+fn typed(ui: &mut Ui, e: &Effect, p: &PDef, w: f32) -> Option<String> {
+    let id = ui.scope_id().with((&e.id, &p.k, "typed"));
+    let now = words(e, p);
+    let mut t = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| now.clone());
+    let lines = p.kind == PKind::Lines;
+    let field = if lines { TextEdit::multiline(&mut t).desired_rows(3) } else { TextEdit::singleline(&mut t) };
+    let r = ui.add(field.desired_width(w).font(FontId::proportional(12.5)));
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, t));
+        return None;
+    }
+    ui.data_mut(|d| d.remove_temp::<String>(id));
+    (r.lost_focus() && t != now).then_some(t)
+}
+impl App {
+    /// Takes over what the plug-ins did since the last time.
+    pub fn watch_films(&mut self) {
+        if self.doc.dragging() {
+            // What a drag changes is only final at its end.
+            return;
+        }
+        for x in films::events() {
+            match x {
+                films::Event::Edits { id, label, edits } => {
+                    let of = |c: &Clip| c.effects.iter().any(|e| e.id == id);
+                    // The clip may be in another sequence, when that one was opened in the meantime.
+                    let f = |p: &mut Project| {
+                        for s in p.sequences.values_mut().filter(|s| s.clips().any(|c| of(c))) {
+                            for t in Arc::make_mut(s).tracks.iter_mut().filter(|t| t.clips.iter().any(|c| of(c))) {
+                                for c in Arc::make_mut(t).clips.iter_mut().filter(|c| of(c)) {
+                                    for e in Arc::make_mut(c).effects.iter_mut().filter(|e| e.id == id) {
+                                        let was = e.params.clone();
+                                        for (k, v) in &edits {
+                                            e.params.insert(k.clone(), v.clone());
+                                        }
+                                        films::applied(&id, &was, &e.params);
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    // It belongs to the change that made the plug-in do this.
+                    if !label.is_some_and(|l| self.doc.amend(&l, &l, f)) {
+                        self.doc.edit("Change plug-in", false, f);
+                    }
+                }
+                films::Event::Says(name, t, true) => self.error(format!("{name}: {t}")),
+                films::Event::Says(name, t, false) => self.say(format!("{name}: {t}")),
+                films::Event::Stopped(name) => {
+                    self.error(format!("The plug-in {name} stopped working, so its effect is off. Your project is not affected."));
+                }
+            }
+        }
     }
 }
 fn param(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, p: &PDef) {
@@ -150,6 +323,39 @@ fn param(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, e: &Effect, p: &PDef) {
                 set(a, Value::P((v as f64).into()));
             }
         }
+        PKind::Text => {
+            if let Some(t) = row(ui, &p.label, |ui| typed(ui, e, p, ui.available_width() - 4.0)) {
+                set(a, Value::Text(t));
+            }
+        }
+        PKind::Lines => {
+            ui.label(RichText::new(&p.label).color(DIM));
+            if let Some(t) = typed(ui, e, p, ui.available_width() - 4.0) {
+                set(a, Value::Text(t));
+            }
+        }
+        PKind::File | PKind::Folder => row(ui, &p.label, |ui| {
+            if little(ui, "Choose…") {
+                let (clip, id, k, label, folder) = (c.id.clone(), e.id.clone(), p.k.clone(), p.label.clone(), p.kind == PKind::Folder);
+                a.work.aside(
+                    move || {
+                        let d = rfd::FileDialog::new();
+                        if folder { d.ask_folder() } else { d.ask_file() }
+                    },
+                    move |a, f| {
+                        let Some(f) = f else { return };
+                        let v = Value::Text(f.to_string_lossy().into_owned());
+                        a.patch(&label, &[clip], false, |c| {
+                            c.effects.iter_mut().filter(|x| x.id == id).for_each(|x| _ = x.params.insert(k.clone(), v.clone()))
+                        });
+                    },
+                );
+            }
+            if let Some(t) = typed(ui, e, p, ui.available_width() - 4.0) {
+                set(a, Value::Text(t));
+            }
+        }),
+        PKind::Button | PKind::Note | PKind::Curves | PKind::None => {}
     }
 }
 pub fn usual_num(p: &PDef) -> Option<f64> {
@@ -481,6 +687,8 @@ mod tests {
                         PKind::Select => assert!(n < p.opts.len() as f64, "{} {}: {k} {n}", d.kind, q.name),
                         PKind::Color => assert!(matches!(v.value(), Value::Text(_)), "{} {}: {k}", d.kind, q.name),
                         PKind::Bool => {}
+                        // Only plug-ins have the other kinds.
+                        _ => panic!("{} {}: {k}", d.kind, q.name),
                     }
                 }
                 let mut e = looks::new_effect(&d.kind);

@@ -221,10 +221,12 @@ impl App {
             c.effects.iter_mut().filter(|e| is(&e.mask)).for_each(|e| e.mask = None);
             if let Some(g) = &mut c.grade {
                 let g = Arc::make_mut(g);
-                if is(&g.mask) {
-                    g.mask = None;
+                for n in &mut g.nodes {
+                    if is(&n.mask) {
+                        n.mask = None;
+                    }
+                    n.secondaries.iter_mut().filter(|s| is(&s.mask)).for_each(|s| (s.mask, s.use_mask) = (None, false));
                 }
-                g.secondaries.iter_mut().filter(|s| is(&s.mask)).for_each(|s| (s.mask, s.use_mask) = (None, false));
             }
             if let Some(f) = c.erase.as_mut().and_then(|e| e.from.as_mut()) {
                 f.retain(|x| x != mask);
@@ -264,8 +266,11 @@ impl App {
             if matches!(what, Use::Color | Use::ColorOut) {
                 let g = Arc::make_mut(c.grade.get_or_insert_default());
                 g.enabled = true;
-                g.mask = Some(mask.clone());
-                g.mask_invert = what == Use::ColorOut;
+                // A grade that is there already stays, and the mask gets a node of its own.
+                let id = g.near(None).id.clone();
+                let id = if g.node(&id).is_some_and(|n| n.idle()) { id } else { g.add_after(&g.out.clone()) };
+                let n = g.node_mut(&id).unwrap();
+                (n.mask, n.mask_invert, n.enabled) = (Some(mask.clone()), what == Use::ColorOut, true);
                 return;
             }
             let (kind, k, v) = match what {

@@ -380,6 +380,10 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
         let (n, wrong) = speeds(&progs, footage, dir)?;
         check("Changed speeds show the right frames", wrong.is_empty(), if wrong.is_empty() { format!("{n} frames") } else { wrong });
     }
+    if quick {
+        let r = crate::motion::test(dir)?;
+        check("Steadies 10-bit footage and adds frames", r.0, r.1);
+    }
     // Canceling leaves nothing behind.
     let j = Job::default();
     j.cancel.store(true, std::sync::atomic::Ordering::Relaxed);

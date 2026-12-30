@@ -12,6 +12,9 @@ mod dsp;
 mod erase;
 mod export;
 mod feed;
+mod filmhost;
+mod films;
+mod filmtest;
 mod fonts;
 mod frames;
 mod glsl;
@@ -25,12 +28,18 @@ mod media;
 mod mixer;
 mod model;
 mod models;
+mod motion;
+mod nodes;
+mod ofx;
 mod ops;
 mod pack;
 mod paint;
 mod perf;
 mod plan;
 mod player;
+mod plughost;
+mod plugs;
+mod plugtest;
 mod prefs;
 mod previews;
 mod record;
@@ -44,6 +53,7 @@ mod stretch;
 mod time;
 mod ui;
 mod vision;
+mod vst;
 mod work;
 mod xmeml;
 
@@ -69,6 +79,20 @@ fn note_mistakes() {
     }));
 }
 
+/// A helper that crashes has to be gone at once, because the editor waits for it. Windows would first keep it for a report,
+/// or show a message about a missing file.
+fn crash_at_once() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::{Diagnostics::Debug::*, Threading::*};
+        unsafe extern "system" fn gone(_: *const EXCEPTION_POINTERS) -> i32 {
+            unsafe { TerminateProcess(GetCurrentProcess(), 3) };
+            0
+        }
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+        SetUnhandledExceptionFilter(Some(gone));
+    }
+}
 fn main() {
     let started = std::time::Instant::now();
     note_mistakes();
@@ -78,8 +102,18 @@ fn main() {
     // Microsoft's AI engine reports to Microsoft unless this is set before it starts. The app sends nothing.
     unsafe { std::env::set_var("ORT_DISABLE_TELEMETRY", "1") };
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| ["--helper", "--plugins", "--video-plugins", "--plugin-scan"].contains(&a.as_str())) {
+        crash_at_once();
+    }
     if args.first().is_some_and(|a| a == "--helper") {
         return ai::helper();
+    }
+    // The process that runs plug-ins, and the one that looks what a file offers.
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("--plugins"), Some(f)) => return plughost::host(f),
+        (Some("--video-plugins"), Some(f)) => return filmhost::host(f),
+        (Some("--plugin-scan"), Some(f)) => return plughost::scan(f),
+        _ => {}
     }
     let tmp = std::env::temp_dir();
     let r = match args.first().map(String::as_str) {
@@ -88,6 +122,18 @@ fn main() {
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),
         // --ai film voice: runs every AI tool once.
         Some("--ai") => bench::ai(&args[1], &args[2], &tmp),
+        // --motion test: the self-test for these alone.
+        Some("--motion") if args[1] == "test" => motion::test(&tmp).map(|r| println!("{r:?}")),
+        // --motion file result steady|60: steadies a file, or gives it more frames.
+        Some("--motion") => media::probe(&args[1]).and_then(|m| {
+            let t = work::Task::new("motion", "", None);
+            match args[3].parse::<f64>() {
+                Ok(fps) => motion::smooth(&m, &args[2], 0.0, m.duration, fps, &t),
+                Err(_) => motion::stabilize(&m, &args[2], 18, true, &t),
+            }
+        }),
+        // --plugin-test folder: tries the plug-ins of a folder.
+        Some("--plugin-test") => plugtest::run(&args[1]),
         // --record folder: records two seconds of the screen in every way there is.
         Some("--record") => record::test(args[1].as_ref()),
         // --frames project.mppro folder step: saves every step-th frame as a picture, to compare with other versions.

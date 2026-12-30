@@ -1,5 +1,5 @@
 # Privacy
-Your footage, projects and voice stay on your PC. There's no account, no tracking and no usage reporting.
+Your footage, projects and voice stay on your PC. There's no account, no tracking and no usage reporting. Plug-ins that you add come from other makers, and follow their rules.
 
 ## What runs on your computer
 

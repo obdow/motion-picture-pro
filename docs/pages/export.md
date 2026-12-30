@@ -49,7 +49,7 @@ Exports wait in the queue on the right and run in the background, so you can kee
 An export can't look better than its source. Start with the best original you have, and avoid exporting a file that has already been exported.
 
 :::note
-{u:Lossless archive} stores the finished picture in 10-bit color with nothing lost to compression. {u:PNG images, 16-bit} files hold about 12 bits of real precision. Clips you've stabilized or given smooth slow motion are processed in 8-bit.
+{u:Lossless archive} stores the finished picture in 10-bit color with nothing lost to compression. {u:PNG images, 16-bit} files hold about 12 bits of real precision. Stabilized clips and smooth slow motion keep the depth of your footage.
 :::
 
 ## Export in HDR

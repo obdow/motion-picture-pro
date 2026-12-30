@@ -362,8 +362,10 @@ fn picture(t: &Template) -> Option<Arc<Media>> {
     Some(Arc::new(Media { id: format!("template {}", t.id).as_str().into(), ..m }))
 }
 fn luts_of<'a>(p: &Project, clips: impl Iterator<Item = &'a Clip>, media: &[Media]) -> Vec<Lut> {
-    let ids: indexmap::IndexSet<Id> =
-        clips.filter_map(|c| c.grade.as_ref()?.lut.clone()).chain(media.iter().filter_map(|m| m.input_lut.clone())).collect();
+    let ids: indexmap::IndexSet<Id> = clips
+        .flat_map(|c| c.grade.iter().flat_map(|g| g.luts()).cloned())
+        .chain(media.iter().filter_map(|m| m.input_lut.clone()))
+        .collect();
     ids.iter().filter_map(|i| Some((**p.luts.get(i)?).clone())).collect()
 }
 fn pack_clips(p: &Project, s: &Sequence, sel: &HashSet<Id>, t: &mut Template) -> Res<()> {

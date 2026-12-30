@@ -37,7 +37,7 @@ fn fresh_id() -> egui::Id {
     egui::Id::unique("dialog opened")
 }
 /// Puts the cursor into the first field when a dialog opens, with everything marked.
-fn first(r: Response) -> Response {
+pub fn first(r: Response) -> Response {
     if r.ctx.data(|d| d.get_temp::<bool>(fresh_id())).unwrap_or(false) {
         r.request_focus();
         if let Some(mut s) = egui::text_edit::TextEditState::load(&r.ctx, r.id) {
@@ -739,6 +739,7 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             return (!o.close).then_some(Dialog::Report { title, lines, skip_title, skip, show });
         }
         Dialog::Shortcuts { find, wait } => return keys(a, ctx, find, wait),
+        Dialog::Plugins(s) => return super::plugins::shop(a, ctx, s).map(Dialog::Plugins),
         Dialog::Prefs { cache } => return settings(a, ctx, cache),
         Dialog::History => {
             let mut go: Option<i64> = None;

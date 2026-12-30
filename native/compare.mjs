@@ -82,6 +82,12 @@ function cases(base, M, hdr) {
   g1.curves = { ...g1.curves, m: [[0, 0.05], [0.3, 0.2], [0.7, 0.85], [1, 1]], r: [[0, 0], [0.5, 0.6], [1, 1]], hueSat: [[0.1, 0.9], [0.5, 0.2]], hueHue: [[0.3, 0.7]], lumSat: [[0, 0.2], [1, 0.7]] };
   add('curves', [clip(A, { grade: g1 })]);
   add('secondaries', [clip(A, { masks: [m1], grade: { ...g0, secondaries: [sec({ exposure: 1, hueShift: 90 }), sec({ useMask: true, mask: m1.id, hueW: 180, satLo: 0, saturation: 0 }), sec({ invert: true, temp: 60, contrast: 50 })] } })]);
+  const node = (id, from, more) => ({ id, from: from.map((n) => (typeof n === 'object' && n ? n : { node: n })), ...more });
+  const two = [node('a', [null], g0), node('b', [null], { primary: { exposure: 0.6 }, mask: m1.id }), node('c', [null], { secondaries: [sec({ exposure: 1, hueShift: 90 })] })];
+  const nodes = (n, l, out, masks = [m1]) => add('nodes ' + n, [clip(A, { masks, grade: { nodes: l, out } })]);
+  nodes('in a row', [two[0], { ...two[1], from: [{ node: 'a' }] }], 'b');
+  nodes('side by side', [...two, node('j', ['a', 'b', 'c'], { kind: 'together' })], 'j');
+  nodes('layers', [...two, node('j', ['a', 'b', { node: 'c', blend: 'screen', mix: 60 }], { kind: 'layers' })], 'j');
   add('lut', [clip(A, { grade: { ...looks.looks.grades[0].grade, lut: 'L1', lutMix: 80 } })]);
   add('input lut', [clip('lut')]);
   for (const t of looks.looks.titles) add('title ' + t.name, [clip(B)], [other('text', { text: t.text })]);

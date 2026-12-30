@@ -72,6 +72,22 @@ pub fn still(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, to: &str) 
 pub fn pixels(progs: Arc<Programs>, p: &Project, s: &Sequence, f: i64, w: u32, h: u32) -> Res<Vec<u8>> {
     Ok(several(progs, p, s, &[f], w, h)?.remove(0))
 }
+/// The same moment of several versions of a sequence. The footage is read once.
+pub fn versions(progs: Arc<Programs>, p: &Project, l: &[Sequence], f: i64, w: u32, h: u32) -> Res<Vec<Vec<u8>>> {
+    let gpu = progs.gpu.clone();
+    let mut c = Compositor::new(progs);
+    let mut feed = Feeder::new(8);
+    let t = gpu.target(w, h, SCREEN);
+    let mut out = vec![];
+    for s in l {
+        let get = feed.get(&p.needs(s, f, Which::All), &FeedOpts::default());
+        let pic = c.frame(p, s, f, w, h, &get, &Opts::default(), Which::All);
+        c.finish(&pic, &t, "#000000", s.hdr, false);
+        c.submit();
+        out.push(gpu.read(&t));
+    }
+    Ok(out)
+}
 pub fn several(progs: Arc<Programs>, p: &Project, s: &Sequence, l: &[i64], w: u32, h: u32) -> Res<Vec<Vec<u8>>> {
     let gpu = progs.gpu.clone();
     let mut c = Compositor::new(progs);

@@ -23,8 +23,12 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | --- | --- |
 | `model.rs`, `time.rs`, `ops.rs`, `doc.rs` | Project, edit operations, undo |
 | `media.rs`, `feed.rs`, `derive.rs`, `library.rs` | Import, decoding, proxies |
+| `motion.rs` | Steady footage, and frames in between for slow motion |
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
+| `nodes.rs` | How the nodes of a grade are joined |
 | `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
+| `plugs.rs`, `plughost.rs`, `vst.rs` | Sound plug-ins: the editor's side, the process that runs them, and VST3 itself |
+| `films.rs`, `filmhost.rs`, `ofx.rs` | Video plug-ins, in the same three parts. `ofx.rs` is OpenFX itself |
 | `export.rs`, `settings.rs` | Export |
 | `ai.rs`, `vision.rs`, `erase.rs`, `speech.rs` | AI tools, run in processes of their own |
 | `smart.rs`, `masks.rs`, `captions.rs`, `hear.rs`, `record.rs`, `share.rs`, `xmeml.rs` | The larger tools |

@@ -1,0 +1,21 @@
+# A small VST3 plug-in that only the tests use: it changes the volume, delays by 100 samples, and can crash or hang on request.
+[package]
+name = "testplug"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vst3 = "0.3.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+
+[profile.release]
+strip = true
+panic = "abort"
+
+[workspace]

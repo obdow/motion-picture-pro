@@ -131,6 +131,22 @@ impl Gpu {
             view_formats: &[],
         })
     }
+    /// A picture that comes from normal memory.
+    pub fn loaded(&self, w: u32, h: u32, format: TextureFormat, data: &[u8], row: u32) -> Texture {
+        let t = self.device.create_texture(&TextureDescriptor {
+            label: Some("plug-in"),
+            size: Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let l = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None };
+        self.queue.write_texture(t.as_image_copy(), data, l, t.size());
+        t
+    }
     pub fn uniform<T: bytemuck::Pod>(&self, v: &T) -> Buffer {
         let b = self.device.create_buffer(&BufferDescriptor {
             label: None,

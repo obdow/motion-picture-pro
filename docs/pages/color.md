@@ -52,9 +52,41 @@ To affect only one area, add a [mask](#masks) to the clip and choose it beside {
 
 To grade one area, such as a face or the sky, set {u:Only change} at the top of {u:Adjust} to a mask.
 
+## Build a grade from several nodes
+
+A node is one complete set of color controls. A normal grade has a single node, and you never have to think about it. With several nodes you can keep steps apart: one balances the shot, one makes the look, one brightens a face.
+
+![The nodes beside the picture](shot:nodes)
+
+Press {u:Nodes} at the top of the color controls, or {k:nodes}, to see them as boxes with lines. The picture runs from {u:Clip} on the left to {u:Result} on the right. Click a node, and all color controls work on it.
+
+| Add | Shortcut | What it does |
+| --- | --- | --- |
+| {u:Add node after} | {k:nodeAfter} | Works on the result of the chosen node |
+| {u:Add node before} | {k:nodeBefore} | Works first, and the chosen node gets its result |
+| {u:Add node side by side} | {k:nodeBeside} | Both get the same picture, and their changes are added up. Neither disturbs the other |
+| {u:Add layer node} | {k:nodeLayer} | Lies on top of the chosen node. It covers only what it changes |
+
+**Side by side** suits several corrections of one picture, such as one for the sky and one for the skin. **Layers** suit an area that should escape the look below: take the color out of everything, then add a layer that selects the skin and leaves it as it was filmed.
+
+A new layer changes nothing until you use its controls. It then covers the whole picture, unless you set {u:Only change} to a mask or use only {u:Color selections}. Click the box named {u:Layers} to change the order, the {u:Blend mode} and the {u:Strength} of each layer.
+
+**With the mouse**
+
+- Drag from the point on the right of a node to another node to join them.
+- Drag a line away from the left of a node to remove it, or drop it on another one.
+- Right-click a line and choose {u:Add a node here}.
+- Drag a node to move it. {u:Arrange} puts all of them in order again.
+- Turn the mouse wheel to zoom, and drag the background to move around. {u:Fit} shows everything.
+- Double-click a node to give it a name.
+- Right-click a node to turn it off, copy it, or make it the result. {k:nodeOn} also turns it off, which shows quickly what it does.
+- Press Delete to remove the chosen node. Click the timeline first if you mean the clip.
+
+{u:Strength} fades a node, and like most settings it can have [keyframes](#motion). The nodes can also have [a window of their own](#workspace--more-than-one-screen).
+
 ## Looks and LUTs
 
-- **Looks** on the left are starting points. Clicking one replaces the current grade.
+- **Looks** on the left are starting points. Clicking one replaces the current grade. Right-click one and choose {u:Add after the current grade} to keep what you have.
 - {u:Save current grade} keeps your own for this project. To use it in other projects, save it as a [template](#titles--save-your-own-templates).
 - {u:LUT} loads a `.cube` file. Lower {u:LUT strength} if it's too much.
 

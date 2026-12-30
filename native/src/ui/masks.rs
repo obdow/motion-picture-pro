@@ -68,10 +68,13 @@ fn used_by(c: &Clip, m: &Mask) -> String {
     if c.effects.iter().any(|e| is(&e.mask) || all(&e.mask) && !m.cuts()) {
         l.push("effect");
     }
-    if c.grade
-        .as_ref()
-        .is_some_and(|g| is(&g.mask) || g.secondaries.iter().any(|s| s.use_mask && (s.mask.is_none() || all(&s.mask) || is(&s.mask))))
-    {
+    if c.grade.as_ref().is_some_and(|g| {
+        g.nodes.iter().any(|n| {
+            is(&n.mask)
+                || all(&n.mask) && !m.cuts()
+                || n.secondaries.iter().any(|s| s.use_mask && (s.mask.is_none() || all(&s.mask) || is(&s.mask)))
+        })
+    }) {
         l.push("color");
     }
     if c.erase.as_ref().and_then(|e| e.from.as_ref()).is_some_and(|f| f.contains(&m.id)) {
