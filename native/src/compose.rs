@@ -1369,7 +1369,7 @@ impl Compositor {
                 let k = w as f64 / s.width as f64;
                 // The look only changes with the word that is spoken, unless it moves.
                 let word = words.iter().rposition(|w| sec >= w.t0 - 0.02).map_or(-1, |i| i as i64);
-                let still = style.anim == CaptionAnim::None || (sec > 0.2 && dur - sec > 0.13);
+                let still = !paint::caption_moves(style, words, sec, dur);
                 let sig = format!("{} {w} {word} {:?} {:?} {style:?}", if still { -1 } else { frame }, text.text, words);
                 let (sw, sh) = (s.width as f64, s.height as f64);
                 let mut pic = self.draw(&format!("{prefix}{}#cap", t.id), sig, w, h, |x| {

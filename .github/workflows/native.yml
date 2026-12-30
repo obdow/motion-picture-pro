@@ -38,7 +38,7 @@ jobs:
       - run: cd native && . ./env.sh linux && cargo test --locked
       - run: bash native/package.sh
       - uses: actions/upload-artifact@v4
-        with: { name: Motion-Picture-Pro-2-Setup, path: native/dist/*.exe, retention-days: 14, compression-level: 0 }
+        with: { name: Motion-Picture-Pro-Setup, path: native/dist/*.exe, retention-days: 14, compression-level: 0 }
   windows:
     name: Try it (Windows)
     needs: build
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: Motion-Picture-Pro-2-Setup, path: setup }
+        with: { name: Motion-Picture-Pro-Setup, path: setup }
       - run: node build/get-assets.mjs media
         shell: bash
       - run: native/test-windows.ps1
@@ -63,5 +63,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: Motion-Picture-Pro-2-Setup, path: setup }
+        with: { name: Motion-Picture-Pro-Setup, path: setup }
       - run: bash native/release.sh setup/*.exe

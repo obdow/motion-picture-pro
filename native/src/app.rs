@@ -12,7 +12,7 @@ use crate::prefs::{self, Prefs, Saved};
 use crate::previews::Previews;
 use crate::smart::{Follow, Pace};
 use crate::work::Work;
-use eframe::egui::{self, ViewportCommand};
+use eframe::egui::{self, ViewportCommand, ViewportId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -237,6 +237,7 @@ pub struct App {
     pub doc: Doc,
     pub ui: Ui,
     pub prefs: Prefs,
+    pub win: crate::ui::windows::Windows,
     pub work: Work,
     pub status: HashMap<Id, Status>,
     pub thumbs: Thumbs,
@@ -290,6 +291,7 @@ impl App {
         program.set_volume(prefs.volume);
         let mut a = App {
             ui: Ui::default(),
+            win: crate::ui::windows::Windows::new(cc),
             work: Work::new(ctx.clone()),
             status: HashMap::new(),
             thumbs: Thumbs::new(&ctx),
@@ -443,11 +445,8 @@ impl App {
     }
     /// The guide is a set of pages next to the app. They open in the browser.
     pub fn open_guide(&mut self, page: &str) {
-        let page = if page.is_empty() { "index" } else { page };
-        let f = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(format!("guide/{page}.html"))));
-        match f.filter(|f| f.exists()) {
-            Some(f) => open_path(&f.to_string_lossy()),
-            None => self.error("The guide was not found. Installing the app again brings it back."),
+        if !show_guide(page) {
+            self.error("The guide was not found. Installing the app again brings it back.");
         }
     }
 
@@ -609,7 +608,7 @@ impl App {
         }
         self.guard(|a| {
             a.closing = true;
-            a.ctx.send_viewport_cmd(ViewportCommand::Close);
+            a.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
         });
     }
     fn watch_window(&mut self) {
@@ -618,10 +617,7 @@ impl App {
             self.ctx.send_viewport_cmd(ViewportCommand::Title(t.clone()));
             self.title = t;
         }
-        let (close, max, rect) = self.ctx.input(|i| {
-            let v = i.viewport();
-            (v.close_requested(), v.maximized.unwrap_or(false), v.inner_rect)
-        });
+        let close = self.ctx.input(|i| i.viewport().close_requested());
         if close && !self.closing {
             if (self.doc.dirty || self.exports.busy() || self.recorder.busy()) && self.probe.is_none() {
                 self.ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -631,9 +627,8 @@ impl App {
             }
         }
         if close && self.closing {
-            self.prefs.maximized = max;
-            if let Some(r) = rect.filter(|_| !max) {
-                self.prefs.window = Some([r.min.x, r.min.y, r.width(), r.height()]);
+            if let Some((at, max)) = crate::ui::windows::main_place(self, &self.ctx) {
+                (self.prefs.window, self.prefs.maximized) = (Some(at), max);
             }
             if self.probe.is_none() {
                 self.prefs.save();
@@ -698,12 +693,34 @@ impl eframe::App for App {
 }
 
 // ---- helpers for Windows -------------------------------------------------------------
-/// Opens a file or folder with the program that Windows uses for it.
+/// Opens a page of the guide in the browser. Says no when it is missing.
+pub fn show_guide(page: &str) -> bool {
+    let page = if page.is_empty() { "index" } else { page };
+    let f = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("guide").join(format!("{page}.html"))));
+    let f = f.filter(|f| f.exists());
+    if let Some(f) = &f {
+        open_path(&f.to_string_lossy());
+    }
+    f.is_some()
+}
+/// Windows' own programs take a path with a slash for something else, and open the wrong folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn for_windows(path: &str) -> String {
+    path.replace('/', "\\")
+}
+/// Opens a file or folder with the program that is set for it.
 pub fn open_path(path: &str) {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        _ = std::process::Command::new("explorer").raw_arg(format!("\"{path}\"")).spawn();
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (verb, file) = (wide("open"), wide(&for_windows(path)));
+        // This can take a moment, and the window should not wait for it.
+        std::thread::spawn(move || unsafe {
+            let none = std::ptr::null();
+            let r = ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), none, none, SW_SHOWNORMAL);
+            println!("Windows answered {} when it was asked to open a file", r as isize);
+        });
     }
     #[cfg(not(windows))]
     {
@@ -714,7 +731,7 @@ pub fn show_in_folder(path: &str) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn();
+        _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", for_windows(path))).spawn();
     }
     #[cfg(not(windows))]
     if let Some(d) = std::path::Path::new(path).parent() {
@@ -762,7 +779,11 @@ pub struct Probe {
 impl App {
     fn run_probe(&mut self) {
         let Some(mut p) = self.probe.take() else { return };
-        self.ctx.request_repaint_after_secs(if p.step == 5 { 6.0 } else { 0.05 });
+        self.ctx.request_repaint_after_secs(match p.step {
+            5 => 6.0,
+            8 => 5.0,
+            _ => 0.05,
+        });
         let t = *p.since.get_or_insert_with(Instant::now);
         let secs = t.elapsed().as_secs_f64();
         let next = |p: &mut Probe| (p.step, p.since) = (p.step + 1, None);
@@ -841,9 +862,38 @@ impl App {
                 if drawn > 10 {
                     p.lines.push("FAILED: the app draws although nothing happens".into());
                 }
-                p.step = 9;
+                // The same with more windows: two panels and the picture on a whole screen.
+                self.win.try_out(&mut self.prefs, true);
+                self.seek(0);
+                self.play(1.0);
+                p.drawn = self.win.drawn;
+                next(&mut p);
             }
-            9 => {
+            6 if secs > 5.0 => {
+                let (n, of, own) = (self.win.drawn - p.drawn, self.win.count(), self.win.owned());
+                let ok = n >= 9 && of == 3 && own.is_none_or(|n| n == 3) && self.playhead() > 60;
+                p.lines.push(format!(
+                    "{}: {of} more windows, drawn {n} times, {own:?} belong to the main one, at frame {}",
+                    if ok { "OK" } else { "FAILED" },
+                    self.playhead()
+                ));
+                self.pause();
+                next(&mut p);
+            }
+            7 if secs > 7.0 => {
+                p.drawn = self.win.drawn;
+                (p.step, p.since) = (8, None);
+            }
+            8 if secs > 5.0 => {
+                let n = (self.win.drawn - p.drawn) / 3;
+                p.lines.push(format!("{}: with more windows, doing nothing draws {n} times", if n <= 10 { "OK" } else { "FAILED" }));
+                self.win.try_out(&mut self.prefs, false);
+                (p.step, p.since) = (9, None);
+            }
+            9 if secs > 1.0 => {
+                if self.win.count() > 0 {
+                    p.lines.push("FAILED: the other windows stay open".into());
+                }
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {
                     p.lines.push("ALL PASSED".into());
                 }
@@ -874,7 +924,7 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         .with_icon(logo())
         .with_min_inner_size([980.0, 600.0])
         .with_inner_size([1440.0, 860.0]);
-    if let Some([x, y, w, h]) = p.window.filter(|w| w[2] > 400.0 && w[3] > 300.0 && w[0] > -100.0 && w[1] > -100.0) {
+    if let Some([x, y, w, h]) = p.window.filter(|w| w[2] > 400.0 && w[3] > 300.0) {
         v = v.with_inner_size([w, h]).with_position([x, y]);
     }
     if p.maximized {
@@ -885,6 +935,6 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         wgpu_options: WgpuConfiguration { wgpu_setup: setup.into(), ..Default::default() },
         ..Default::default()
     };
-    eframe::run_native("Motion Picture Pro 2", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
+    eframe::run_native("Motion Picture Pro", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
         .map_err(|e| e.to_string())
 }

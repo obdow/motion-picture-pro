@@ -10,7 +10,7 @@ while todo:  # what is built in, without the tools used for building
     used.add(i)
     todo += [d['pkg'] for d in node[i]['deps'] if any(k['kind'] is None for k in d['dep_kinds'])]
 bad = []; texts = {}
-print('Motion Picture Pro 2 is licensed under GPL-3.0-or-later.\nFFmpeg (GPL-3.0) comes from https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org\nIt also contains these libraries:\n')
+print('Motion Picture Pro is licensed under GPL-3.0-or-later.\nFFmpeg (GPL-3.0) comes from https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org\nIt also contains these libraries:\n')
 for p in sorted((p for p in m['packages'] if p['id'] in used and p['source']), key=lambda p: p['name']):
     l = p['license'] or '?'
     # "A OR B" is fine when one of them is. "A AND B" needs both.

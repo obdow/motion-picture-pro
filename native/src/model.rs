@@ -869,7 +869,7 @@ impl Default for ShapeProps {
     }
 }
 names!(Highlight { None = "none", Color = "color", Box = "box", Scale = "scale" });
-names!(CaptionAnim { None = "none", Pop = "pop", Fade = "fade" });
+names!(CaptionAnim { None = "none", Pop = "pop", Fade = "fade", Slide = "slide", Bounce = "bounce" });
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CaptionStyle {
@@ -880,6 +880,9 @@ pub struct CaptionStyle {
     pub anim: CaptionAnim,
     pub pos_y: f64,
     pub word_by_word: bool,
+    /// Color, size and box go over from word to word, and entrances are softer. Styles from before 2.0 don't say this
+    /// and keep changing at once.
+    pub smooth: bool,
 }
 impl Default for CaptionStyle {
     fn default() -> Self {
@@ -890,6 +893,7 @@ impl Default for CaptionStyle {
             anim: CaptionAnim::None,
             pos_y: 84.0,
             word_by_word: false,
+            smooth: false,
         }
     }
 }

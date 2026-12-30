@@ -1863,6 +1863,7 @@ dependencies = [
  "ort",
  "png",
  "pollster",
+ "raw-window-handle",
  "rfd",
  "roxmltree",
  "rtrb",

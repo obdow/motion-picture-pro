@@ -1,16 +1,18 @@
-; Installs version 2 beside version 1.4, for one user, without administrator rights. package.sh runs this.
+; Installs the app for one user, without administrator rights. package.sh runs this.
+; It replaces version 1, which has the same name, and the first betas of version 2, which were called "Motion Picture Pro".
+; Projects, settings and caches are never touched.
 Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
-!define APP "Motion Picture Pro 2"
-!define EXE "Motion Picture Pro 2.exe"
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MotionPicturePro2"
-!define PROG "MotionPicturePro2.Project"
+!define APP "Motion Picture Pro"
+!define EXE "Motion Picture Pro.exe"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MotionPicturePro"
+!define PROG "MotionPicturePro.Project"
 Name "${APP}"
 OutFile "${OUT}"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\Motion Picture Pro 2"
-InstallDirRegKey HKCU "Software\Motion Picture Pro 2" "InstallDir"
+InstallDir "$LOCALAPPDATA\Programs\Motion Picture Pro"
+InstallDirRegKey HKCU "Software\Motion Picture Pro" "InstallDir"
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
@@ -45,19 +47,37 @@ VIAddVersionKey LegalCopyright "Motion Picture Pro contributors, GPL-3.0-or-late
   FileClose $0
   closed:
 !macroend
+; Runs the uninstaller of an older copy. NAME is its folder in the registry, FILE is only there in that older copy.
+!macro Replace NAME FILE ID
+  ReadRegStr $R0 HKCU "Software\${NAME}" "InstallDir"
+  StrCmp $R0 "" gone${ID}
+  IfFileExists "$R0\${FILE}" 0 gone${ID}
+  IfFileExists "$R0\Uninstall.exe" 0 gone${ID}
+  again${ID}:
+  DetailPrint "Removing the earlier version"
+  ExecWait '"$R0\Uninstall.exe" /S _?=$R0'
+  IfFileExists "$R0\${FILE}" 0 clean${ID}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "The earlier version of ${APP} is open. Save your work, close it, then choose Retry." /SD IDCANCEL IDRETRY again${ID}
+  Abort
+  clean${ID}:
+  Delete "$R0\Uninstall.exe"
+  RMDir "$R0"
+  gone${ID}:
+!macroend
 Section
   !insertmacro WaitClosed
+  !insertmacro Replace "Motion Picture Pro 2" "Motion Picture Pro 2.exe" beta
+  !insertmacro Replace "Motion Picture Pro" "resources\app.asar" one
   SetOutPath "$INSTDIR"
   File /r "${FILES}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
   CreateShortCut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}"
-  WriteRegStr HKCU "Software\Motion Picture Pro 2" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Motion Picture Pro" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Classes\${PROG}" "" "Motion Picture Pro project"
   WriteRegStr HKCU "Software\Classes\${PROG}\DefaultIcon" "" "$INSTDIR\${EXE},0"
   WriteRegStr HKCU "Software\Classes\${PROG}\shell\open" "FriendlyAppName" "${APP}"
   WriteRegStr HKCU "Software\Classes\${PROG}\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
-  ; Projects keep opening in version 1.4 when it is installed. Version 2 is offered under "Open with".
   WriteRegStr HKCU "Software\Classes\.mppro\OpenWithProgids" "${PROG}" ""
   WriteRegStr HKCU "Software\Classes\.rwproj\OpenWithProgids" "${PROG}" ""
   ReadRegStr $0 HKCU "Software\Classes\.mppro" ""
@@ -99,6 +119,6 @@ Section "Uninstall"
   !insertmacro Forget ".rwproj"
   DeleteRegKey HKCU "Software\Classes\${PROG}"
   DeleteRegKey HKCU "${KEY}"
-  DeleteRegKey HKCU "Software\Motion Picture Pro 2"
+  DeleteRegKey HKCU "Software\Motion Picture Pro"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd

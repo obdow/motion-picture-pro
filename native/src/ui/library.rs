@@ -258,11 +258,11 @@ fn folders(a: &mut App, ui: &mut Ui, p: &Arc<Project>) {
         }
         // The mouse button belongs to the clip that is being dragged, so only the place counts.
         if matches!(a.ui.dnd, Some(Dnd::Media(_)))
-            && let Some(at) = ui.input(|i| i.pointer.latest_pos())
+            && let Some(at) = super::windows::carried_to(a, ui)
             && r.rect.contains(at)
         {
             ui.painter().rect_stroke(r.rect, 3.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
-            if ui.input(|i| i.pointer.primary_released())
+            if super::windows::let_go(a, ui)
                 && let Some(Dnd::Media(l)) = a.ui.dnd.take()
             {
                 to_folder(a, &l, b);

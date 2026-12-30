@@ -821,6 +821,188 @@ pub fn title(px: &mut PixmapMut, t: &TextProps, sw: f64, sh: f64, k: f64, f: f64
     }
     each(&all.map(|i| vec![Ink::Fill(&fills[i])]).collect::<Vec<_>>(), None);
 }
+/// A movement takes this long, in seconds: the entrance, the way out, and going over to the next word.
+const ENTER: f64 = 0.34;
+const LEAVE: f64 = 0.12;
+const TURN: f64 = 0.16;
+/// Words light up a little early, so that the light is there when the word is heard.
+const EARLY: f64 = 0.06;
+/// Whether a caption looks different in the next frame.
+pub fn caption_moves(c: &CaptionStyle, words: &[crate::model::Word], sec: f64, dur: f64) -> bool {
+    if !c.smooth {
+        return c.anim != CaptionAnim::None && (sec <= 0.2 || dur - sec <= 0.13);
+    }
+    let turns = || words.iter().any(|w| (-0.02..ENTER + 0.05).contains(&(sec - w.t0 + EARLY)));
+    let late = if c.anim == CaptionAnim::Bounce { words.len() as f64 * 0.04 } else { 0.0 };
+    c.anim != CaptionAnim::None && (sec < ENTER + late + 0.05 || dur - sec < LEAVE + 0.05)
+        || (c.word_by_word || c.highlight != Highlight::None) && turns()
+}
+fn soft(p: f64) -> f32 {
+    let p = p.clamp(0.0, 1.0) as f32;
+    p * p * (3.0 - 2.0 * p)
+}
+fn slow_down(p: f64) -> f32 {
+    1.0 - (1.0 - p.clamp(0.0, 1.0) as f32).powi(4)
+}
+/// A caption whose words go over into each other.
+#[allow(clippy::too_many_arguments)]
+fn lively(
+    px: &mut PixmapMut,
+    c: &CaptionStyle,
+    l: &Layout,
+    ws: Option<&[&crate::model::Word]>,
+    at: &dyn Fn(f32) -> f32,
+    top: f32,
+    cx: f32,
+    k: f32,
+    sec: f64,
+    dur: f64,
+) {
+    let s = &c.text;
+    let sz = s.size as f32 * k;
+    let count = l.lines.iter().map(|q| q.words.len()).sum::<usize>().max(1);
+    // When the words come in one after another
+    let step = 0.04f64.min(dur * 0.3 / count as f64);
+    let start = |i: usize| ws.and_then(|w| w.get(i)).map_or(f64::MAX, |w| w.t0 - EARLY);
+    // Short captions move faster.
+    let enter = ENTER.min(dur * 0.5).max(0.01);
+    let leave = if c.anim == CaptionAnim::None { 0.0 } else { LEAVE.min(dur * 0.25) };
+    let gone = if leave > 0.0 { 1.0 - soft((dur - sec) / leave) } else { 0.0 };
+    let (mut zoom, mut alpha, mut dy) = (1.0 - 0.04 * gone, 1.0 - gone, 0.0);
+    let p = sec / enter;
+    match c.anim {
+        CaptionAnim::Pop => {
+            zoom *= 0.8 + 0.2 * back(p.clamp(0.0, 1.0) as f32);
+            alpha *= soft(p * 2.5);
+        }
+        CaptionAnim::Slide => {
+            dy = (1.0 - slow_down(p)) * sz * 0.7;
+            alpha *= soft(p * 1.8);
+        }
+        CaptionAnim::Fade => alpha *= soft(p),
+        // Every word moves on its own, see below. The box behind them fades in.
+        CaptionAnim::Bounce | CaptionAnim::None => {}
+    }
+    if alpha <= 0.0 {
+        return;
+    }
+    let cy = top + l.h / 2.0;
+    let whole = Transform::from_translate(cx, cy + dy).pre_scale(zoom, zoom).pre_translate(-cx, -cy);
+    if s.boxed {
+        let p = s.box_pad as f32 * k;
+        let mut b = PathBuilder::new();
+        for q in l.lines.iter().filter(|q| q.w > 0.0) {
+            round_rect(&mut b, at(q.w) - p, top + q.y - p * 0.25, q.w + 2.0 * p, q.h + p * 0.5, s.box_radius as f32 * k);
+        }
+        let a = if c.anim == CaptionAnim::Bounce { alpha * soft(sec / enter * 2.0) } else { alpha };
+        if let Some(b) = b.finish() {
+            px.fill_path(&b, &solid(color(&s.box_color, s.box_opacity as f32 / 100.0 * a)), FillRule::Winding, whole, None);
+        }
+    }
+    /// One word: where it is, how visible, and how much it is lit.
+    struct Spoken<'a> {
+        w: &'a Word,
+        x: f32,
+        y: f32,
+        t: Transform,
+        alpha: f32,
+        lit: f32,
+    }
+    let mut all: Vec<Spoken> = vec![];
+    for q in &l.lines {
+        for w in &q.words {
+            let (x, y) = (at(q.w) + w.x, q.base(top));
+            let (mid, base) = (x + w.w / 2.0, y - sz * 0.35);
+            let (mut a, mut up, mut z) = (alpha, 0.0, 1.0);
+            if c.word_by_word && ws.is_some() {
+                let p = (sec - start(w.i)) / (enter * 0.7);
+                if p <= 0.0 {
+                    continue;
+                }
+                a *= soft(p * 2.0);
+                up = (1.0 - slow_down(p)) * sz * 0.3;
+                z = 0.88 + 0.12 * back(p.min(1.0) as f32);
+            } else if c.anim == CaptionAnim::Bounce {
+                let p = (sec - w.i as f64 * step) / enter;
+                if p <= 0.0 {
+                    continue;
+                }
+                a *= soft(p * 2.5);
+                up = (1.0 - back(p.min(1.0) as f32)) * sz * 0.8;
+            }
+            let (on, off) = (start(w.i), start(w.i + 1));
+            let (mut lit, mut grow) = (0.0, 0.0);
+            if ws.is_some() && c.highlight != Highlight::None {
+                let still = 1.0 - soft((sec - off) / (TURN * 1.3));
+                lit = soft((sec - on) / TURN) * still;
+                grow = if sec > on { back(((sec - on) / (TURN * 1.6)).min(1.0) as f32) * still } else { 0.0 };
+            }
+            if c.highlight == Highlight::Scale {
+                z *= 1.0 + 0.14 * grow;
+            }
+            let t = whole.pre_translate(mid, base + up).pre_scale(z, z).pre_translate(-mid, -base);
+            all.push(Spoken { w, x, y, t, alpha: a, lit });
+        }
+    }
+    if c.highlight == Highlight::Box
+        && let Some(i) = all.iter().rposition(|w| sec >= start(w.w.i))
+    {
+        let edge = |w: &Spoken| [w.x - sz * 0.16, w.y - sz * 0.88, w.w.w + sz * 0.32];
+        let (now, p) = (&all[i], (sec - start(all[i].w.i)) / TURN);
+        // It glides to the next word in a line. In a new line it opens up.
+        let old = i.checked_sub(1).map(|j| &all[j]).filter(|o| (o.y - now.y).abs() < 1.0);
+        let to = edge(now);
+        let (r, a, z) = match old.map(edge) {
+            Some(o) => (std::array::from_fn(|n| o[n] + (to[n] - o[n]) * slow_down(p)), 1.0, 1.0),
+            None => (to, soft(p * 1.5), 0.7 + 0.3 * slow_down(p)),
+        };
+        let mut b = PathBuilder::new();
+        round_rect(&mut b, r[0], r[1], r[2], sz * 1.14, sz * 0.18);
+        let (mx, my) = (r[0] + r[2] / 2.0, r[1] + sz * 0.57);
+        let t = now.t.pre_translate(mx, my).pre_scale(z, z).pre_translate(-mx, -my);
+        if let Some(b) = b.finish() {
+            px.fill_path(&b, &solid(color(&c.highlight_color, now.alpha * a)), FillRule::Winding, t, None);
+        }
+    }
+    if s.shadow > 0.0 {
+        let dark = Shader::SolidColor(color(&s.shadow_color, 1.0));
+        let d = Shadow { color: &s.shadow_color, sigma: s.shadow as f32 * k / 2.0, x: s.shadow_x as f32 * k, y: s.shadow_y as f32 * k };
+        for w in &all {
+            special(px, &w.w.runs[0].s, sz, w.x, w.y, w.t, &[Ink::Fill(&dark)], w.alpha, 0.0, Some(&d), None, None);
+        }
+    }
+    let edge = Ink::Stroke(color(&s.stroke_color, 1.0), s.stroke as f32 * 2.0 * k);
+    // Outlines first, so that none covers the letters next to it. A word that is half there is drawn in one piece,
+    // because its outline would show through.
+    for w in all.iter().filter(|w| s.stroke > 0.0 && w.alpha > 0.999) {
+        glyphs(px, &w.w.runs[0].s, sz, w.x, w.y, w.t, &edge, 1.0);
+    }
+    let (plain, bright) = (rgb(&s.color), rgb(&c.highlight_color));
+    let marks = matches!(c.highlight, Highlight::Color | Highlight::Scale);
+    for w in &all {
+        let m = if marks { w.lit } else { 0.0 };
+        let [r, g, b]: [u8; 3] = std::array::from_fn(|n| (plain[n] as f32 + (bright[n] as f32 - plain[n] as f32) * m).round() as u8);
+        let fill = Shader::SolidColor(Color::from_rgba8(r, g, b, 255));
+        if w.alpha > 0.999 {
+            glyphs(px, &w.w.runs[0].s, sz, w.x, w.y, w.t, &Ink::Fill(&fill), 1.0);
+        } else {
+            in_one_piece(px, &w.w.runs[0].s, sz, w.x, w.y, w.t, (s.stroke > 0.0).then_some(&edge), &Ink::Fill(&fill), w.alpha);
+        }
+    }
+}
+/// A word with its outline, partly transparent.
+#[allow(clippy::too_many_arguments)]
+fn in_one_piece(px: &mut PixmapMut, s: &Shaped, size: f32, x: f32, y: f32, t: Transform, edge: Option<&Ink>, fill: &Ink, alpha: f32) {
+    let wide = if let Some(Ink::Stroke(_, w)) = edge { *w } else { 0.0 };
+    let Some(r) = area(px, s, size, x, y, t, wide + 2.0) else { return };
+    let Some(mut l) = Pixmap::new(r.width(), r.height()) else { return };
+    let t = t.post_translate(-r.x() as f32, -r.y() as f32);
+    for ink in edge.into_iter().chain([fill]) {
+        glyphs(&mut l.as_mut(), s, size, x, y, t, ink, 1.0);
+    }
+    let paint = PixmapPaint { opacity: alpha, ..Default::default() };
+    px.draw_pixmap(r.x(), r.y(), l.as_ref(), &paint, Transform::identity(), None);
+}
 /// Draws one caption. `sec` counts from its start.
 #[allow(clippy::too_many_arguments)]
 pub fn caption(
@@ -852,6 +1034,9 @@ pub fn caption(
         Align::Right => cx + bw / 2.0 - w,
         Align::Center => cx - w / 2.0,
     };
+    if c.smooth {
+        return lively(px, c, &l, ws.as_deref(), &at, top, cx, k, sec, dur);
+    }
     let now = ws.as_ref().and_then(|w| w.iter().rposition(|w| sec >= w.t0 - 0.02));
     let (mut zoom, mut alpha) = (1.0, 1.0);
     match c.anim {
@@ -859,8 +1044,8 @@ pub fn caption(
             zoom = 0.7 + 0.3 * back((sec / 0.18).clamp(0.0, 1.0) as f32);
             alpha = (sec / 0.06).clamp(0.0, 1.0) as f32;
         }
-        CaptionAnim::Fade => alpha = (sec / 0.12).min((dur - sec) / 0.12).clamp(0.0, 1.0) as f32,
         CaptionAnim::None => {}
+        _ => alpha = (sec / 0.12).min((dur - sec) / 0.12).clamp(0.0, 1.0) as f32,
     }
     if alpha <= 0.0 {
         return;
@@ -1244,6 +1429,50 @@ mod tests {
                 title(&mut p.as_mut(), &t.text, 1920.0, 1080.0, 400.0 / 1920.0, 60.0, 120);
                 p.save_png(format!("{d}/{}.png", t.name.to_lowercase().replace(' ', "-"))).unwrap();
             }
+        }
+    }
+    /// The first moments of every caption style. CAPTIONS_PICTURE names a file for the pictures.
+    #[test]
+    fn captions_move_softly() {
+        let words: Vec<crate::model::Word> = serde_json::from_str(
+            r#"[{"w":"These","t0":0.1,"t1":0.4},{"w":"words","t0":0.45,"t1":0.8},{"w":"are","t0":0.85,"t1":1.0},{"w":"spoken","t0":1.05,"t1":1.6}]"#,
+        )
+        .unwrap();
+        let l = &crate::looks::LOOKS.looks.captions;
+        let times: Vec<f64> = (0..14).map(|i| i as f64 * 0.066 + 0.02).chain([1.0, 1.1, 1.2, 1.75, 1.93, 1.97]).collect();
+        let (w, h) = (320, 100);
+        let mut all = Pixmap::new(w * 5, h * (times.len() as u32).div_ceil(5) * l.len() as u32).unwrap();
+        all.fill(Color::from_rgba8(70, 80, 90, 255));
+        for (n, v) in l.iter().enumerate() {
+            let mut s: CaptionStyle = serde_json::from_value(v["style"].clone()).unwrap();
+            s.pos_y = 50.0;
+            let at = |sec: f64, w: u32, h: u32, k: f64| {
+                let mut p = Pixmap::new(w, h).unwrap();
+                caption(&mut p.as_mut(), &s, "", Some(&words), w as f64 / k, h as f64 / k, k, sec, 2.0);
+                p
+            };
+            for (i, t) in times.iter().enumerate() {
+                let (x, y) = (i as u32 % 5 * w, (n as u32 * 4 + i as u32 / 5) * h);
+                let p = at(*t, w, h, 0.25);
+                all.draw_pixmap(x as i32, y as i32, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            }
+            // Between two pictures of a video with 60, nothing jumps, and what counts as still does not move.
+            let mut last = at(0.0, w, h, 0.25);
+            for f in 1..120 {
+                let sec = f as f64 / 60.0;
+                let p = at(sec, w, h, 0.25);
+                let far: f64 = p.data().iter().zip(last.data()).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / p.data().len() as f64;
+                if s.smooth {
+                    assert!(far < 9.0, "{} jumps at {sec}: {far}", v["name"]);
+                }
+                if !caption_moves(&s, &words, sec - 1.0 / 60.0, 2.0) && !caption_moves(&s, &words, sec, 2.0) && s.smooth {
+                    assert!(far == 0.0, "{} moves at {sec}: {far}", v["name"]);
+                }
+                last = p;
+            }
+        }
+        if let Ok(f) = std::env::var("CAPTIONS_PICTURE") {
+            all.save_png(f).unwrap();
         }
     }
     /// Writes checksums of old titles and captions to the file that TEXT_SUMS names. Make one before and one after

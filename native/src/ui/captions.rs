@@ -545,22 +545,54 @@ pub static STYLES: LazyLock<Vec<(String, CaptionStyle)>> = LazyLock::new(|| {
     let one = |v: &serde_json::Value| Some((v["name"].as_str()?.to_string(), serde_json::from_value(v["style"].clone()).ok()?));
     LOOKS.looks.captions.iter().filter_map(one).collect()
 });
-fn style_card(ui: &Ui, r: Rect, name: &str, s: &CaptionStyle) {
+/// A picture of a caption style. It moves while the mouse is on it.
+fn style_card(ui: &Ui, r: Rect, name: &str, s: &CaptionStyle, moving: bool) {
     let ppp = ui.ctx().pixels_per_point();
     let (w, h) = ((r.width() * ppp).round().max(8.0) as u32, (r.height() * ppp).round().max(8.0) as u32);
     let id = egui::Id::unique(("caption card", name, w, h));
-    let tex = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let words = [("Say", 0.0, 0.4), ("it", 0.4, 9.0)].map(|(w, t0, t1)| Word { w: w.into(), t0, t1 });
-        let s = CaptionStyle { pos_y: 50.0, anim: CaptionAnim::None, ..s.clone() };
-        let k = h as f64 * 0.42 / s.text.size;
+    let draw = |s: &CaptionStyle, sec: f64, dur: f64| {
+        let words = [("Say", 0.25), ("it", 0.7), ("loud", 1.05)].map(|(w, t0)| Word { w: w.into(), t0, t1: t0 + 0.35 });
+        let k = (h as f64 * 0.42 / s.text.size).min(w as f64 * 0.3 / s.text.size);
         let mut p = tiny_skia::Pixmap::new(w, h).unwrap();
-        crate::paint::caption(&mut p.as_mut(), &s, "Say it", Some(&words), w as f64 / k, h as f64 / k, k, 1.0, 9.0);
-        let i = egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], p.data());
+        crate::paint::caption(&mut p.as_mut(), s, "Say it loud", Some(&words), w as f64 / k, h as f64 / k, k, sec, dur);
+        egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], p.data())
+    };
+    let wide = |s: &CaptionStyle| {
+        let mut s = CaptionStyle { pos_y: 50.0, ..s.clone() };
+        s.text.max_width = 96.0;
+        s
+    };
+    let show = |t: &egui::TextureHandle| {
+        ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+    };
+    let since = id.with("since");
+    if moving {
+        const ROUND: f64 = 2.0;
+        let now = ui.input(|i| i.time);
+        let from = ui.data_mut(|d| *d.get_temp_mut_or(since, now));
+        let i = draw(&wide(s), (now - from) % (ROUND + 0.25), ROUND);
+        let own = egui::Id::unique("caption card that moves");
+        let t = ui.data(|d| d.get_temp::<egui::TextureHandle>(own));
+        let t = match t {
+            Some(mut t) => {
+                t.set(i, egui::TextureOptions::LINEAR);
+                t
+            }
+            None => ui.ctx().load_texture("caption card", i, egui::TextureOptions::LINEAR),
+        };
+        show(&t);
+        ui.data_mut(|d| d.insert_temp(own, t));
+        ui.ctx().request_repaint_after_secs(1.0 / 40.0);
+        return;
+    }
+    ui.data_mut(|d| d.remove::<f64>(since));
+    let tex = ui.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let i = draw(&CaptionStyle { anim: CaptionAnim::None, ..wide(s) }, if s.word_by_word { 1.8 } else { 0.95 }, 9.0);
         let t = ui.ctx().load_texture(name, i, egui::TextureOptions::LINEAR);
         ui.data_mut(|d| d.insert_temp(id, t.clone()));
         t
     });
-    ui.painter().image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+    show(&tex);
 }
 pub fn style(a: &mut App, ui: &mut Ui) {
     let s = a.seq().clone();
@@ -595,7 +627,7 @@ pub fn style(a: &mut App, ui: &mut Ui) {
                         ui.painter().rect_filled(r, 3.0, if e.hovered() || e.has_focus() { RAISE2 } else { RAISE });
                         let pic = r.with_max_y(r.bottom() - 19.0).shrink(3.0);
                         ui.painter().rect_filled(pic, 2.0, Color32::from_gray(0x44));
-                        style_card(ui, pic, n, q);
+                        style_card(ui, pic, n, q, e.hovered());
                         ui.painter().text(pos2(r.center().x, r.bottom() - 9.5), Align2::CENTER_CENTER, n, FontId::proportional(11.5), INK);
                         e.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Caption style: {n}")));
                         if e.clicked() {
@@ -646,9 +678,18 @@ pub fn style(a: &mut App, ui: &mut Ui) {
                     if let Some(v) = row(ui, "Reveal", |ui| toggle(ui, c.word_by_word, "Show words as they are spoken")) {
                         set(a, "Reveal", &|x| x.word_by_word = v);
                     }
-                    let l = [(CaptionAnim::None, "None"), (CaptionAnim::Pop, "Pop"), (CaptionAnim::Fade, "Fade")];
+                    let l = [
+                        (CaptionAnim::None, "None"),
+                        (CaptionAnim::Pop, "Pop"),
+                        (CaptionAnim::Fade, "Fade"),
+                        (CaptionAnim::Slide, "Slide up"),
+                        (CaptionAnim::Bounce, "Bounce"),
+                    ];
                     if let Some(v) = row(ui, "Entrance", |ui| choose(ui, "entrance", &c.anim, &options(&l), 150.0)) {
                         set(a, "Entrance", &|x| x.anim = v);
+                    }
+                    if let Some(v) = row(ui, "Movement", |ui| toggle(ui, c.smooth, "Smooth")) {
+                        set(a, "Movement", &|x| x.smooth = v);
                     }
                 },
             );

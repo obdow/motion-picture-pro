@@ -170,6 +170,11 @@ struct Needle {
 /// Two bars that fall slowly, with a mark at the loudest moment.
 pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
     let (r, resp) = ui.allocate_exact_size(vec2(13.0, h), Sense::hover());
+    bars(a, ui, track, r);
+    resp.on_hover_text("Output level");
+}
+/// The same in a given place. The two bars share its width.
+pub fn bars(a: &mut App, ui: &Ui, track: Option<&Id>, r: Rect) {
     let m = a.program.meter();
     let v = match track {
         Some(t) => m.tracks.get(t).copied().unwrap_or_default(),
@@ -181,6 +186,7 @@ pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
     let p = ui.painter();
     p.rect_filled(r, 0.0, Color32::from_rgb(0x14, 0x14, 0x14));
     let y = |v: f32| r.bottom() - v * r.height();
+    let wide = (r.width() - 1.0) / 2.0;
     for i in 0..2 {
         s.v[i] = level(v[i]).max(s.v[i] - 1.1 * dt);
         if s.v[i] >= s.peak[i] {
@@ -188,24 +194,23 @@ pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
         } else if now - s.at[i] > 1.2 {
             s.peak[i] = (s.peak[i] - 0.6 * dt).max(0.0);
         }
-        let x = r.left() + i as f32 * 7.0;
+        let x = r.left() + i as f32 * (wide + 1.0);
         for (lo, hi, c) in
             [(0.0, level(0.25), GREEN), (level(0.25), level(1.0), Color32::from_rgb(0xd9, 0xb4, 0x3a)), (level(1.0), 1.0, RED)]
         {
             if s.v[i] > lo {
-                p.rect_filled(Rect::from_min_max(pos2(x, y(s.v[i].min(hi))), pos2(x + 6.0, y(lo))), 0.0, c);
+                p.rect_filled(Rect::from_min_max(pos2(x, y(s.v[i].min(hi))), pos2(x + wide, y(lo))), 0.0, c);
             }
         }
         if s.peak[i] > 0.01 {
             let c = if s.peak[i] > level(1.0) { Color32::from_rgb(0xff, 0x6a, 0x5c) } else { Color32::from_gray(0xdd) };
-            p.rect_filled(Rect::from_min_size(pos2(x, y(s.peak[i])), vec2(6.0, 1.5)), 0.0, c);
+            p.rect_filled(Rect::from_min_size(pos2(x, y(s.peak[i])), vec2(wide, 1.5)), 0.0, c);
         }
     }
     if s.peak != [0.0; 2] && !a.program.playing {
         ui.ctx().request_repaint_after_secs(0.03);
     }
     ui.data_mut(|d| d.insert_temp(id, s));
-    resp.on_hover_text("Output level");
 }
 fn fader(ui: &mut Ui, v: f64, h: f32, label: &str) -> Option<f64> {
     let to = |d: f64| {

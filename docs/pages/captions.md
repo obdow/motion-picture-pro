@@ -49,7 +49,16 @@ Open the {u:Captions} tab on the left. Click a caption and type. Press Enter in 
 
 ## Style them
 
-Choose a style on the right, then adjust anything: font, color, outline, background and {u:Height in frame}. Under {u:Spoken word}, choose how the current word is highlighted. One style covers the whole caption track.
+Choose a style on the right. Hold the mouse over one to see it move. Then adjust anything: font, color, outline, background and {u:Height in frame}. One style covers the whole caption track.
+
+Under {u:Spoken word}:
+
+- {u:Highlight} sets how the current word stands out: another color, a box behind it, or color and size together.
+- {u:Reveal} shows each word when it is spoken.
+- {u:Entrance} is how a caption appears: {u:Pop}, {u:Fade}, {u:Slide up} or {u:Bounce}.
+- {u:Movement} makes color, size and box glide from word to word. Turn it off for changes at once.
+
+Captions in older projects keep the look they had. Turn on {u:Movement}, or choose a style again, to make them softer.
 
 ## Import and export
 
