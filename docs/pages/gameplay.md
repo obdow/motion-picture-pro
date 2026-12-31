@@ -14,6 +14,8 @@ The recording lands on your timeline with the webcam already in the bottom-right
 
 :::note
 Do a ten-second test before a long session, and play it back. Check that you can hear the game and your voice.
+
+If you also stream, or your game stays black, record with OBS Studio and [import the file](#recording--when-to-use-obs-studio).
 :::
 
 ## 2. Cut it down

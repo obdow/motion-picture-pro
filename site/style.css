@@ -39,9 +39,9 @@ header .home img { width: 28px; }
 .hero .fold { position: absolute; max-width: none; width: 100%; left: 0; bottom: -7%; height: 82%; }
 .hero .shot { position: relative; border-radius: 9px 9px 0 0; width: 100%; box-shadow: 0 0 0 1px #0007, 0 -6px 60px #5a40004d; }
 
-.beta { background: var(--night); color: #ecece8; padding-block: 22px; }
-.beta p { max-width: 1240px; }
-.beta b { color: var(--mark); }
+.fresh { background: var(--night); color: #ecece8; padding-block: 22px; }
+.fresh p { max-width: 1240px; }
+.fresh b { color: var(--mark); }
 
 .part { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 26px clamp(28px, 4.4vw, 72px); align-items: center; }
 .part + .part { margin-top: clamp(56px, 8vw, 120px); }

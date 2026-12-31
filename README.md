@@ -43,7 +43,7 @@ How the code is organized and the project file format are in the guide under For
 
 ## Status
 
-Version 2 is in beta. It opens projects from version 1, including those from when the app was called Reelwright.
+Version 2 is the current version. It opens projects from version 1, including those from when the app was called Reelwright.
 
 Automated tests cover editing, color, sound and export on Linux, and the main features plus the installer on Windows. Playback speed, hardware encoding, AI on graphics cards, PC sound capture and game capture still need testing on real PCs.
 

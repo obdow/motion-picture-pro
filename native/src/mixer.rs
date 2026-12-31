@@ -208,7 +208,7 @@ pub struct Mixer {
     pos: Option<i64>,
     /// Only this track, for one angle of a multicam clip.
     only: Option<usize>,
-    /// The loudest moment of the last block, by track.
+    /// The loudest moment by track, since somebody took these values.
     pub meters: HashMap<Id, [f32; 2]>,
     pub out: [f32; 2],
     tl: Vec<f32>,
@@ -228,6 +228,9 @@ impl Mixer {
             for i in (1..=8).rev() {
                 self.block(ctx, &p, s, from - i * BLOCK as i64, &mut l, &mut r);
             }
+            // Nobody hears that.
+            self.meters.clear();
+            self.out = [0.0; 2];
         }
         let mut t = from;
         for o in out.chunks_mut(BLOCK * 2) {
@@ -265,7 +268,6 @@ impl Mixer {
         for tk in a.into_iter().chain(b) {
             let on = self.only.is_some() || if solo { tk.solo } else { !tk.muted };
             if !on && !sources.contains(&&tk.id) {
-                self.meters.insert(tk.id.clone(), [0.0; 2]);
                 continue;
             }
             let mut b = self.buses.remove(&tk.id).unwrap_or_default();
@@ -299,14 +301,15 @@ impl Mixer {
                 }
                 most = [most[0].max(x.abs()), most[1].max(y.abs())];
             }
-            self.meters.insert(tk.id.clone(), most);
+            let m = self.meters.entry(tk.id.clone()).or_default();
+            *m = [m[0].max(most[0]), m[1].max(most[1])];
             self.buses.insert(tk.id.clone(), b);
         }
         self.master.run(l, r, t);
         let g = db(s.master_gain) as f32;
         l.iter_mut().chain(r.iter_mut()).for_each(|v| *v *= g);
         let most = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
-        self.out = [most(l), most(r)];
+        self.out = [self.out[0].max(most(l)), self.out[1].max(most(r))];
         self.voices.retain(|_, v| std::mem::take(&mut v.used));
     }
     #[allow(clippy::too_many_arguments)]

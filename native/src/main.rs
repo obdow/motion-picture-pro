@@ -20,6 +20,7 @@ mod frames;
 mod glsl;
 mod gpu;
 mod hear;
+mod levels;
 mod library;
 mod looks;
 mod lut;

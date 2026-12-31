@@ -1202,7 +1202,7 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
         let Some(c) = h.clip else { return };
         if let Some(s) = spot {
             if plain(ui, "Add keyframe here", !row.t.locked) {
-                a.add_key(&c, &s, f - c.start);
+                a.add_key(&c, &s, f - c.start, None);
             }
             if plain(ui, "Select all keyframes in this row", true) {
                 let ks = s.get(&c).into_iter().flat_map(|p| p.keys());
@@ -1807,7 +1807,7 @@ fn double(a: &mut App, v: &View, rows: &Rows, p: Pos2) {
         if let (Some(s), None) = (spot, dot)
             && !rows.list[h.row.unwrap()].t.locked
         {
-            a.add_key(&c, &s, h.f.round() as i64 - c.start);
+            a.add_key(&c, &s, h.f.round() as i64 - c.start, None);
         }
         return;
     }

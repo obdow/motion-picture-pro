@@ -62,6 +62,29 @@ fn wants_proxy(m: &Media) -> bool {
 }
 
 impl App {
+    /// Finds out how loud the whole timeline is, without playing it.
+    pub fn measure_sound(&mut self) {
+        if self.exports.busy() {
+            // Both would use the same copies of sound plug-ins.
+            return self.say("Wait until the export is finished, then check again");
+        }
+        let (p, s) = (self.doc.p.clone(), self.seq().clone());
+        if s.duration() == 0 {
+            return self.say("The timeline is empty");
+        }
+        let ctx = crate::mixer::Ctx::new(p, true);
+        *ctx.clean.write().unwrap() = self.program.mix.clean.read().unwrap().clone();
+        let t = crate::work::Task::new("loudness", "Checking the sound", None);
+        self.work.task(
+            t,
+            crate::work::Lane::Fast,
+            {
+                let s = s.clone();
+                move |t| crate::levels::measure(&ctx, &s, t)
+            },
+            move |a, m| a.ui.measured = Some((s, m)),
+        );
+    }
     pub fn import(&mut self, files: Vec<String>, then: impl FnOnce(&mut App, Vec<Id>) + Send + 'static) {
         let have: HashMap<String, Id> =
             self.doc.p.media.values().filter(|m| !m.path.is_empty()).map(|m| (m.path.clone(), m.id.clone())).collect();

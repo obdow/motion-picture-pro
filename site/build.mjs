@@ -28,7 +28,7 @@ const name = found && found.r.tag_name.replace(/^v/, '').replace(/-beta\.(\d+)$/
   button = (light) =>
     found
       ? `<a class="go${light}" href="${esc(found.file.browser_download_url)}">Download for Windows<small>Version ${esc(name)}, ${Math.round(found.file.size / 1e6)} MB</small></a>`
-      : `<a class="go${light}" href="${REPO}/releases">See the versions on GitHub<small>The first beta isn’t published yet</small></a>`;
+      : `<a class="go${light}" href="${REPO}/releases">See the versions on GitHub<small>The first version isn’t published yet</small></a>`;
 
 // ---- parts of both pages ----
 const effects = [...json('native/assets/looks.json').effects, ...json('native/assets/effects.json').effects],

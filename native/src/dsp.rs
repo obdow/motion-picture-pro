@@ -732,6 +732,8 @@ pub struct Loudness {
     n: usize,
     q: Vec<f64>,
     blocks: Vec<f64>,
+    /// The loudness of the last three seconds, for every tenth of a second.
+    pub shorts: Vec<f32>,
     pub peak: f32,
     x: Vec<f32>,
     y: Vec<f32>,
@@ -746,6 +748,7 @@ impl Default for Loudness {
             n: 0,
             q: vec![],
             blocks: vec![],
+            shorts: vec![],
             peak: 0.0,
             x: vec![],
             y: vec![],
@@ -772,6 +775,10 @@ impl Loudness {
                 if let [.., a, b, c, d] = self.q[..] {
                     self.blocks.push((a + b + c + d) / 4.0);
                     self.q.drain(..self.q.len() - 3);
+                    // Before three seconds have passed, the number says nothing.
+                    if self.blocks.len() >= 27 {
+                        self.shorts.push(self.short() as f32);
+                    }
                 }
             }
         }

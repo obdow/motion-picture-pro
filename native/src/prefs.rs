@@ -54,6 +54,9 @@ pub struct Prefs {
     pub perf: crate::perf::Rules,
     pub record: crate::record::Choice,
     pub scopes: [u8; 2],
+    /// The large sound meters beside the mixer, and the loudness to aim at.
+    pub levels: bool,
+    pub target: f64,
     /// The last export settings.
     pub export: Option<serde_json::Value>,
     pub export_dir: Option<String>,
@@ -95,6 +98,8 @@ impl Default for Prefs {
             perf: Default::default(),
             record: Default::default(),
             scopes: [1, 2],
+            levels: true,
+            target: -14.0,
             export: None,
             export_dir: None,
             window: None,

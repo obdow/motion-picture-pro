@@ -32,8 +32,7 @@ case "$state" in
     old=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .body")
     text=()
     now=$(sum <<<"$old")
-    # The draft of 2.0.0-beta.1 was made before there was such a line. This is its text.
-    if [[ $old = *"<!-- made by release.sh $now -->"* || $now = 3aeafb3d51947193 ]]; then
+    if [[ $old = *"<!-- made by release.sh $now -->"* ]]; then
       text=(--notes-file "$notes")
     else
       echo "The text of the draft was changed by hand, so it stays as it is."

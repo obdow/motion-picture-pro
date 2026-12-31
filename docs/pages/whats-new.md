@@ -18,7 +18,7 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 
 - [Movements in one click](#motion--add-a-movement-in-one-click): slide, pop, bounce, shake and many more, for any clip
 - [Keyframe rows](#motion--keyframes-in-the-timeline) below the clips, where you can drag, copy and paste keyframes
-- A [large graph](#motion--shape-the-movement) that shows several settings together, by value or by speed
+- A [large graph](#motion--shape-the-movement) that shows several settings together, by value or by rate of change
 - [Draw a path](#motion--draw-a-path) in the picture, and the clip follows it
 - [Type on the picture](#titles--type-on-the-picture), and give single words their own font, size and color
 - 26 more titles and 6 more caption styles, new text animations, accent lines, and a box for every line
@@ -31,6 +31,8 @@ Version 2 is a new program, written from scratch in Rust. It has the tools of ve
 - [OpenFX plug-ins](#effects--use-plug-ins-from-other-makers) for the picture, which work like the built-in effects
 - Keyframes for every setting of the sound effects
 - [Several screens](#workspace--more-than-one-screen): the video on a whole screen, and panels in windows of their own
+- [Large sound meters](#audio--check-your-sound-with-the-large-meters): loudness with a target, true peak, spectrum and stereo, and a check of the whole timeline without playing it
+- [More choices for recording](#recording--more-options): any frame rate, a part of the screen, size, quality, format, and levels before you start
 - A new logo
 
 **Good to know**

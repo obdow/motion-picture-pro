@@ -126,6 +126,10 @@ pub struct Ui {
     pub sel_color: Option<Id>,
     /// The track or master strip that is open in the mixer.
     pub strip: Option<Id>,
+    /// What is heard while editing.
+    pub solo: crate::player::Solo,
+    /// The last check of a whole timeline, and which one it was.
+    pub measured: Option<(Arc<Sequence>, crate::levels::Measured)>,
     /// Waits for a click into the picture and gives its color away.
     pub picking: Option<Arc<dyn Fn(&mut App, [f64; 2], [u8; 3]) + Send + Sync>>,
     pub focus: Focus,
@@ -196,6 +200,8 @@ impl Default for Ui {
             plugs_at: None,
             sel_color: None,
             strip: None,
+            solo: crate::player::Solo::Stereo,
+            measured: None,
             picking: None,
             focus: Focus::Timeline,
             workspace: Workspace::Edit,
@@ -738,11 +744,18 @@ fn for_windows(path: &str) -> String {
 }
 /// Opens a file or folder with the program that is set for it.
 pub fn open_path(path: &str) {
+    open(&for_windows(path));
+}
+/// Opens a page in the browser.
+pub fn open_web(address: &str) {
+    open(address);
+}
+fn open(what: &str) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (verb, file) = (wide("open"), wide(&for_windows(path)));
+        let (verb, file) = (wide("open"), wide(what));
         // This can take a moment, and the window should not wait for it.
         std::thread::spawn(move || unsafe {
             let none = std::ptr::null();
@@ -752,7 +765,7 @@ pub fn open_path(path: &str) {
     }
     #[cfg(not(windows))]
     {
-        _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        _ = std::process::Command::new("xdg-open").arg(what).spawn();
     }
 }
 pub fn show_in_folder(path: &str) {

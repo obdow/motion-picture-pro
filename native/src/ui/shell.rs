@@ -89,8 +89,7 @@ fn timeline(a: &mut App, ui: &mut Ui, b: Rect) {
         let m = t.with_min_x(t.right() - 33.0);
         pane(ui, m, PANEL, 0.0, "meter", |ui| {
             // The same room on every side.
-            super::sound::bars(a, ui, None, m.shrink(8.0));
-            ui.interact(m, ui.scope_id().with("level"), Sense::hover()).on_hover_text("Output level");
+            super::sound::narrow(a, ui, m);
         });
         t.max.x = m.left() - 1.0;
     }

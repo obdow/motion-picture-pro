@@ -35,6 +35,12 @@ Find what you're seeing, and try the fixes in order.
 
 **Everything moved when I deleted something.** That was a ripple delete. {k:undo} puts it back, and {k:delete} leaves the gap.
 
+## Recording
+
+**It stops right after the start, or the picture is black.** See [If something goes wrong](#recording--if-something-goes-wrong).
+
+**It stutters, or you need more than the Record window offers.** See [When to use OBS Studio](#recording--when-to-use-obs-studio).
+
 ## Automatic tools
 
 **Captions have wrong words.** Clean up the voice first, then transcribe again. Names and unusual words usually need fixing by hand.
