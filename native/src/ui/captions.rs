@@ -160,7 +160,7 @@ impl Flow {
 
 /// Delete cuts the chosen words. Call before the shortcuts of the app.
 pub fn keys(a: &mut App, ctx: &Context) {
-    if a.ui.workspace != Workspace::Captions || !a.ui.cap.active || a.ui.cap.chosen.is_none() || ctx.egui_wants_keyboard_input() {
+    if !a.seen(super::desk::Panel::Captions) || !a.ui.cap.active || a.ui.cap.chosen.is_none() || ctx.egui_wants_keyboard_input() {
         return;
     }
     let m = egui::Modifiers::NONE;
@@ -597,8 +597,6 @@ fn style_card(ui: &Ui, r: Rect, name: &str, s: &CaptionStyle, moving: bool) {
 pub fn style(a: &mut App, ui: &mut Ui) {
     let s = a.seq().clone();
     let k = s.width.min(s.height) as f64 / 1080.0;
-    let mut none = false;
-    tab_bar(ui, &mut none, &[(false, "Caption style")]);
     let Some(c) = s.captions().and_then(|t| t.caption.clone()) else {
         empty(ui, "Caption styles appear here once the sequence has captions");
         ui.vertical_centered(|ui| {

@@ -70,11 +70,12 @@ fn step(size: f64) -> f64 {
     [1.0, 2.0, 5.0, 10.0].map(|k| k * p).into_iter().find(|s| *s >= size).unwrap_or(p * 10.0)
 }
 pub fn show(a: &mut App, ui: &mut Ui) {
-    let Some(mut g) = a.ui.curves.take() else { return };
-    if draw(a, ui, &mut g) {
-        a.ui.curves = Some(g);
-    } else {
+    let mut g = std::mem::take(&mut a.ui.curves);
+    let open = draw(a, ui, &mut g);
+    a.ui.curves = g;
+    if !open {
         a.doc.commit();
+        a.hide_panel(super::desk::Panel::Graph);
     }
 }
 /// Says whether the graph stays open.
@@ -127,10 +128,7 @@ fn draw(a: &mut App, ui: &mut Ui, g: &mut Curves) -> bool {
     let Some(c) = c.filter(|_| !list.is_empty()) else {
         ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
             let Some(c) = of(a) else { return empty(ui, "Select a clip to animate its settings") };
-            empty(
-                ui,
-                "This clip has no keyframes yet.\n\nChoose a setting here, or click the diamond next to one in the panel on the right.",
-            );
+            empty(ui, "This clip has no keyframes yet.\n\nChoose a setting here, or click the diamond next to one in the inspector.");
             ui.add_space(8.0);
             ui.vertical_centered(|ui| add_setting(a, ui, g, &c, &list));
         });

@@ -42,28 +42,30 @@ pub struct Prefs {
     pub no_hw: bool,
     /// The version whose news were shown.
     pub seen: String,
-    pub panels: [f32; 4],
-    /// Width of the keyframe graph. Zero means about half of the timeline.
-    pub curves: f32,
-    /// Whether the nodes of a grade are drawn beside the picture, and how much of the width they get.
-    pub nodes: bool,
-    pub nodes_width: f32,
+    /// How the panels are arranged now, and the layout that this began with.
+    #[serde(deserialize_with = "crate::ui::desk::read")]
+    pub desk: crate::ui::desk::Desk,
+    pub layout: String,
+    /// Layouts that were saved, and the arrangement before the last one was chosen.
+    #[serde(deserialize_with = "crate::ui::desk::read")]
+    pub layouts: Vec<crate::ui::desk::Named>,
+    #[serde(deserialize_with = "crate::ui::desk::read")]
+    pub layout_before: Option<crate::ui::desk::Named>,
+    /// Where panels had their own windows, by their names in files.
+    pub places: HashMap<String, [i32; 4]>,
     pub closed: Vec<String>,
     pub preview: f32,
     pub volume: f32,
     pub perf: crate::perf::Rules,
     pub record: crate::record::Choice,
     pub scopes: [u8; 2],
-    /// The large sound meters beside the mixer, and the loudness to aim at.
-    pub levels: bool,
+    /// The loudness to aim at.
     pub target: f64,
     /// The last export settings.
     pub export: Option<serde_json::Value>,
     pub export_dir: Option<String>,
     pub window: Option<[f32; 4]>,
     pub maximized: bool,
-    /// Panels with a window of their own.
-    pub windows: Vec<crate::ui::windows::Place>,
     /// The screen that shows only the picture, by Windows' name for it.
     pub video: Option<String>,
     pub video_on: bool,
@@ -88,23 +90,22 @@ impl Default for Prefs {
             auto_previews: false,
             no_hw: false,
             seen: String::new(),
-            panels: [300.0, 330.0, 356.0, 430.0],
-            curves: 0.0,
-            nodes: false,
-            nodes_width: 0.45,
+            desk: Default::default(),
+            layout: "Standard".into(),
+            layouts: vec![],
+            layout_before: None,
+            places: HashMap::new(),
             closed: vec![],
             preview: 0.5,
             volume: 1.0,
             perf: Default::default(),
             record: Default::default(),
             scopes: [1, 2],
-            levels: true,
             target: -14.0,
             export: None,
             export_dir: None,
             window: None,
             maximized: false,
-            windows: vec![],
             video: None,
             video_on: false,
             models: HashMap::new(),
@@ -115,7 +116,12 @@ impl Default for Prefs {
 impl Prefs {
     pub fn load() -> Self {
         let read = |f: PathBuf| serde_json::from_str::<Prefs>(&std::fs::read_to_string(f).ok()?).ok();
-        read(data().join("settings.json")).unwrap_or_else(|| {
+        let now = read(data().join("settings.json")).map(|mut p| {
+            p.desk.check();
+            p.desk.close_source();
+            p
+        });
+        now.unwrap_or_else(|| {
             // The first start takes over what was set in version 1.
             let old = if env("MPP_DATA").is_some() { None } else { read(version1().join("settings.json")) };
             let old = old.unwrap_or_default();

@@ -6,6 +6,7 @@ use crate::looks;
 use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
+use crate::ui::desk::Panel;
 use crate::ui::kit::Path as Setting;
 use crate::ui::nodes::Join;
 use crate::work::Ask as _;
@@ -107,7 +108,7 @@ impl App {
     // ---- playback ------------------------------------------------------------------
     /// The monitor that the keys work on.
     fn on_source(&self) -> bool {
-        self.ui.focus == Focus::Source && self.source.is_some()
+        self.ui.focus == Focus::Source && self.source.is_some() && self.seen(Panel::Source)
     }
     pub fn seek(&mut self, f: i64) {
         self.pause_source();
@@ -246,7 +247,7 @@ impl App {
     fn remove_media(&mut self) {
         let ids = std::mem::take(&mut self.ui.sel_media);
         if self.source.as_ref().is_some_and(|s| ids.contains(&s.media.id)) {
-            self.source = None;
+            self.drop_source();
         }
         self.doc.edit("Remove media", false, |p| {
             remove_uses(p, &ids);
@@ -745,13 +746,13 @@ impl App {
     }
     /// Opens the graph for one setting, or closes it when it already shows it.
     pub fn show_graph(&mut self, spot: Option<Spot>) {
-        if self.ui.curves.is_none() {
+        if !self.seen(Panel::Graph) {
             // The timeline gets narrower.
             self.ui.reveal = self.first(Some(TrackKind::Video)).or_else(|| self.first(None)).map(|c| c.id.clone());
         }
-        let g = self.ui.curves.get_or_insert_default();
+        self.show_panel(Panel::Graph);
         if let Some(s) = spot {
-            g.only(s);
+            self.ui.curves.only(s);
         }
     }
     pub fn toggle_key(&mut self, label: &str, p: &Setting, id: &Id) {
@@ -787,7 +788,7 @@ impl App {
         // Only another view of the same project, so not a step that can be undone.
         Arc::make_mut(&mut self.doc.p).active = id.clone();
         self.set_sel([]);
-        (self.ui.scroll_x, self.ui.multiview) = (0.0, false);
+        self.ui.scroll_x = 0.0;
         self.program.seek(0);
     }
     pub fn duplicate_seq(&mut self, shape: Option<(u32, u32, &str)>) {
@@ -1057,7 +1058,7 @@ impl App {
     /// Replaces the open project.
     pub fn load(&mut self, p: Project) {
         self.pause();
-        self.source = None;
+        self.drop_source();
         self.doc = crate::doc::Doc::new(p);
         self.status.clear();
         self.thumbs = crate::library::Thumbs::new(&self.ctx);
@@ -1180,8 +1181,7 @@ cmds! {
         };
         "keyRows" "Keyframe rows" ["Shift+K"] |a| a.toggle_lanes();
         "graph" "Keyframe graph" ["G"] |a| {
-            let on = a.ui.curves.is_some();
-            if on { a.ui.curves = None } else { a.show_graph(None) }
+            if a.seen(Panel::Graph) { a.hide_panel(Panel::Graph) } else { a.show_graph(None) }
         };
         "speed" "Clip speed" ["Ctrl+R"] |a| a.open_speed();
         "marker" "Add marker" ["M"] |a| a.add_marker();
@@ -1234,6 +1234,7 @@ cmds! {
             a.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
         };
         "video" "Full-screen video" ["Shift+F11"] |a| crate::ui::windows::toggle_video(a);
+        "fill" "Fill the window with one panel" ["Shift+Space", "`"] |a| a.fill_window();
         "before" "Compare with original" ["Shift+D"] |a| a.ui.compare = !a.ui.compare;
         "wEdit" "Edit workspace" ["Shift+1"] |a| a.workspace(Workspace::Edit);
         "wColor" "Color workspace" ["Shift+2"] |a| a.workspace(Workspace::Color);
@@ -1345,7 +1346,7 @@ impl App {
         let p = self.doc.p.clone();
         self.ui.sel_media.retain(|i| p.media.contains_key(i));
         if self.source.as_ref().is_some_and(|s| !p.media.contains_key(&s.media.id)) {
-            self.source = None;
+            self.drop_source();
         }
     }
     pub fn keys_of(&self, id: &str) -> Vec<String> {

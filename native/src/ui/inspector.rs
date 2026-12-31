@@ -60,7 +60,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         empty(ui, "Edit captions in the Captions workspace");
         ui.vertical_centered(|ui| {
             if ui.button("Open captions").clicked() {
-                a.ui.workspace = Workspace::Captions;
+                a.reveal(super::desk::Panel::Captions, Workspace::Captions);
             }
         });
         return;

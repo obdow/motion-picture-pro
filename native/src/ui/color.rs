@@ -64,13 +64,16 @@ pub fn hue_bar(ui: &mut Ui) {
     strip(ui.painter(), r.with_min_x(r.left() + LABEL + 6.0).with_max_x(r.right() - 70.0), &rainbow());
 }
 
-// ---- the panel over the timeline -------------------------------------------------------
+// ---- the color controls -------------------------------------------------------
 pub fn panel(a: &mut App, ui: &mut Ui) {
     let Some(c) = a.first(Some(TrackKind::Video)) else { return empty(ui, "Select a clip on the timeline to grade it") };
     let g: Arc<Grade> = c.grade.clone().unwrap_or_default();
     let n = g.near(a.ui.nodes.sel.as_ref()).clone();
     let all = ui.max_rect();
     let w = all.width();
+    if w < 860.0 {
+        return stacked(a, ui, &c, &g, &n);
+    }
     let first = if w < 1500.0 { 290.0 } else { 330.0 };
     let wheel = if w < 1500.0 { 108.0 } else { 118.0 };
     let cols = if w < 1300.0 { 2 } else { 4 };
@@ -86,14 +89,42 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
     for r in &rects[..3] {
         ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
     }
+    parts(a, ui, (&c, &g, &n), rects, wheel, cols);
+}
+/// In a narrow place, the parts lie below each other.
+fn stacked(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>, n: &Node) {
+    ScrollArea::vertical().id_salt("stacked").auto_shrink([false, false]).show(ui, |ui| {
+        let w = ui.available_width();
+        let two = w >= 540.0;
+        let col = if two { w / 2.0 } else { w };
+        let cols = if col >= 4.0 * 108.0 + 20.0 { 4 } else { 2 };
+        let wheels = if cols == 4 { 210.0 } else { 385.0 };
+        let (adjust, curve, chosen) = (400.0f32, 290.0, 260.0);
+        let at = |x: f32, y: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(col, h));
+        let high = if two { (adjust + chosen).max(wheels + curve) } else { adjust + wheels + curve + chosen };
+        let (r, _) = ui.allocate_exact_size(vec2(w, high), Sense::hover());
+        let (x, y) = (r.left(), r.top());
+        let rects = if two {
+            [at(x, y, adjust), at(x + col, y, wheels), at(x + col, y + wheels, curve), at(x, y + adjust, chosen)]
+        } else {
+            [at(x, y, adjust), at(x, y + adjust, wheels), at(x, y + adjust + wheels, curve), at(x, y + adjust + wheels + curve, chosen)]
+        };
+        for r in &rects[1..] {
+            ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, LINE));
+        }
+        parts(a, ui, (c, g, n), rects, ((col - 20.0) / cols as f32).min(150.0), cols);
+    });
+}
+fn parts(a: &mut App, ui: &mut Ui, (c, g, n): (&Arc<Clip>, &Arc<Grade>, &Node), rects: [Rect; 4], wheel: f32, cols: usize) {
     let area = |ui: &mut Ui, i: usize, f: &mut dyn FnMut(&mut Ui)| {
         ui.scope_builder(UiBuilder::new().max_rect(rects[i].shrink2(vec2(10.0, 7.0))).id_salt(("color", i)), |ui| f(ui));
     };
     area(ui, 0, &mut |ui| {
-        ScrollArea::vertical().id_salt("adjust").auto_shrink([false, false]).show(ui, |ui| adjust(a, ui, &c, &g, &n));
+        ScrollArea::vertical().id_salt("adjust").auto_shrink([false, false]).show(ui, |ui| adjust(a, ui, c, g, n));
     });
     if n.kind.joins() {
-        let r = rects[1].union(rects[3]);
+        // Beside the settings, or below them.
+        let r = if rects[3].top() == rects[0].top() { rects[1].union(rects[3]) } else { rects[1] };
         ui.painter().rect_filled(r.with_min_x(r.left() + 1.0), 0.0, PANEL);
         ui.scope_builder(UiBuilder::new().max_rect(r.shrink(10.0)).id_salt("joins"), |ui| {
             empty(ui, "This node joins the results of others. Choose one of those to change colors.")
@@ -109,7 +140,7 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
                 ("Offset", |p| &mut p.offset, &n.primary.offset),
             ];
             if cols == 4 {
-                ui.add_space(((all.height() - 14.0 - 190.0) / 2.0).max(0.0));
+                ui.add_space(((rects[1].height() - 14.0 - 190.0) / 2.0).max(0.0));
             }
             for l in l.chunks(cols) {
                 ui.horizontal(|ui| {
@@ -124,8 +155,8 @@ pub fn panel(a: &mut App, ui: &mut Ui) {
             }
         });
     });
-    area(ui, 2, &mut |ui| curves(a, ui, &n));
-    area(ui, 3, &mut |ui| selections(a, ui, &c, &g, &n));
+    area(ui, 2, &mut |ui| curves(a, ui, n));
+    area(ui, 3, &mut |ui| selections(a, ui, c, g, n));
 }
 fn adjust(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, g: &Arc<Grade>, n: &Node) {
     ui.horizontal(|ui| {
@@ -534,8 +565,6 @@ fn swatch(p: &Painter, r: Rect, g: &Grade) {
     strip(p, r, &[one(&q.lift, 0.16), one(&q.gamma, 0.45), one(&q.gain, 0.78)]);
 }
 pub fn looks(a: &mut App, ui: &mut Ui) {
-    let mut tab = 0;
-    super::inspector::tab_bar(ui, &mut tab, &[(0, "Looks")]);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         Frame::new().inner_margin(Margin::symmetric(9, 6)).show(ui, |ui| {
             let apply = |a: &mut App, g: &Arc<Grade>| {
@@ -614,8 +643,15 @@ struct Drawn {
 }
 pub fn scopes(a: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
-    let mid = all.center().y;
-    for (i, r) in [all.with_max_y(mid - 2.0), all.with_min_y(mid + 2.0)].into_iter().enumerate() {
+    let mid = all.center();
+    // One above the other, or side by side when there is more width than height.
+    let two = if all.width() > all.height() * 1.4 {
+        [all.with_max_x(mid.x - 2.0), all.with_min_x(mid.x + 2.0)]
+    } else {
+        [all.with_max_y(mid.y - 2.0), all.with_min_y(mid.y + 2.0)]
+    };
+    ui.painter().rect_filled(all, 0.0, LINE);
+    for (i, r) in two.into_iter().enumerate() {
         super::shell::pane(ui, r, PANEL, 0.0, &format!("scope{i}"), |ui| {
             Frame::new().inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
                 let l = options(&[(0u8, "Waveform"), (1, "RGB parade"), (2, "Vectorscope"), (3, "Histogram")]);
@@ -628,7 +664,6 @@ pub fn scopes(a: &mut App, ui: &mut Ui) {
             scope(ui, i, a.prefs.scopes[i], s.as_deref());
         });
     }
-    ui.painter().rect_filled(Rect::from_min_max(pos2(all.left(), mid - 2.0), pos2(all.right(), mid + 2.0)), 0.0, LINE);
 }
 const M: usize = 13;
 fn scope(ui: &mut Ui, i: usize, kind: u8, s: Option<&Sample>) {

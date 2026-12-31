@@ -11,6 +11,7 @@ use crate::player::{Player, View};
 use crate::prefs::{self, Prefs, Saved};
 use crate::previews::Previews;
 use crate::smart::{Follow, Pace};
+use crate::ui::desk::Panel;
 use crate::work::Work;
 use eframe::egui::{self, ViewportCommand, ViewportId};
 use std::collections::{HashMap, HashSet};
@@ -29,7 +30,6 @@ plain! {
     Tab { Video, Text, Effects, Masks, Audio, Speed }
     Tool { Select, Forward, Razor, Ripple, Roll, Slip, Slide, Hand }
     Workspace { Edit, Color, Audio, Captions, Deliver }
-    Shelf { Media, Effects, Transitions, Titles, Templates }
     Mood { Info, Good, Bad }
 }
 /// What is being dragged from a panel.
@@ -41,6 +41,8 @@ pub enum Dnd {
     Trans(String, bool),
     /// A title, shape or layer, with its settings.
     Made(ClipKind, Option<Box<Clip>>),
+    /// Panels of the window, and the window where they were.
+    Panels(Vec<crate::ui::desk::Panel>, crate::ui::desk::Key),
 }
 pub type Go<T = ()> = Box<dyn FnOnce(&mut App, T) + Send>;
 pub struct SeqForm {
@@ -144,10 +146,10 @@ pub struct Ui {
     pub looped: bool,
     pub compare: bool,
     pub safe: bool,
-    pub multiview: bool,
+    /// The panel that takes a whole window right now.
+    pub fill: Option<(crate::ui::desk::Key, crate::ui::desk::Panel)>,
     pub overlay: Overlay,
     pub tab: Tab,
-    pub shelf: Shelf,
     pub dialog: Option<Dialog>,
     /// The folder that the media panel shows.
     pub bin: String,
@@ -155,8 +157,7 @@ pub struct Ui {
     pub list: bool,
     /// Width of the timeline without the track names.
     pub lane: f32,
-    /// The graph next to the timeline, when it is open.
-    pub curves: Option<crate::ui::curves::Curves>,
+    pub curves: crate::ui::curves::Curves,
     /// The timeline scrolls to this clip.
     pub reveal: Option<Id>,
     /// Keyframes that are selected in the timeline or in the graph.
@@ -214,17 +215,16 @@ impl Default for Ui {
             looped: false,
             compare: false,
             safe: false,
-            multiview: false,
+            fill: None,
             reveal: None,
             overlay: Overlay::Transform,
             tab: Tab::Video,
-            shelf: Shelf::Media,
             dialog: None,
             bin: String::new(),
             find: String::new(),
             list: false,
             lane: 800.0,
-            curves: None,
+            curves: Default::default(),
             keys: vec![],
             lanes: HashSet::new(),
             behind: 0,
@@ -245,7 +245,7 @@ impl Ui {
             snap: o.snap,
             link_sel: o.link_sel,
             safe: o.safe,
-            shelf: o.shelf,
+            fill: o.fill,
             list: o.list,
             lane: o.lane,
             brush: o.brush,
@@ -412,7 +412,7 @@ impl App {
         let Some(m) = self.doc.p.media.get(id).cloned() else { return };
         self.pause();
         self.ui.focus = Focus::Source;
-        (self.ui.multiview, self.ui.workspace) = (false, Workspace::Edit);
+        self.reveal(Panel::Source, Workspace::Edit);
         if self.source.as_ref().is_some_and(|s| s.media.id == *id) {
             return;
         }
@@ -496,7 +496,7 @@ impl App {
         if self.ui.compare {
             opts.no_fx = self.first(Some(TrackKind::Video)).or_else(|| self.video_here()).map(|c| c.id.clone());
         }
-        if let (Workspace::Edit, Overlay::Mask, MaskView::Tint | MaskView::Bw) = (self.ui.workspace, self.ui.overlay, self.ui.mask_view) {
+        if let (true, Overlay::Mask, MaskView::Tint | MaskView::Bw) = (self.seen(Panel::Inspector), self.ui.overlay, self.ui.mask_view) {
             opts.mask_view = self.first(Some(TrackKind::Video)).map(|c| {
                 let one = c.masks.iter().find(|m| Some(&m.id) == self.ui.sel_mask.as_ref()).map(|m| m.id.clone());
                 (c.id.clone(), one, self.ui.mask_view == MaskView::Bw)
@@ -510,7 +510,7 @@ impl App {
             opts,
             feed: feed.clone(),
             previews: if bare { Default::default() } else { self.previews.files.clone() },
-            sample: self.ui.workspace == Workspace::Color || self.ui.picking.is_some() || self.probe.is_some(),
+            sample: self.seen(Panel::Scopes) || self.ui.picking.is_some() || self.probe.is_some(),
         });
         if let Some(s) = &mut self.source {
             if let Some(m) = p.media.get(&s.media.id) {
@@ -542,9 +542,10 @@ impl App {
     }
     /// The grid with all cameras of the multicam clip under the playhead.
     fn show_angles(&mut self) {
-        let cam = self.multicam().filter(|_| self.ui.multiview && self.ui.workspace == Workspace::Edit);
+        let seen = self.seen(Panel::Angles);
+        let cam = self.multicam().filter(|_| seen);
         let Some(x) = cam else {
-            self.angles = self.angles.take().filter(|_| self.ui.multiview);
+            self.angles = self.angles.take().filter(|_| seen);
             return;
         };
         let p = self.doc.p.clone();

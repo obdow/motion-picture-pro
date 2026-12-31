@@ -1,6 +1,6 @@
 //! The Deliver workspace: what the file should be, and the list of exports.
 use super::dialogs::bytes;
-use super::inspector::{little, tab_bar};
+use super::inspector::little;
 use super::pre::*;
 use crate::export::{CANCELED, Job, Order, Report, start, working_encoders};
 use crate::settings::*;
@@ -90,7 +90,6 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
     let old = a.exports.s.clone().unwrap();
     let mut s = old.clone();
     let before = a.exports.preset.clone();
-    tab_bar(ui, &mut 0, &[(0, "Export settings")]);
     let foot = 58.0;
     let h = (ui.available_height() - foot).max(60.0);
     ScrollArea::vertical().max_height(h).min_scrolled_height(h).auto_shrink(false).show(ui, |ui| {
@@ -424,22 +423,14 @@ fn awake(_on: bool) {
         }
     }
 }
-pub fn queue(a: &mut App, ui: &mut Ui) {
+/// In the title of the queue.
+pub fn queue_choices(a: &mut App, ui: &mut Ui) {
     let over = |x: &Export| matches!(x.now, Now::Done(_) | Now::Failed(_));
-    Frame::new().inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 2 }).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.set_min_height(24.0);
-            ui.label(bold("Export queue"));
-            if a.exports.list.iter().any(over) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if link(ui, "Clear finished").clicked() {
-                        a.exports.list.retain(|x| !over(x));
-                    }
-                });
-            }
-        });
-    });
-    hr(ui);
+    if a.exports.list.iter().any(over) && link(ui, "Clear finished").clicked() {
+        a.exports.list.retain(|x| !over(x));
+    }
+}
+pub fn queue(a: &mut App, ui: &mut Ui) {
     if a.exports.list.is_empty() {
         return empty(ui, "Exports appear here. You can keep editing while they run.");
     }
