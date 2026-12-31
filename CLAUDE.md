@@ -37,7 +37,7 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 - **Preview and export share one compositor.** Keep it that way, so both look the same.
 - **Interface text and the guide are checked against each other.** If you rename a button, update `docs/pages/*.md`. New features need a section in the guide.
 - **Interface wording:** plain verbs, sentence case, no jargon, no exclamation marks. An error says what happened and what to do next.
-- **Projects keep opening and looking the same** from 2.0.0 on. The beta ended on 2026-12-31. New fields in `model.rs` need a default when they are missing, new settings of old effects need a usual value that changes nothing, and `compare.mjs` and `old_texts` show whether a look changed. Projects from 1.1 on still open, which a unit test checks.
+- **Old projects and old looks may change**, also after the beta ended with 2.0.0. The owner confirmed that on 2026-12-31 and will say when it changes, so prefer the cleaner way over a compatible one, and don't ask again. Projects from 1.1 on still open today, and a unit test checks it, but it is no reason to hold something back. New fields in `model.rs` still need a default when they are missing, or projects of last week no longer open.
 - **AI runs on DirectML and falls back to the processor.** `vision.rs` compares a test result from the graphics card before trusting it. Keep that check: some drivers return wrong numbers without an error.
 - Don't commit anything from `vendor/`, `.test/`, `native/target/` or `native/dist/`.
 - The engine (`model`, `ops`, `plan`, `compose`, `player`, `export`, `mixer`) does not know the interface (`ui/`). Keep it that way: egui, the interface library, is the youngest part and may have to be replaced one day.
