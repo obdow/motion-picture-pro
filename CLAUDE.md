@@ -25,6 +25,7 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 | `xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4` | The Windows version on Linux, with DirectX. After `package.sh app` |
 | `node native/compare.mjs save` | Before a change to graphics: draws about 350 scenes and keeps the pictures. Without `save`, after it: draws them again and compares |
 | `npm run docs` | Builds the guide, and reports labels, shortcuts, links or pictures that don't match the app |
+| `npm run site` | Builds the website into `native/dist/site`, with the guide inside. Stops at broken links |
 | `npm run format` and `cargo fmt` | GitHub refuses unformatted code |
 | `bash native/package.sh` | The Windows version in `native/dist/app` and the installer. `bash native/package.sh app` skips the installer. Needs `gcc-mingw-w64-x86-64`, `libclang-dev`, `nsis` and `npm ci` |
 
@@ -75,13 +76,19 @@ Check the license of any new model or library before using it: it must allow use
 
 The app is for Windows, but this machine is Linux. The GitHub machines have no graphics card, so these remain untested unless the owner reports on them: playback speed, AMD, NVIDIA and Intel encoding, DirectML speed, screen and game capture with PC sound, the GPU and disk graphs, and more than one screen, above all with different scales. Say so when a change touches them. Never claim something works on Windows from a Linux test.
 
-The repository is private, so build minutes are limited, and Windows minutes count double: batch changes instead of pushing each one. If GitHub's GraphQL is refused, use `gh api repos/{owner}/{repo}/actions/runs`. The tests print everything into the job log, because attached files may be blocked from a cloud session. Read the log instead of trusting the green check.
+The repository is public since 2026-12-30, so everything in it can be read by anyone. A build with the Windows tests takes about half an hour: batch changes instead of pushing each one. If GitHub's GraphQL is refused, use `gh api repos/{owner}/{repo}/actions/runs`. The tests print everything into the job log, because attached files may be blocked from a cloud session. Read the log instead of trusting the green check.
+
+## Website
+
+`site/` is the website: two pages, the comparison (`compare.json`) and `build.mjs`, which adds the guide. `.github/workflows/website.yml` puts it on GitHub Pages after a merge, and again when a release is published, because the download button names the newest published version. Don't link to `releases/latest`: GitHub leaves out betas there and would show the release with the AI models.
+
+The comparison makes claims about other companies' products. Take them only from the makers' own pages, list those as sources, say what the others do better, and change the date in `checked` when you have checked them again. The pictures of the app come from `docs/images` and must show the current version.
 
 ## Releasing
 
 1. Raise `version` in `native/Cargo.toml` and `native/Cargo.lock` (`cargo check` updates the lock file). A version like `2.0.0-beta.2` is marked as a pre-release.
 2. Add a part at the top of `docs/pages/whats-new.md`. It becomes the text of the release (`node native/release-notes.mjs` shows it).
-3. Update the guide and `README.md`, and add pictures to `docs/images` if a feature is new.
+3. Update the guide, the website and `README.md`, and add pictures to `docs/images` if a feature is new.
 4. Merge to `main`. The workflow "Version 2" builds the installer, tries it on Windows, and prepares a **draft** release (`native/release.sh`). As long as it is a draft, later merges replace the installer and the source it points to. The owner publishes it.
 
 Cloud sessions can push branches but not tags, which is why releases follow the version number.

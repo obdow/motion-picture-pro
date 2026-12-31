@@ -1,0 +1,42 @@
+{
+  "checked": "December 2026",
+  "editors": [
+    ["Motion Picture Pro", "Version 2 beta"],
+    ["Premiere Pro", "27"],
+    ["DaVinci Resolve", "21, free version"],
+    ["CapCut", "On a PC"],
+    ["Kdenlive", "26.12"],
+    ["Shotcut", "26.11"]
+  ],
+  "rows": [
+    ["Price", "Free", "US$22.99 a month, paid by the month for a year", "Free. Studio costs US$295", "Free plan. Pro costs US$19.99 a month", "Free", "Free"],
+    ["Open source", "Yes", "No", "No", "No", "Yes", "Yes"],
+    ["Runs on", "Windows 10 and 11", "Windows 11 and Macs with Apple chips", "Windows, Mac and Linux", "Windows and Mac", "Linux, Windows and Mac", "Windows, Mac and Linux"],
+    ["Largest export for free", "No limit", "No free version", "Ultra HD at 60 frames per second", "1080p. 4K can have limits", "No paid version", "No paid version"],
+    ["Captions from speech", "Yes", "Yes", "Studio only", "Yes, partly in Pro", "Yes, after adding a speech engine", "Yes"],
+    ["Select an object with a click", "Yes", "Yes", "Studio only", "Cuts out the main subject", "Yes, as an add-on", "Not listed"],
+    ["Several cameras", "Yes", "Yes", "Yes", "Yes", "Yes", "Planned"],
+    ["Color nodes", "Yes", "No", "Yes", "Not listed", "Not listed", "Not listed"],
+    ["OpenFX plug-ins", "Yes, on the processor", "Uses its own kind", "Yes", "Not listed", "Planned", "In progress"],
+    ["Several people in one project", "No", "Yes", "Yes", "Yes, in a team space", "Not listed", "Not listed"],
+    ["Track record", "New", "Many years", "Many years", "Several years", "Many years", "Many years"]
+  ],
+  "sources": [
+    ["Adobe: Premiere plans", "https://www.adobe.com/products/premiere/plans.html"],
+    ["Adobe: what Premiere needs", "https://helpx.adobe.com/premiere/desktop/get-started/technical-requirements/adobe-premiere-pro-technical-requirements.html"],
+    ["Adobe: object masking", "https://helpx.adobe.com/premiere/desktop/add-video-effects/work-with-masks/object-masking.html"],
+    ["Adobe: speech to text", "https://www.adobe.com/products/premiere/speech-to-text.html"],
+    ["Adobe: working together", "https://helpx.adobe.com/premiere/desktop/collaborate-with-others/collaborate-using-team-projects/collaboration-using-team-projects.html"],
+    ["Blackmagic Design: DaVinci Resolve", "https://www.blackmagicdesign.com/products/davinciresolve"],
+    ["Blackmagic Design: DaVinci Resolve Studio", "https://www.blackmagicdesign.com/products/davinciresolve/studio"],
+    ["CapCut: pricing", "https://www.capcut.com/pricing"],
+    ["CapCut: using it on a PC", "https://www.capcut.com/resource/capcut-desktop-tutorial"],
+    ["CapCut: compared with Filmora", "https://www.capcut.com/resource/capcut-vs-filmora"],
+    ["CapCut: working together", "https://www.capcut.com/tools/cloud-collaboration-platform"],
+    ["Kdenlive: manual", "https://docs.kdenlive.org/en/getting_started/introduction.html"],
+    ["Kdenlive: what is planned", "https://kdenlive.org/news/2026/state-2026/"],
+    ["Kdenlive: object masks", "https://kdenlive.org/news/releases/25.04.0/"],
+    ["Shotcut: features", "https://www.shotcut.org/features/"],
+    ["Shotcut: what is planned", "https://www.shotcut.org/roadmap/"]
+  ]
+}
