@@ -284,8 +284,9 @@ pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&s
         }
         let mut o = media::probe(&out)?;
         let fps = s.fps.unwrap_or(s0.fps);
-        // GIF counts in hundredths of a second, so its frame rate is never exact.
-        if s.vc == Vc::Gif && (o.fps.val() - fps.val()).abs() < 1.0 {
+        // GIF counts in hundredths of a second, and FFmpeg guesses the rate from the first pictures: 16.7 for 15.
+        // The next check looks at every picture.
+        if s.vc == Vc::Gif && (o.fps.val() - fps.val()).abs() < 2.0 {
             o.fps = fps;
         }
         let shape = s.size(s0.width, s0.height);

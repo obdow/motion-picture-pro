@@ -1109,7 +1109,10 @@ pub fn test(dir: &Path) -> Res<()> {
             std::thread::sleep(Duration::from_secs(2));
             let (l, bad) = r.finish();
             let m = crate::media::probe(&l.first().ok_or("Nothing was recorded")?.file)?;
-            if (m.fps.val() - c.fps as f64).abs() > 0.5 {
+            // On a slow processor these two leave pictures out, as they should. The others have to keep up.
+            let slow = c.processor && c.format != Format::H264;
+            let least = if slow { c.fps as f64 * 0.3 } else { c.fps as f64 - 0.5 };
+            if !(least..c.fps as f64 + 0.5).contains(&m.fps.val()) {
                 return Err(format!("{} fps instead of {}", m.fps.val(), c.fps));
             }
             match size {
