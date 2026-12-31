@@ -208,6 +208,7 @@ impl App {
         j["out"] = out.clone().into();
         let (ai, mask) = (self.ai.clone(), mask.clone());
         let t = Task::new("follow", &format!("Following {} in {}", mask_name(&c, &k), m.name), Some(m.id.clone()));
+        let name = t.label.clone();
         let there = out.clone();
         self.work.task_or(
             t,
@@ -221,7 +222,7 @@ impl App {
             move |app, _, r| {
                 let r = match r {
                     Ok(r) => r,
-                    Err(e) => return app.failed("Following", &e),
+                    Err(e) => return app.failed(&name, &e),
                 };
                 app.doc.edit("Follow selection", false, |p| {
                     // The clip may have been split meanwhile, so every part gets the result.
@@ -354,6 +355,7 @@ impl App {
         (j["out"], j["hole"]) = (out.clone().into(), hole.clone().into());
         let (ai, fps, f) = (self.ai.clone(), self.fps(), m.fps.val());
         let t = Task::new("erase", &format!("Erasing from {}", m.name), Some(m.id.clone()));
+        let name = t.label.clone();
         let (o2, h2) = (out.clone(), hole.clone());
         self.work.task_or(
             t,
@@ -390,7 +392,7 @@ impl App {
             move |app, _, r| {
                 let r = match r {
                     Ok(r) => r,
-                    Err(e) => return app.failed("Erasing", &e),
+                    Err(e) => return app.failed(&name, &e),
                 };
                 app.patch("Erase object", &[clip], false, |c| {
                     c.erase = Some(Erase { on: true, a, b, path: out.clone(), hole: hole.clone(), from: Some(masks.clone()) });
@@ -423,6 +425,7 @@ impl App {
         j["out"] = out.clone().into();
         let (ai, there) = (self.ai.clone(), out.clone());
         let t = Task::new("matte", &format!("Cutting out the person in {}", m.name), Some(m.id.clone()));
+        let name = t.label.clone();
         self.work.task_or(
             t,
             Lane::Heavy,
@@ -431,7 +434,7 @@ impl App {
             },
             move |app, _, r| {
                 if let Err(e) = r {
-                    return app.failed("Background removal", &e);
+                    return app.failed(&name, &e);
                 }
                 app.doc.edit("Cut out person", false, |p| {
                     if let Some(q) = p.media.get_mut(&m.id).map(Arc::make_mut) {

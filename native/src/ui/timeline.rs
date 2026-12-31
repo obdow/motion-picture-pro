@@ -1339,8 +1339,8 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
     }
     if let Some(m) = &m {
         if plain(ui, "Show in media panel", true) {
-            a.ui.workspace = Workspace::Edit;
-            (a.ui.shelf, a.ui.bin) = (Shelf::Media, m.bin.clone());
+            a.reveal(super::desk::Panel::Media, Workspace::Edit);
+            a.ui.bin = m.bin.clone();
             a.ui.find.clear();
             a.ui.sel_media = [m.id.clone()].into();
         }
@@ -1567,6 +1567,7 @@ fn ghost(a: &App, st: &mut State, v: &View, rows: &Rows, p: Pos2, d: Option<&Dnd
                 },
             )
         }
+        Some(Dnd::Panels(..)) => return None,
         Some(Dnd::Made(..)) => ((4.0 * fps) as i64, "Add".into()),
         None => (60, "Import here".into()),
         Some(Dnd::Effect(_)) => return h.clip.map(|c| (c.start, c.dur, h.row, String::new())),
@@ -1751,7 +1752,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let mut g = None;
     let (at, m) = if a.ui.dnd.is_some() { (super::windows::carried_to(a, ui), super::windows::held(a, ui)) } else { (at, m) };
     if let Some(p) = at.filter(|p| r.contains(*p)) {
-        if let Some(d) = a.ui.dnd.clone() {
+        if let Some(d) = a.ui.dnd.clone().filter(|d| !matches!(d, Dnd::Panels(..))) {
             g = ghost(a, &mut st, &v, &rows, p, Some(&d), m);
             if super::windows::let_go(a, ui) {
                 a.ui.dnd = None;

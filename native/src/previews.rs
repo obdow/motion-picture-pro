@@ -283,6 +283,7 @@ impl App {
                         std::thread::sleep(std::time::Duration::from_millis(40));
                         j.cancel.store(t.stopped(), Relaxed);
                         j.hold.store(hold.load(Relaxed), Relaxed);
+                        t.held.store(hold.load(Relaxed), Relaxed);
                         let part = j.done.load(Relaxed) as f64 / (j.total.load(Relaxed) as f64).max(1.0);
                         t.set((i as f64 + part) / n);
                         if let Some(r) = j.result.lock().unwrap().take() {

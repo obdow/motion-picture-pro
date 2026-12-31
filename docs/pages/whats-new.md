@@ -1,4 +1,30 @@
 # What's new
+## Version 2.1
+
+**Arrange the window your way**
+
+- [Move every panel](#workspace--arrange-the-panels): drag it by its title to the side of another one, stack several in one place, or close what you don't need
+- The inspector, scopes, sound meters, keyframe graph, source monitor and each tab of the media panel are now panels of their own
+- Fill the window with one panel by pressing **Shift+Space**
+- [Six ready-made layouts](#workspace--save-a-layout), for vertical video, many tracks, small laptops, two screens and more. Save your own, and share them as files
+- [Windows on other screens](#workspace--more-than-one-screen) can hold several panels, in one workspace or in all of them
+- Narrow panels rearrange what's in them, so the color controls and the meters also fit at the side
+
+**See what your PC is working on**
+
+- [The button for background jobs](#workspace--background-jobs) at the top now opens a list: what runs, how long it still takes, what waits, and what failed. Exports are in it too
+- Jobs start in the order you add them, and a waiting one that you cancel is gone at once
+
+**Masks that wait for you**
+
+- [A new mask](#masks--what-to-do-with-a-mask) only marks an area. Before, it hid everything around it right away
+- The buttons for what a mask does stay lit while they are in use, and a second click stops it
+
+**Hear about new versions**
+
+- [The app looks for a newer version](#install--update) once a day, and shows a button at the top when there is one. It downloads the installer while you keep editing, and starts it when you say so
+- You can skip a version, or turn this off in Preferences. [Nothing about you or your projects is sent](#privacy)
+
 ## Version 2.0
 
 Version 2 is a new program, written from scratch in Rust. It has the tools of version 1.4, with the same layout and shortcuts, and it opens your projects as they are.
@@ -110,4 +136,3 @@ First release.
 - Erase works best with a steady camera. See [Erase an object](#masks--erase-an-object).
 - The preview can't show HDR.
 - Plug-ins have been tried with only a few free ones. Video plug-ins use the processor, and their curves and on-screen controls aren't shown.
-- The app doesn't update itself. Install new versions by hand.

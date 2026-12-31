@@ -795,30 +795,11 @@ fn inside(l: &[(f32, f32)], x: f32, y: f32) -> bool {
 }
 
 // ---- monitors --------------------------------------------------------------------------
-const BAR: f32 = 28.0;
 const LOW: f32 = 50.0;
-/// Bar on top, picture in the middle, controls below.
-fn parts(ui: &Ui) -> [Rect; 3] {
+/// The picture, and the controls below.
+fn parts(ui: &Ui) -> [Rect; 2] {
     let r = ui.max_rect();
-    [
-        r.with_max_y(r.top() + BAR),
-        Rect::from_min_max(pos2(r.left(), r.top() + BAR), pos2(r.right(), r.bottom() - LOW)),
-        r.with_min_y(r.bottom() - LOW),
-    ]
-}
-fn title(ui: &mut Ui, r: Rect, on: bool, name: &str, right: impl FnOnce(&mut Ui)) {
-    ui.painter().rect_filled(r, 0.0, PANEL);
-    if on {
-        ui.painter().rect_filled(r.with_max_y(r.top() + 2.0), 0.0, MARK);
-    }
-    ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 2.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        right(ui);
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            fonts_for(ui.ctx(), name);
-            line(ui, RichText::new(name).strong())
-        });
-    });
+    [r.with_max_y(r.bottom() - LOW), r.with_min_y(r.bottom() - LOW)]
 }
 /// The largest rectangle of a shape in the middle of the free space.
 fn fit(r: Rect, shape: f32) -> Rect {
@@ -831,27 +812,28 @@ fn hint(ui: &Ui, r: Rect, t: &str) {
     let g = ui.painter().layout(t.into(), FontId::proportional(13.0), DIM, r.width() - 24.0);
     ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
 }
+/// In the title of the program monitor: its quality, and what the handles do.
+pub fn program_choices(a: &mut App, ui: &mut Ui) {
+    let q = [(1.0, "Full quality"), (0.5, "Half"), (0.25, "Quarter")];
+    if let Some(v) = choose(ui, "quality", &a.prefs.preview, &options(&q), 92.0) {
+        a.prefs.preview = v;
+        a.prefs.save();
+    }
+    let o = [
+        (Overlay::Transform, "Move and scale"),
+        (Overlay::Path, "Draw path"),
+        (Overlay::Crop, "Crop"),
+        (Overlay::Mask, "Masks"),
+        (Overlay::None, "No handles"),
+    ];
+    if let Some(v) = choose(ui, "handles", &a.ui.overlay, &options(&o), 112.0) {
+        a.ui.overlay = v;
+    }
+}
 pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
-    let [top, mid, low] = parts(ui);
+    let [mid, low] = parts(ui);
     let s = a.seq().clone();
     let (w, h) = (s.width as f32, s.height as f32);
-    title(ui, top, a.ui.focus != Focus::Source, &s.name, |ui| {
-        let q = [(1.0, "Full quality"), (0.5, "Half"), (0.25, "Quarter")];
-        if let Some(v) = choose(ui, "quality", &a.prefs.preview, &options(&q), 92.0) {
-            a.prefs.preview = v;
-            a.prefs.save();
-        }
-        let o = [
-            (Overlay::Transform, "Move and scale"),
-            (Overlay::Path, "Draw path"),
-            (Overlay::Crop, "Crop"),
-            (Overlay::Mask, "Masks"),
-            (Overlay::None, "No handles"),
-        ];
-        if let Some(v) = choose(ui, "handles", &a.ui.overlay, &options(&o), 112.0) {
-            a.ui.overlay = v;
-        }
-    });
     let b = fit(mid, w / h);
     let ppp = ui.ctx().pixels_per_point();
     a.ui.monitor = [b.width() * ppp, b.height() * ppp];
@@ -866,7 +848,9 @@ pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
     if a.ui.compare {
         super::shell::tag(ui.painter(), b.min + vec2(8.0, 8.0), "Original");
     }
-    let dropped = super::windows::let_go(a, ui) && super::windows::carried_to(a, ui).is_some_and(|p| mid.contains(p));
+    let dropped = !matches!(a.ui.dnd, Some(Dnd::Panels(..)))
+        && super::windows::let_go(a, ui)
+        && super::windows::carried_to(a, ui).is_some_and(|p| mid.contains(p));
     if dropped {
         let f = a.playhead();
         match a.ui.dnd.take() {
@@ -905,13 +889,8 @@ pub fn full(a: &mut App, ui: &mut Ui, r: &RenderState, age: f32) {
 }
 /// All cameras of the multicam clip under the playhead, playing together.
 pub fn angles(a: &mut App, ui: &mut Ui, r: &RenderState) {
-    let [top, mid, low] = parts(ui);
+    let [mid, low] = parts(ui);
     let cam = a.multicam();
-    let (mut close, mut by) = (false, false);
-    title(ui, top, false, "Angles", |ui| {
-        close = ib(ui, "x", "Close angles", false);
-        by = small(ui, cam.is_some(), "Switch by speaker…", "Cut to whoever is talking".into());
-    });
     let s = a.seq().clone();
     let n = cam.as_ref().map_or(4, |c| c.names.len().max(1));
     let g = (n as f64).sqrt().ceil() as usize;
@@ -943,12 +922,6 @@ pub fn angles(a: &mut App, ui: &mut Ui, r: &RenderState) {
     }
     ui.painter().rect_filled(low, 0.0, PANEL);
     hint(ui, low, &format!("Press 1 to {n} while playing to cut between angles"));
-    if by {
-        a.ui.dialog = Some(Dialog::Switch { listen: 0, min: 1.5, map: vec![] });
-    }
-    if close {
-        a.ui.multiview = false;
-    }
 }
 fn pane_clip(ui: &mut Ui, r: Rect, f: impl FnOnce(&mut Ui)) {
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("stage"), |ui| {
@@ -957,11 +930,9 @@ fn pane_clip(ui: &mut Ui, r: Rect, f: impl FnOnce(&mut Ui)) {
     });
 }
 pub fn source(a: &mut App, ui: &mut Ui, r: &RenderState) {
-    let [top, mid, low] = parts(ui);
-    let Some(s) = &a.source else { return };
+    let [mid, low] = parts(ui);
+    let Some(s) = &a.source else { return hint(ui, ui.max_rect(), "Double-click a clip in the media panel to look at it here") };
     let (m, shape) = (s.media.clone(), s.seq.width as f32 / s.seq.height as f32);
-    let mut close = false;
-    title(ui, top, a.ui.focus == Focus::Source, &m.name, |ui| close = ib(ui, "x", "Close source", false));
     let b = fit(mid, shape);
     let ppp = ui.ctx().pixels_per_point();
     a.ui.monitor2 = [b.width() * ppp, b.height() * ppp];
@@ -979,11 +950,6 @@ pub fn source(a: &mut App, ui: &mut Ui, r: &RenderState) {
         ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
     }
     controls(a, ui, low, true);
-    if close {
-        a.pause();
-        a.source = None;
-        a.ui.focus = Focus::Timeline;
-    }
 }
 /// The bar with the position, and the buttons below it.
 fn controls(a: &mut App, ui: &mut Ui, r: Rect, src: bool) {

@@ -1,76 +1,17 @@
 //! More than one window: panels that stand on their own, and the picture alone on a screen.
 //!
 //! All windows are drawn together with the main one, so they always show the same moment.
+use super::desk::{Desk, Key, Panel, Win};
 use super::pre::*;
-use super::{shell, viewer};
+use super::{dock, shell, viewer};
 use eframe::egui::{Modifiers, ViewportBuilder, ViewportCommand, ViewportId};
 use eframe::egui_wgpu::RenderState;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Instant;
 
-/// A place in the main window that can become a window of its own. What it shows depends on the workspace.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Part {
-    Left,
-    Right,
-    Viewer,
-    Timeline,
-    Color,
-    Mixer,
-    Nodes,
-}
-impl Part {
-    pub const ALL: [Part; 7] = [Part::Left, Part::Right, Part::Viewer, Part::Timeline, Part::Color, Part::Mixer, Part::Nodes];
-    pub fn name(self) -> &'static str {
-        match self {
-            Part::Left => "Left panel",
-            Part::Right => "Right panel",
-            Part::Viewer => "Program monitor",
-            Part::Timeline => "Timeline",
-            Part::Color => "Color controls",
-            Part::Mixer => "Mixer",
-            Part::Nodes => "Nodes",
-        }
-    }
-    /// What it shows right now.
-    fn title(self, w: Workspace) -> &'static str {
-        match (self, w) {
-            (Part::Left, Workspace::Edit | Workspace::Audio) => "Media and effects",
-            (Part::Left, Workspace::Color) => "Looks",
-            (Part::Left, Workspace::Captions) => "Captions",
-            (Part::Left, Workspace::Deliver) => "Export settings",
-            (Part::Right, Workspace::Edit) => "Inspector",
-            (Part::Right, Workspace::Color) => "Scopes",
-            (Part::Right, Workspace::Audio) => "Sound of the clip",
-            (Part::Right, Workspace::Captions) => "Caption style",
-            (Part::Right, Workspace::Deliver) => "Export queue",
-            _ => self.name(),
-        }
-    }
-    fn least(self) -> Vec2 {
-        match self {
-            Part::Left | Part::Right => vec2(260.0, 320.0),
-            Part::Viewer => vec2(440.0, 320.0),
-            Part::Timeline => vec2(680.0, 220.0),
-            Part::Color => vec2(860.0, 300.0),
-            Part::Mixer => vec2(420.0, 230.0),
-            Part::Nodes => vec2(360.0, 240.0),
-        }
-    }
-    fn id(self) -> ViewportId {
-        ViewportId(egui::Id::unique(("window", self)))
-    }
-}
-/// Where a panel's window is or was, in pixels of the whole desktop: its corner, and its size without the frame.
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Place {
-    pub part: Part,
-    pub out: bool,
-    pub at: Option<[i32; 4]>,
-    #[serde(default)]
-    pub max: bool,
+/// The number of a window, as egui names it.
+pub fn view_of(id: u32) -> ViewportId {
+    ViewportId(egui::Id::unique(("window", id)))
 }
 #[derive(Clone, PartialEq, Debug)]
 pub struct Screen {
@@ -132,6 +73,7 @@ struct Hand {
 struct Open {
     b: ViewportBuilder,
     want: Option<[i32; 4]>,
+    max: bool,
     age: u8,
 }
 pub struct Windows {
@@ -142,9 +84,9 @@ pub struct Windows {
     main: isize,
     /// The inside of every window, in pixels of the desktop.
     inside: HashMap<ViewportId, Rect>,
-    /// Where the panels were in the main window.
-    pub slots: HashMap<Part, Rect>,
-    open: HashMap<Part, Open>,
+    /// Where the panels were drawn last, and in which window.
+    pub slots: HashMap<Panel, (Key, Rect)>,
+    open: HashMap<u32, Open>,
     hand: Hand,
     down: bool,
     /// How often a pressed button was not pressed any more.
@@ -201,7 +143,10 @@ impl Windows {
     }
     /// For the check that runs by itself: opens some windows, or closes them. Nothing of it is saved.
     pub fn try_out(&mut self, p: &mut crate::prefs::Prefs, on: bool) {
-        p.windows = [Part::Timeline, Part::Left].map(|part| Place { part, out: on, at: None, max: false }).into();
+        p.desk = Desk::default();
+        for l in [vec![Panel::Timeline], vec![Panel::Media, Panel::Effects, Panel::Titles]].iter().filter(|_| on) {
+            p.desk.take_out(Workspace::Edit, l, None, None);
+        }
         p.video = self.screens.last().map(|s| s.name.clone());
         p.video_on = on;
     }
@@ -305,18 +250,6 @@ pub fn held(a: &App, ui: &Ui) -> Modifiers {
 pub fn has_focus(a: &App, ctx: &Context) -> bool {
     a.win.focus == ctx.viewport_id()
 }
-pub fn is_out(a: &App, p: Part) -> bool {
-    a.prefs.windows.iter().any(|w| w.part == p && w.out)
-}
-/// Takes a panel out of the main window, or puts it back.
-pub fn set_out(a: &mut App, p: Part, out: bool) {
-    match a.prefs.windows.iter_mut().find(|w| w.part == p) {
-        Some(w) => w.out = out,
-        None => a.prefs.windows.push(Place { part: p, out, at: None, max: false }),
-    }
-    a.prefs.save();
-    a.ctx.request_repaint_of(ViewportId::ROOT);
-}
 /// The screen for the picture: the last one that was chosen, or another one than the main window's.
 fn best_screen(a: &App) -> Option<String> {
     let l = &a.win.screens;
@@ -354,17 +287,7 @@ pub fn menu(a: &mut App, ui: &mut Ui) {
         }
     });
     ui.separator();
-    ui.add_enabled(false, Label::new(RichText::new("     In a window of its own").size(12.0)));
-    for p in Part::ALL {
-        let out = is_out(a, p);
-        if shell::item(ui, p.name(), "", true, out) {
-            set_out(a, p, !out);
-        }
-    }
-    ui.separator();
-    if shell::plain(ui, "Put all panels back", Part::ALL.iter().any(|p| is_out(a, *p))) {
-        Part::ALL.iter().for_each(|p| set_out(a, *p, false));
-    }
+    dock::window_menu(a, ui);
 }
 /// Brings the main window back when its screen is gone.
 pub fn check_main(a: &mut App, ctx: &Context) {
@@ -400,15 +323,16 @@ pub fn show(a: &mut App, ctx: &Context, r: &RenderState) {
         ctx.request_repaint();
         return;
     }
-    for i in 0..a.prefs.windows.len() {
-        let w = a.prefs.windows[i];
-        if w.out {
-            panel(a, ctx, r, i, w);
-        } else if a.win.open.remove(&w.part).is_some() {
-            a.win.inside.remove(&w.part.id());
-            a.win.focus = ViewportId::ROOT;
-        }
+    let (d, now) = (&a.prefs.desk, a.ui.workspace);
+    let l: Vec<Win> = d.windows(now).filter(|w| !d.panels(now, Some(w.id)).is_empty()).cloned().collect();
+    let gone: Vec<u32> = a.win.open.keys().filter(|id| !l.iter().any(|w| w.id == **id)).copied().collect();
+    for id in gone {
+        a.win.open.remove(&id);
+        a.win.inside.remove(&view_of(id));
+        a.win.slots.retain(|_, s| s.0 != Some(id));
+        a.win.focus = ViewportId::ROOT;
     }
+    l.into_iter().for_each(|w| window(a, ctx, r, w));
     video(a, ctx, r);
     // What was carried is gone when no window knows about it any more.
     let (down, over) = (std::mem::take(&mut a.win.down), a.win.over());
@@ -417,39 +341,49 @@ pub fn show(a: &mut App, ctx: &Context, r: &RenderState) {
         (h.up, h.drop) = (false, true);
         ctx.request_repaint();
     } else if a.ui.dnd.is_none() || h.up || h.drop || !down {
+        let at = h.at;
+        if h.up && h.from.is_some() && over.is_none() {
+            dock::dropped_outside(a, at, ctx.pixels_per_point());
+        }
+        let h = &mut a.win.hand;
         a.ui.dnd = None;
         *h = Hand::default();
     }
 }
-fn panel(a: &mut App, ctx: &Context, r: &RenderState, i: usize, w: Place) {
-    let (p, k) = (w.part, ctx.pixels_per_point());
-    if !a.win.open.contains_key(&p) {
+fn window(a: &mut App, ctx: &Context, r: &RenderState, w: Win) {
+    let (id, k, space) = (w.id, ctx.pixels_per_point(), a.ui.workspace);
+    let least = a.prefs.desk.least(space, Some(id)).max(vec2(120.0, 90.0));
+    let on = a.prefs.desk.fronts(space, Some(id));
+    let Some(first) = on.first().copied() else { return };
+    if !a.win.open.contains_key(&id) {
         let l = &a.win.screens;
         let main = a.win.inside.get(&ViewportId::ROOT).copied().unwrap_or(Rect::from_min_size(pos2(60.0, 60.0), vec2(1200.0, 800.0) * k));
-        let slot = a.win.slots.get(&p).copied().unwrap_or(Rect::from_min_size(pos2(80.0, 80.0), vec2(900.0, 420.0)));
-        // The first time it opens a little beside the place that it had.
-        let size = slot.size().max(p.least()) * k;
+        let slot = a.win.slots.get(&first).map_or(Rect::from_min_size(pos2(80.0, 80.0), first.want()), |s| s.1);
+        // The first time it opens a little beside the place that it had, or on another screen when it is made for one.
+        let size = slot.size().max(least) * k;
         let q = main.min + (slot.min.to_vec2() + vec2(30.0, 30.0)) * k;
         let new = [q.x, q.y, size.x, size.y].map(|v| v.round() as i32);
-        let mut at = w.at.unwrap_or_else(|| screen_of(l, new).map_or(new, |s| inside(&l[s], new)));
+        let own = main_screen(a);
+        let other = l.iter().enumerate().find(|(i, _)| w.max && w.at.is_none() && Some(*i) != own && own.is_some());
+        let mut at = match other {
+            Some((_, s)) => centered(s, s.at[2] * 3 / 4, s.at[3] * 3 / 4),
+            None => w.at.unwrap_or_else(|| screen_of(l, new).map_or(new, |s| inside(&l[s], new))),
+        };
         if !reachable(l, at) {
-            let s = main_screen(a).unwrap_or(0);
-            at = l.get(s).map_or(new, |s| centered(s, at[2], at[3]));
+            at = l.get(own.unwrap_or(0)).map_or(new, |s| centered(s, at[2], at[3]));
         }
+        // Without a second screen, it must not cover the main window.
+        let max = w.max && (w.at.is_some() || other.is_some());
         let [x, y, sx, sy] = at.map(|v| v as f32 / k);
-        let b = ViewportBuilder::default()
-            .with_icon(logo())
-            .with_min_inner_size(p.least())
-            .with_inner_size([sx, sy])
-            .with_position([x, y])
-            .with_drag_and_drop(true);
-        a.win.open.insert(p, Open { b, want: Some(at), age: 0 });
+        let b = ViewportBuilder::default().with_icon(logo()).with_inner_size([sx, sy]).with_position([x, y]).with_drag_and_drop(true);
+        a.win.open.insert(id, Open { b, want: Some(at), max, age: 0 });
     }
-    let b = a.win.open[&p].b.clone().with_title(format!("{} - Motion Picture Pro", p.title(a.ui.workspace)));
+    let names = on.iter().filter(|p| **p != Panel::Meter || on.len() == 1).map(|p| p.name()).collect::<Vec<_>>().join(", ");
+    let b = a.win.open[&id].b.clone().with_min_inner_size(least).with_title(format!("{names} - Motion Picture Pro"));
     let blocked = a.ui.dialog.is_some();
-    let close = ctx.show_viewport_immediate(p.id(), b, |ui, _| {
+    let close = ctx.show_viewport_immediate(view_of(id), b, |ui, _| {
         let c = ui.ctx().clone();
-        settle(a, &c, i, w);
+        settle(a, &c, id);
         note(a, &c);
         a.win.drawn += 1;
         if blocked {
@@ -457,8 +391,7 @@ fn panel(a: &mut App, ctx: &Context, r: &RenderState, i: usize, w: Place) {
         }
         shell::keys(a, &c);
         let all = ui.max_rect();
-        ui.painter().rect_filled(all, 0.0, LINE);
-        shell::part(a, ui, r, p, all);
+        dock::show(a, ui, r, Some(id), all);
         shell::finish(a, ui);
         c.input(|i| i.viewport().close_requested())
     });
@@ -468,14 +401,16 @@ fn panel(a: &mut App, ctx: &Context, r: &RenderState, i: usize, w: Place) {
         ctx.request_repaint();
     }
     if close {
-        set_out(a, p, false);
+        a.prefs.desk.put_back(space, id);
+        a.prefs.save();
+        ctx.request_repaint();
     }
 }
 /// A new window goes exactly where it was, also when screens have different scales. Later its place is remembered.
-fn settle(a: &mut App, c: &Context, i: usize, w: Place) {
+fn settle(a: &mut App, c: &Context, id: u32) {
     let k = c.pixels_per_point();
     let Some((at, max)) = place_of(c) else { return };
-    let Some(o) = a.win.open.get_mut(&w.part) else { return };
+    let Some(o) = a.win.open.get_mut(&id) else { return };
     if o.age < 8 {
         o.age += 1;
         c.request_repaint();
@@ -490,7 +425,7 @@ fn settle(a: &mut App, c: &Context, i: usize, w: Place) {
                 c.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(want[0] as f32, want[1] as f32) / k));
             }
             3 | 5 if off(2) || off(3) => c.send_viewport_cmd(ViewportCommand::InnerSize(vec2(want[2] as f32, want[3] as f32) / k)),
-            7 if w.max => c.send_viewport_cmd(ViewportCommand::Maximized(true)),
+            7 if o.max => c.send_viewport_cmd(ViewportCommand::Maximized(true)),
             _ => {}
         }
         return;
@@ -500,14 +435,23 @@ fn settle(a: &mut App, c: &Context, i: usize, w: Place) {
         // Its screen is gone.
         if let Some(s) = main_screen(a).or(Some(0)).and_then(|s| a.win.screens.get(s)) {
             let want = Some(centered(s, at[2], at[3]));
-            let o = a.win.open.get_mut(&w.part).unwrap();
+            let o = a.win.open.get_mut(&id).unwrap();
             (o.want, o.age) = (want, 1);
             c.request_repaint();
         }
         return;
     }
-    let p = &mut a.prefs.windows[i];
-    (p.at, p.max) = (keep(l, p.at, at, max), max);
+    let space = a.ui.workspace;
+    let only = match a.prefs.desk.panels(space, Some(id))[..] {
+        [p] => Some(p),
+        _ => None,
+    };
+    let Some(w) = a.prefs.desk.window_mut(space, id) else { return };
+    (w.at, w.max) = (keep(l, w.at, at, max), max);
+    // A panel that is taken out again later comes back to this place.
+    if let (Some(p), Some(at)) = (only, w.at) {
+        a.prefs.places.insert(p.key().into(), at);
+    }
 }
 /// The picture alone, on a whole screen.
 fn video(a: &mut App, ctx: &Context, r: &RenderState) {
@@ -671,7 +615,11 @@ mod tests {
     #[test]
     fn places_survive_the_settings_file() {
         let p = crate::prefs::Prefs {
-            windows: vec![Place { part: Part::Timeline, out: true, at: Some([-1500, 40, 1200, 500]), max: false }],
+            desk: {
+                let mut d = Desk::default();
+                d.take_out(Workspace::Color, &[Panel::Timeline], None, Some([-1500, 40, 1200, 500]));
+                d
+            },
             video: Some("B".into()),
             video_on: true,
             ..Default::default()
@@ -679,6 +627,6 @@ mod tests {
         let q: crate::prefs::Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert!(p == q);
         let old: crate::prefs::Prefs = serde_json::from_str("{}").unwrap();
-        assert!(old.windows.is_empty() && !old.video_on);
+        assert!(old.desk == Desk::default() && !old.video_on);
     }
 }

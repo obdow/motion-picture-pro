@@ -53,7 +53,7 @@ Each effect is described in [Audio effects](#audio-effects).
 
 ## Check your sound with the large meters
 
-{u:Meters} in the {u:Master} strip shows them beside the mixer. With little room, only the first ones appear. Give the mixer [a window of its own](#workspace--more-than-one-screen) to see all three.
+{u:Meters} in the {u:Master} strip shows them beside the mixer. With little room, only the first ones appear. They are [a panel of their own](#workspace--arrange-the-panels), so you can make it larger or move it to see all three.
 
 ![Loudness, spectrum and stereo beside the mixer](shot:levels)
 

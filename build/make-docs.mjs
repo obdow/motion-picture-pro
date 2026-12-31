@@ -2,6 +2,7 @@
 // Shortcuts, effect settings, presets and formats come from the source, and the build stops if a page names a button, menu, shortcut, link or picture that does not exist.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { marked } from 'marked';
 const root = path.resolve(import.meta.dirname, '..'),
   P = (...a) => path.join(root, ...a),
@@ -294,6 +295,8 @@ const body = ids
       `<article id="${i}" data-group="${esc(nav.find((g) => g.pages.includes(i)).group)}"><h1>${esc(pages[i].title)}</h1>\n${pages[i].html}<nav class="pn" aria-label="More pages">${ids[n - 1] ? `<a href="#${ids[n - 1]}"><span>Previous</span>${esc(pages[ids[n - 1]].title)}</a>` : '<i></i>'}${ids[n + 1] ? `<a href="#${ids[n + 1]}"><span>Next</span>${esc(pages[ids[n + 1]].title)}</a>` : ''}</nav></article>`,
   )
   .join('\n');
+// The newest part becomes the text of the release, which understands fewer marks. This stops when it can't.
+execFileSync(process.execPath, [P('native/release-notes.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
 const t = fs.readFileSync(P('docs/template.html'), 'utf8'),
   html = t.replace(/%(VERSION|SIDE|HOME|BODY)%/g, (_, k) => ({ VERSION: version, SIDE: side, HOME: home, BODY: body })[k]);
 fs.writeFileSync(path.join(out, 'index.html'), html);

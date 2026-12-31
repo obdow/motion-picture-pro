@@ -1,4 +1,5 @@
 //! Sound: settings of a clip, effect chains, the mixer and the meters.
+use super::desk::Panel;
 use super::inspector::{buttons, ib_small, little};
 use super::plugins::{Owner, panel};
 use super::pre::*;
@@ -157,7 +158,7 @@ fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], owner: &Owner, t: f64, start:
 /// The panel on the right in the Audio workspace.
 pub fn side(a: &mut App, ui: &mut Ui) {
     let Some(c) = a.first(Some(TrackKind::Audio)) else {
-        return empty(ui, "Select an audio clip to clean it up, or use the mixer below for whole tracks");
+        return empty(ui, "Select an audio clip to clean it up, or use the mixer for whole tracks");
     };
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
@@ -268,6 +269,15 @@ pub fn bars(a: &mut App, ui: &Ui, track: Option<&Id>, r: Rect) -> f32 {
     ui.data_mut(|d| d.insert_temp(id, s));
     s.top
 }
+/// The level of everything that is heard, with a scale when there is room for one.
+pub fn output(a: &mut App, ui: &mut Ui) {
+    let all = ui.max_rect();
+    if all.width() < 46.0 {
+        return narrow(a, ui, all);
+    }
+    let r = Rect::from_center_size(all.center(), vec2(34.0, (all.height() - 12.0).max(30.0)));
+    ui.scope_builder(UiBuilder::new().max_rect(r), |ui| meter(a, ui, None, r.height()));
+}
 /// The narrow meter beside the timeline. Its lamp stays red after something was too loud.
 pub fn narrow(a: &mut App, ui: &mut Ui, m: Rect) {
     let r = m.shrink(8.0);
@@ -308,10 +318,10 @@ fn frame(ui: &mut Ui, size: Vec2) -> (Rect, Response) {
     (r, resp)
 }
 /// Loudness, spectrum and stereo width, as far as there is room.
-fn levels(a: &mut App, ui: &mut Ui) {
+pub fn levels(a: &mut App, ui: &mut Ui) {
     let m = a.program.detail().clone();
     let d = m.detail.clone().unwrap_or_default();
-    let all = ui.available_rect_before_wrap();
+    let all = ui.max_rect().shrink2(vec2(10.0, 5.0));
     let n = if all.width() > 760.0 {
         3
     } else if all.width() > 500.0 {
@@ -319,9 +329,12 @@ fn levels(a: &mut App, ui: &mut Ui) {
     } else {
         1
     };
-    let w = (all.width() - 14.0 * (n - 1) as f32) / n as f32;
-    for i in 0..n {
-        let r = Rect::from_min_size(pos2(all.left() + i as f32 * (w + 14.0), all.top()), vec2(w, all.height()));
+    // What does not fit beside each other goes below, when the panel is high enough.
+    let lines = [3usize, 2, 1].into_iter().find(|l| (l - 1) * n < 3 && (all.height() + 12.0) / *l as f32 >= 170.0).unwrap_or(1);
+    let (w, h) = ((all.width() - 14.0 * (n - 1) as f32) / n as f32, (all.height() + 12.0) / lines as f32 - 12.0);
+    for i in 0..(n * lines).min(3) {
+        let at = all.min + vec2((i % n) as f32 * (w + 14.0), (i / n) as f32 * (h + 12.0));
+        let r = Rect::from_min_size(at, vec2(w, h));
         let b = UiBuilder::new().max_rect(r).id_salt(("levels", i)).layout(Layout::top_down(Align::Min));
         ui.scope_builder(b, |ui| {
             ui.set_clip_rect(r.intersect(ui.clip_rect()));
@@ -573,17 +586,19 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
     let master: Id = "master".into();
     let open = a.ui.strip.clone().filter(|o| *o == master || s.track(o).is_some());
-    let side = if open.is_some() { 360.0f32.min(all.width() * 0.5) } else { 0.0 };
+    // The effects of a track lie beside the tracks, or below them in a narrow panel.
+    let below = open.is_some() && all.width() < 460.0 && all.height() > 330.0;
+    let (all, low) = if below { all.split_top_bottom_at_fraction(0.5) } else { (all, all) };
+    let side = if open.is_some() && !below { 360.0f32.min(all.width() * 0.5) } else { 0.0 };
     let h = (all.height() - 128.0).max(60.0);
     let up = |a: &mut App, id: &Id, n: &str, g: &dyn Fn(&mut Track)| {
         a.tune_seq(n, |s| s.tracks.iter_mut().filter(|t| t.id == *id).for_each(|t| g(Arc::make_mut(t))))
     };
     let tracks: Vec<Arc<Track>> = s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).cloned().collect();
     let mw = 112.0;
-    // The large meters take what the tracks don't need.
+    // The master stays right behind the tracks, and in view when they need more room.
     let room = all.width() - side - mw;
-    let large = if a.prefs.levels { (room - 94.0 * tracks.len() as f32).max(330.0f32.min(room * 0.6)) } else { 0.0 };
-    let left = all.with_max_x(all.right() - side - mw - large);
+    let left = all.with_max_x(all.left() + (94.0 * tracks.len() as f32).min(room.max(0.0)));
     let gain = |ui: &mut Ui, v: f64, l: &str| number(ui, v, span(-96.0, 12.0).step(0.1).def(0.0).unit("dB"), 66.0, l);
     let small = |ui: &mut Ui, t: &str, on: bool, c: Color32, hint: &str| {
         let ink = if on { DARK } else { INK };
@@ -678,23 +693,14 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
             if small(ui, "FX", !s.master_fx.is_empty(), MARK, "Effects") {
                 turn(a, &master);
             }
-            if small(ui, "Meters", a.prefs.levels, MARK, "Loudness, spectrum and stereo width") {
-                a.prefs.levels = !a.prefs.levels;
-                a.prefs.save();
-                // Nobody should wonder later why one side is silent.
-                a.ui.solo = crate::player::Solo::Stereo;
-                a.program.listen(a.ui.solo);
+            if small(ui, "Meters", a.seen(Panel::Levels), MARK, "Loudness, spectrum and stereo width") {
+                let w = a.ui.workspace;
+                a.toggle_panel(Panel::Levels, w);
             }
         });
     });
-    if large > 0.0 {
-        let r = Rect::from_min_size(pos2(left.right() + mw, all.top()), vec2(large, all.height()));
-        ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
-        let b = UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 5.0))).id_salt("levels");
-        ui.scope_builder(b, |ui| levels(a, ui));
-    }
     let Some(o) = open else { return };
-    let r = all.with_min_x(all.right() - side);
+    let r = if below { low } else { all.with_min_x(all.right() - side) };
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("mixfx"), |ui| {
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
@@ -708,7 +714,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
                     "Ducking",
                     |_, _| (),
                     |a, ui| {
-                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When another track is speaking")) {
+                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When others speak")) {
                             let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
                             up(a, &t.id, "Ducking", &|t| {
                                 t.duck.on = v;

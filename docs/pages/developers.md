@@ -33,7 +33,9 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `ai.rs`, `vision.rs`, `erase.rs`, `speech.rs` | AI tools, run in processes of their own |
 | `smart.rs`, `masks.rs`, `captions.rs`, `hear.rs`, `record.rs`, `share.rs`, `xmeml.rs` | The larger tools |
 | `app.rs`, `cmd.rs`, `work.rs` | The app, commands and background jobs |
+| `update.rs` | Looking for newer versions, and fetching the installer |
 | `ui/` | Interface |
+| `ui/desk.rs`, `ui/dock.rs`, `ui/windows.rs` | Where each panel is, drawing and dragging them, and the other windows |
 | `anim.rs`, `rich.rs` | Keyframes and movements, and titles whose letters have their own style |
 | `assets/effects.json` | The effects added in version 2 |
 | `assets/looks.json` | The older effects, transitions, sound effects, looks and titles |

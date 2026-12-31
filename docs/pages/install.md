@@ -18,7 +18,18 @@ An NVIDIA, AMD or Intel graphics chip also speeds up export. You don't need one:
 
 ## Update
 
-Close the app and run the newer installer. It replaces the old version and keeps your projects, settings and templates.
+The app looks for a newer version once a day. When there is one, a button such as **Version 2.2.0 is available** appears at the top right. It never interrupts you.
+
+1. Click the button to read what's new, then choose {u:Download}. You can keep editing meanwhile.
+2. When the button says **Install version**, click it and choose {u:Close and install}. The app asks about unsaved changes, closes, and starts the installer.
+
+Your projects, settings and templates stay as they are. The app checks that the download is exactly the published file before it offers to install it.
+
+- **Look right now:** {m:Help > Check for updates}
+- **Leave out a version:** {u:Skip this version}. The next one is announced again.
+- **Turn it off:** {m:File > Preferences…}, {u:Look for new versions once a day}. [Privacy](#privacy) explains what this sends.
+
+You can also download the newest installer yourself. Close the app and run it.
 
 ### Coming from version 1
 

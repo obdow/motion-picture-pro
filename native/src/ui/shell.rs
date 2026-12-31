@@ -1,10 +1,9 @@
 //! The window as a whole: menus, tools, the arrangement of the panels, and messages.
+use super::desk::Panel;
 use super::pre::*;
-use super::windows::Part;
 use crate::cmd::command;
 use crate::previews::What;
 use crate::smart::{Follow, Pace};
-use crate::work::Task;
 use eframe::egui_wgpu::RenderState;
 
 /// A part of the window with its own background.
@@ -15,15 +14,6 @@ pub fn pane<T>(ui: &mut Ui, r: Rect, fill: Color32, margin: f32, id: &str, f: im
         f(ui)
     })
     .inner
-}
-/// A thin bar that can be dragged. Gives back how far.
-fn split(ui: &mut Ui, r: Rect, vertical: bool, id: &str) -> f32 {
-    let resp = ui.interact(r.expand2(if vertical { vec2(2.0, 0.0) } else { vec2(0.0, 2.0) }), ui.scope_id().with(id), Sense::drag());
-    let hot = resp.hovered() || resp.dragged();
-    ui.painter().rect_filled(r, 0.0, if hot { Color32::from_rgb(0x5a, 0x4c, 0x1f) } else { LINE });
-    let d = resp.drag_delta();
-    resp.on_hover_cursor(if vertical { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
-    if vertical { d.x } else { d.y }
 }
 /// Shortcuts work in every window.
 pub fn keys(a: &mut App, ctx: &Context) {
@@ -47,160 +37,13 @@ pub fn finish(a: &mut App, ui: &mut Ui) {
         carried(a, ui, d);
     }
 }
-/// Draws one part, in the main window or in its own.
-pub fn part(a: &mut App, ui: &mut Ui, r: &RenderState, p: Part, all: Rect) {
-    let w = a.ui.workspace;
-    match p {
-        Part::Left => pane(ui, all, PANEL, 0.0, "left", |ui| match w {
-            Workspace::Edit | Workspace::Audio => super::library::show(a, ui),
-            Workspace::Color => super::color::looks(a, ui),
-            Workspace::Captions => super::captions::panel(a, ui),
-            Workspace::Deliver => super::deliver::settings(a, ui),
-        }),
-        Part::Right => pane(ui, all, PANEL, 0.0, "right", |ui| match w {
-            Workspace::Edit => super::inspector::show(a, ui),
-            Workspace::Color => super::color::scopes(a, ui),
-            Workspace::Audio => super::sound::side(a, ui),
-            Workspace::Captions => super::captions::style(a, ui),
-            Workspace::Deliver => super::deliver::queue(a, ui),
-        }),
-        Part::Viewer => {
-            let cams = w == Workspace::Edit && a.ui.multiview;
-            let mut m = all;
-            if w == Workspace::Edit && (a.source.is_some() || cams) {
-                let l = all.with_max_x(all.center().x - 1.0);
-                m.min.x = all.center().x + 1.0;
-                pane(ui, l, BG, 0.0, "source", |ui| if cams { super::viewer::angles(a, ui, r) } else { super::viewer::source(a, ui, r) });
-            }
-            pane(ui, m, BG, 0.0, "program", |ui| super::viewer::program(a, ui, r));
-        }
-        Part::Timeline => timeline(a, ui, all),
-        Part::Color => pane(ui, all, PANEL, 0.0, "color", |ui| super::color::panel(a, ui)),
-        Part::Mixer => pane(ui, all, PANEL, 0.0, "mixer", |ui| super::sound::mixer(a, ui)),
-        Part::Nodes => pane(ui, all, PANEL, 0.0, "node view", |ui| super::nodes::show(a, ui)),
-    }
-}
-/// The tools, the level, the graph and the timeline itself.
-fn timeline(a: &mut App, ui: &mut Ui, b: Rect) {
-    let tools = b.with_max_y(b.top() + 30.0);
+/// The tools and the timeline below them.
+pub fn timeline(a: &mut App, ui: &mut Ui) {
+    let b = ui.max_rect();
+    // With little room, the tools take two lines.
+    let tools = b.with_max_y(b.top() + if b.width() < 670.0 { 54.0 } else { 28.0 });
     pane(ui, tools, PANEL, 0.0, "tools", |ui| tool_bar(a, ui));
-    let mut t = b.with_min_y(tools.bottom());
-    if a.ui.workspace != Workspace::Audio {
-        let m = t.with_min_x(t.right() - 33.0);
-        pane(ui, m, PANEL, 0.0, "meter", |ui| {
-            // The same room on every side.
-            super::sound::narrow(a, ui, m);
-        });
-        t.max.x = m.left() - 1.0;
-    }
-    if a.ui.curves.is_some() {
-        let wide = if a.prefs.curves > 0.0 { a.prefs.curves } else { t.width() * 0.48 };
-        let g = t.with_min_x(t.right() - wide.min(t.width() - 330.0).max(300.0));
-        pane(ui, g, PANEL, 0.0, "curves", |ui| super::curves::show(a, ui));
-        t.max.x = g.left() - 4.0;
-        let d = split(ui, Rect::from_min_max(pos2(t.max.x, g.top()), g.left_bottom()), true, "s4");
-        if d != 0.0 {
-            a.prefs.curves = (g.width() - d).max(300.0);
-        }
-    }
-    pane(ui, t, BG, 0.0, "timeline", |ui| super::timeline::show(a, ui));
-}
-/// The places of the parts in the main window, and the bars between them.
-#[derive(Default, Debug)]
-struct Plan {
-    parts: Vec<(Part, Rect)>,
-    left: Option<Rect>,
-    right: Option<Rect>,
-    low: Option<Rect>,
-    /// Between the picture and the nodes, and what both have together.
-    mid: Option<Rect>,
-    both: f32,
-}
-/// `size` holds the width on the left and right, the height below, and the share of the nodes. Parts that are missing leave their room to the others.
-fn arrange(all: Rect, w: Workspace, [left, right, low, share]: [f32; 4], here: impl Fn(Part) -> bool) -> Plan {
-    let mut o = Plan::default();
-    let mut rest = all;
-    // The transcript and the export settings are long, so they get the full height.
-    let tall = matches!(w, Workspace::Captions | Workspace::Deliver) && here(Part::Left);
-    let extra = match w {
-        Workspace::Color => Some(Part::Color),
-        Workspace::Audio => Some(Part::Mixer),
-        _ => None,
-    }
-    .filter(|p| here(*p));
-    let below = here(Part::Timeline) || extra.is_some();
-    let nodes = w == Workspace::Color && here(Part::Nodes);
-    let above = here(Part::Viewer) || nodes || here(Part::Right) || here(Part::Left) && !tall;
-    let x1 = all.left() + left;
-    if tall && !below && !above {
-        o.parts.push((Part::Left, all));
-        return o;
-    }
-    if tall {
-        o.parts.push((Part::Left, all.with_max_x(x1)));
-        o.left = Some(Rect::from_min_max(pos2(x1, all.top()), pos2(x1 + 4.0, all.bottom())));
-        rest.min.x = x1 + 4.0;
-    }
-    let (mut up, mut down) = (rest, rest);
-    if above && below {
-        let y = all.bottom() - low - 4.0;
-        (up.max.y, down.min.y) = (y, y + 4.0);
-        o.low = Some(Rect::from_min_max(pos2(rest.left(), y), pos2(rest.right(), y + 4.0)));
-    }
-    if above {
-        let bar = |x: f32| Some(Rect::from_min_max(pos2(x, up.top()), pos2(x + 4.0, up.bottom())));
-        let (view, side) = (here(Part::Viewer) || nodes, here(Part::Right));
-        let first = here(Part::Left) && !tall;
-        let x2 = all.right() - right;
-        let mut m = up;
-        if first {
-            let end = if view {
-                x1
-            } else if side {
-                x2 - 4.0
-            } else {
-                up.right()
-            };
-            o.parts.push((Part::Left, up.with_max_x(end)));
-            if view {
-                o.left = bar(x1);
-                m.min.x = x1 + 4.0;
-            }
-        }
-        if side {
-            let alone = !view && !first;
-            o.parts.push((Part::Right, if alone { up } else { up.with_min_x(x2) }));
-            if !alone {
-                o.right = bar(x2 - 4.0);
-                m.max.x = x2 - 4.0;
-            }
-        }
-        if view {
-            if nodes && here(Part::Viewer) {
-                o.both = m.width();
-                let x = (m.right() - m.width() * share).min(m.right() - 180.0).max(m.left() + 180.0).round();
-                o.parts.push((Part::Nodes, m.with_min_x(x + 4.0)));
-                o.mid = Some(Rect::from_min_max(pos2(x, m.top()), pos2(x + 4.0, m.bottom())));
-                m.max.x = x;
-            }
-            o.parts.push((if here(Part::Viewer) { Part::Viewer } else { Part::Nodes }, m));
-        }
-    }
-    if below {
-        if let Some(p) = extra {
-            let c = match p {
-                _ if !here(Part::Timeline) => down,
-                Part::Color => down.with_max_y(down.top() + 272.0f32.min(down.height() - 120.0)),
-                _ => down.with_min_y(down.bottom() - 210.0f32.min(down.height() - 120.0)),
-            };
-            o.parts.push((p, c));
-            if p == Part::Color { down.min.y = c.bottom() + 2.0 } else { down.max.y = c.top() - 2.0 }
-        }
-        if here(Part::Timeline) {
-            o.parts.push((Part::Timeline, down));
-        }
-    }
-    o
+    pane(ui, b.with_min_y(tools.bottom()), BG, 0.0, "lanes", |ui| super::timeline::show(a, ui));
 }
 pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let all = ui.max_rect();
@@ -208,48 +51,9 @@ pub fn show(a: &mut App, ui: &mut Ui, r: &RenderState) {
     super::windows::check_main(a, ui.ctx());
     super::windows::note(a, ui.ctx());
     keys(a, ui.ctx());
-    let w = a.ui.workspace;
     let top = Rect::from_min_size(all.min, vec2(all.width(), 34.0));
-    let room = all.height() - 34.0 - 240.0;
-    let [left, right, low, low_color] = a.prefs.panels;
-    let bottom = match w {
-        Workspace::Color => low_color,
-        Workspace::Audio => low.max(400.0),
-        Workspace::Deliver => low.min(240.0),
-        _ => low,
-    }
-    .min(room);
     pane(ui, top, PANEL, 0.0, "top", |ui| top_bar(a, ui));
-    let most = all.width() * 0.35;
-    let body = all.with_min_y(top.bottom());
-    let here = |p| !super::windows::is_out(a, p) && (p != Part::Nodes || a.prefs.nodes);
-    let plan = arrange(body, w, [left.min(most), right.min(most), bottom, a.prefs.nodes_width], here);
-    for (p, q) in plan.parts.iter().copied() {
-        a.win.slots.insert(p, q);
-        part(a, ui, r, p, q);
-    }
-    if plan.parts.is_empty() {
-        ui.painter().rect_filled(body, 0.0, BG);
-        let t = "All panels are in windows of their own. Window > Put all panels back brings them here.";
-        ui.painter().text(body.center(), Align2::CENTER_CENTER, t, FontId::proportional(13.0), DIM);
-    }
-    // Drawn last, so that they can be grabbed over the panels.
-    let dl = plan.left.map_or(0.0, |b| split(ui, b, true, "s1"));
-    let dr = plan.right.map_or(0.0, |b| split(ui, b, true, "s2"));
-    let db = plan.low.map_or(0.0, |b| split(ui, b, false, "s3"));
-    let dm = plan.mid.map_or(0.0, |b| split(ui, b, true, "s5"));
-    if dm != 0.0 {
-        a.prefs.nodes_width = (a.prefs.nodes_width - dm / plan.both).clamp(0.2, 0.8);
-    }
-    if dl != 0.0 {
-        a.prefs.panels[0] = (left + dl).clamp(200.0, 560.0);
-    }
-    if dr != 0.0 {
-        a.prefs.panels[1] = (right - dr).clamp(240.0, 620.0);
-    }
-    if db != 0.0 {
-        a.prefs.panels[if w == Workspace::Color { 3 } else { 2 }] = (bottom - db).clamp(160.0, room);
-    }
+    super::dock::show(a, ui, r, None, all.with_min_y(top.bottom()));
     super::perf::window(a, ui.ctx());
     super::dialogs::show(a, ui.ctx());
     finish(a, ui);
@@ -264,6 +68,7 @@ fn carried(a: &App, ui: &Ui, d: &Dnd) {
         Dnd::Trans(k, false) => crate::looks::transition(k).name.clone(),
         Dnd::Trans(..) => "Crossfade".into(),
         Dnd::Made(k, c) => c.as_ref().map_or(k.name().into(), |c| c.name.clone()),
+        Dnd::Panels(l, _) => l.iter().map(|p| p.name()).collect::<Vec<_>>().join(", "),
     };
     let Some(p) = super::windows::carried_to(a, ui) else { return };
     let l = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("carried")));
@@ -350,7 +155,7 @@ pub fn cmd(a: &mut App, ui: &mut Ui, id: &str, label: &str, on: bool, checked: b
         (c.run)(a);
     }
 }
-const SPACES: [(Workspace, &str, &str); 5] = [
+pub const SPACES: [(Workspace, &str, &str); 5] = [
     (Workspace::Edit, "Edit", "wEdit"),
     (Workspace::Color, "Color", "wColor"),
     (Workspace::Audio, "Audio", "wAudio"),
@@ -461,7 +266,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.ui.dialog = Some(Dialog::Shots { id: id.clone().unwrap(), sens: 60.0, min: 0.4 });
         }
         if plain(ui, "Magic select", id.is_some()) {
-            a.workspace(Workspace::Edit);
+            a.reveal(Panel::Inspector, Workspace::Edit);
             a.ui.tab = Tab::Masks;
             a.add_mask(id.as_ref().unwrap(), Mask::new(MaskKind::Magic));
         }
@@ -528,9 +333,8 @@ fn menus(a: &mut App, ui: &mut Ui) {
             cmd(a, ui, id, &format!("{n} workspace"), true, a.ui.workspace == w);
         }
         ui.separator();
-        if item(ui, "Multicam angles", "", true, a.ui.multiview) {
-            a.ui.multiview ^= true;
-            a.ui.workspace = Workspace::Edit;
+        if item(ui, "Multicam angles", "", true, a.seen(Panel::Angles)) {
+            a.toggle_panel(Panel::Angles, Workspace::Edit);
         }
         if item(ui, "Render previews when idle", "", true, a.prefs.auto_previews) {
             a.prefs.auto_previews ^= true;
@@ -570,6 +374,9 @@ fn menus(a: &mut App, ui: &mut Ui) {
         }
         if plain(ui, "What's new", true) {
             a.ui.dialog = Some(Dialog::News { seen: true });
+        }
+        if plain(ui, "Check for updates", true) {
+            a.check_for_updates();
         }
         if plain(ui, "About Motion Picture Pro", true) {
             a.ui.dialog = Some(Dialog::About);
@@ -613,8 +420,26 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
     let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
     ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
         super::perf::readout(a, ui);
-        tasks(a, ui)
+        super::jobs::show(a, ui);
+        update(a, ui);
     });
+}
+/// Says that there is a newer version, without getting in the way.
+fn update(a: &mut App, ui: &mut Ui) {
+    let Some(o) = a.offered().cloned() else { return };
+    if a.work.list.iter().any(|t| t.kind == "update") {
+        return;
+    }
+    let ready = a.update_ready(&o);
+    let long = if ready { format!("Install version {}", o.version) } else { format!("Version {} is available", o.version) };
+    let t = if ui.available_width() > 190.0 { &long } else { "Update" };
+    if ui.available_width() < 56.0 {
+        return;
+    }
+    let b = Button::new(RichText::new(t).color(MARK).size(12.0)).fill(RAISE);
+    if ui.add(b).on_hover_text(if ready { "Close the app and install it" } else { "See what's new" }).clicked() {
+        a.ui.dialog = Some(Dialog::Update(o));
+    }
 }
 /// A button that is also a progress bar.
 pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
@@ -626,33 +451,6 @@ pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, t));
     resp
 }
-fn tasks(a: &mut App, ui: &mut Ui) {
-    let l: Vec<Arc<Task>> = a.work.list.clone();
-    if let Some(t) = l.iter().find(|t| t.running.load(std::sync::atomic::Ordering::Relaxed)).or(l.first()) {
-        let more = if l.len() > 1 { format!(" and {} more", l.len() - 1) } else { String::new() };
-        let b = bar(ui, &format!("{}{more}", t.label), t.progress(), ui.available_width().min(250.0));
-        ui.ctx().request_repaint_after_secs(0.25);
-        egui::Popup::menu(&b).show(|ui| {
-            for t in l.iter().take(20) {
-                if ui.button(format!("Cancel: {}", t.label)).clicked() {
-                    t.stop();
-                }
-            }
-        });
-        b.on_hover_text(l.iter().take(12).map(|t| t.label.as_str()).collect::<Vec<_>>().join("\n"));
-    } else if !a.work.failed.is_empty() {
-        let n = a.work.failed.len();
-        let t = format!("{n} background task{} failed", if n > 1 { "s" } else { "" });
-        let hint: Vec<String> = a.work.failed.iter().map(|(l, e)| format!("{l}: {e}")).collect();
-        let b = ui.add(Button::new(RichText::new(t).color(BAD).size(12.0)).fill(RAISE));
-        if b.on_hover_text(format!("{}\n\nClick to hide this", hint.join("\n"))).clicked() {
-            a.work.failed.clear();
-        }
-    } else if a.busy > 0 || a.saving {
-        ui.add(egui::Spinner::new().size(16.0));
-    }
-}
-
 // ---- tools --------------------------------------------------------------------------------
 const TOOLS: [(Tool, &str, &str, &str); 8] = [
     (Tool::Select, "select", "Select", "select"),
@@ -673,102 +471,85 @@ pub fn small(ui: &mut Ui, on: bool, t: &str, hint: String) -> bool {
     ui.add_enabled(on, b).on_hover_text(hint).clicked()
 }
 fn tool_bar(a: &mut App, ui: &mut Ui) {
-    let r = ui.max_rect().shrink2(vec2(8.0, 3.0));
-    ui.scope_builder(UiBuilder::new().max_rect(r).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (t, icon, name, id) in TOOLS {
-            let h = a.hint(name, id);
-            if ib(ui, icon, h, a.ui.tool == t) {
-                a.ui.tool = t;
+    let r = ui.max_rect().shrink2(vec2(8.0, 2.0));
+    let wraps = ui.max_rect().height() > 40.0;
+    let row = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| {
+        if wraps {
+            ui.horizontal_wrapped(f)
+        } else {
+            ui.with_layout(Layout::left_to_right(Align::Center), f)
+        };
+    };
+    ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+        row(ui, &mut |ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
+            for (t, icon, name, id) in TOOLS {
+                let h = a.hint(name, id);
+                if ib(ui, icon, h, a.ui.tool == t) {
+                    a.ui.tool = t;
+                }
             }
-        }
-        gap(ui);
-        for (icon, name, id) in [
-            ("split", "Split at playhead", "split"),
-            ("trash", "Delete", "delete"),
-            ("text", "Add title", "title"),
-            ("marker", "Add marker", "marker"),
-        ] {
-            let h = a.hint(name, id);
-            if ib(ui, icon, h, false) {
-                (command(id).run)(a);
+            gap(ui);
+            for (icon, name, id) in [
+                ("split", "Split at playhead", "split"),
+                ("trash", "Delete", "delete"),
+                ("text", "Add title", "title"),
+                ("marker", "Add marker", "marker"),
+            ] {
+                let h = a.hint(name, id);
+                if ib(ui, icon, h, false) {
+                    (command(id).run)(a);
+                }
             }
-        }
-        let h = a.hint("Keyframe rows under the clips", "keyRows");
-        if ib(ui, "diamond", h, !a.ui.lanes.is_empty()) {
-            a.toggle_lanes();
-        }
-        let h = a.hint("Keyframe graph", "graph");
-        if ib(ui, "graph", h, a.ui.curves.is_some()) {
-            (command("graph").run)(a);
-        }
-        gap(ui);
-        let h = a.hint("Snapping", "snap");
-        if ib(ui, "magnet", h, a.ui.snap) {
-            a.ui.snap ^= true;
-        }
-        if ib(ui, "link", "Select linked picture and sound together", a.ui.link_sel) {
-            a.ui.link_sel ^= true;
-        }
-        if ib(ui, "cams", "Multicam angles", a.ui.multiview) {
-            a.ui.multiview ^= true;
-            a.ui.workspace = Workspace::Edit;
-        }
-        if ib(ui, "mic", "Record a voice-over from the playhead", a.recorder.voice.is_some()) {
-            if a.recorder.voice.is_some() { a.stop_recording() } else { a.start_voice_over() }
-        }
-        gap(ui);
-        if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {
-            a.undo();
-        }
-        if small(ui, !a.doc.future.is_empty(), "Redo", a.hint("Redo", "redo")) {
-            a.redo();
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if small(ui, true, "+", a.hint("Zoom in", "zin")) {
-                a.zoom_by(1.4, None);
+            let h = a.hint("Keyframe rows under the clips", "keyRows");
+            if ib(ui, "diamond", h, !a.ui.lanes.is_empty()) {
+                a.toggle_lanes();
             }
-            if small(ui, true, "Fit", a.hint("Show the whole sequence", "zfit")) {
-                a.fit();
+            let h = a.hint("Keyframe graph", "graph");
+            if ib(ui, "graph", h, a.seen(Panel::Graph)) {
+                (command("graph").run)(a);
             }
-            if small(ui, true, "−", a.hint("Zoom out", "zout")) {
-                a.zoom_by(1.0 / 1.4, None);
+            gap(ui);
+            let h = a.hint("Snapping", "snap");
+            if ib(ui, "magnet", h, a.ui.snap) {
+                a.ui.snap ^= true;
+            }
+            if ib(ui, "link", "Select linked picture and sound together", a.ui.link_sel) {
+                a.ui.link_sel ^= true;
+            }
+            if ib(ui, "cams", "Multicam angles", a.seen(Panel::Angles)) {
+                a.toggle_panel(Panel::Angles, Workspace::Edit);
+            }
+            if ib(ui, "mic", "Record a voice-over from the playhead", a.recorder.voice.is_some()) {
+                if a.recorder.voice.is_some() { a.stop_recording() } else { a.start_voice_over() }
+            }
+            gap(ui);
+            if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {
+                a.undo();
+            }
+            if small(ui, !a.doc.future.is_empty(), "Redo", a.hint("Redo", "redo")) {
+                a.redo();
+            }
+            let mut zoom = |ui: &mut Ui, l: [&str; 3]| {
+                for t in l {
+                    match t {
+                        "+" if small(ui, true, "+", a.hint("Zoom in", "zin")) => a.zoom_by(1.4, None),
+                        "Fit" if small(ui, true, "Fit", a.hint("Show the whole sequence", "zfit")) => a.fit(),
+                        "−" if small(ui, true, "−", a.hint("Zoom out", "zout")) => a.zoom_by(1.0 / 1.4, None),
+                        _ => {}
+                    }
+                }
+            };
+            if wraps {
+                gap(ui);
+                zoom(ui, ["−", "Fit", "+"]);
+            } else {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| zoom(ui, ["+", "Fit", "−"]));
             }
         });
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    /// Whatever is taken out, the rest fills the window without gaps or overlaps.
-    #[test]
-    fn panels_fill_the_window() {
-        let all = Rect::from_min_size(pos2(0.0, 34.0), vec2(1440.0, 826.0));
-        for w in SPACES.map(|s| s.0) {
-            for out in 0..128u32 {
-                let here = |p: Part| out >> Part::ALL.iter().position(|q| *q == p).unwrap() & 1 == 0;
-                let o = arrange(all, w, [300.0, 330.0, 400.0, 0.45], here);
-                let area = |r: &Rect| r.width() as f64 * r.height() as f64;
-                let mut sum: f64 = [o.left, o.right, o.low, o.mid].iter().flatten().map(area).sum();
-                for (i, (p, r)) in o.parts.iter().enumerate() {
-                    assert!(here(*p) && all.contains_rect(*r) && r.width() > 150.0 && r.height() > 100.0, "{w:?} {out} {p:?} {r:?}");
-                    for (_, q) in &o.parts[i + 1..] {
-                        let x = r.intersect(*q);
-                        assert!(x.width() <= 0.0 || x.height() <= 0.0, "{w:?} {out}: {r:?} covers {q:?}");
-                    }
-                    sum += area(r);
-                }
-                // Two of the parts have a thin line between them that is not a bar.
-                assert!(
-                    o.parts.is_empty() || (area(&all) - sum).abs() < 2.0 * 1440.0 + 1.0,
-                    "{w:?} {out}: {} missing in {o:?}",
-                    area(&all) - sum
-                );
-            }
-        }
-    }
-}
 /// "Add Gaussian blur" becomes "add Gaussian blur". Names keep their capitals.
 fn lower(s: &str) -> String {
     let mut c = s.chars();

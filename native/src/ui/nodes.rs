@@ -1,8 +1,8 @@
 //! The nodes of a color grade, drawn as boxes with lines between them.
+use super::desk::Panel;
 use super::inspector::{ib_small, little_if};
 use super::pre::*;
 use super::shell::{cmd, item, plain};
-use super::windows::{Part, is_out, set_out};
 use crate::nodes::Places;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -69,7 +69,7 @@ impl App {
         Some((c, g, id))
     }
     pub fn add_node(&mut self, how: Join) {
-        if self.ui.workspace != Workspace::Color {
+        if !usable(self) {
             return;
         }
         if self.first(Some(TrackKind::Video)).is_none() {
@@ -102,7 +102,7 @@ impl App {
     }
     /// Turns the chosen node off, or on again.
     pub fn toggle_node(&mut self) {
-        if self.ui.workspace == Workspace::Color
+        if usable(self)
             && let Some((_, g, id)) = self.chosen_node()
         {
             let on = !g.node(&id).unwrap().enabled;
@@ -110,16 +110,7 @@ impl App {
         }
     }
     pub fn show_nodes(&mut self) {
-        if self.ui.workspace == Workspace::Color {
-            self.prefs.nodes = !seen(self);
-            if !self.prefs.nodes {
-                set_out(self, Part::Nodes, false);
-            }
-        } else {
-            self.workspace(Workspace::Color);
-            self.prefs.nodes = true;
-        }
-        self.prefs.save();
+        self.toggle_panel(Panel::Nodes, Workspace::Color);
     }
     fn rename_node(&mut self, g: &Grade, id: &Id) {
         let (Some(n), id) = (g.node(id), id.clone()) else { return };
@@ -128,13 +119,13 @@ impl App {
         });
     }
 }
-/// Whether the nodes are drawn, beside the picture or in their own window.
-fn seen(a: &App) -> bool {
-    a.prefs.nodes || is_out(a, Part::Nodes)
+/// The keys for nodes do nothing while nobody sees what they do.
+fn usable(a: &App) -> bool {
+    a.seen(Panel::Nodes) || a.seen(Panel::Color)
 }
 /// Delete removes the node, not the clip, while the nodes are in use.
 pub fn keys(a: &mut App, ctx: &Context) {
-    if a.ui.focus != Focus::Nodes || a.ui.workspace != Workspace::Color || !seen(a) || ctx.egui_wants_keyboard_input() {
+    if a.ui.focus != Focus::Nodes || !a.seen(Panel::Nodes) || ctx.egui_wants_keyboard_input() {
         return;
     }
     let none = egui::Modifiers::NONE;
@@ -163,7 +154,8 @@ pub fn row_of(a: &mut App, ui: &mut Ui, g: &Grade, n: &Node) {
             }
         }
         ui.menu_button(RichText::new(if many { "Add" } else { "Add node" }).size(12.0), |ui| adding(a, ui));
-        let b = Button::new(RichText::new("Nodes").size(12.0)).min_size(vec2(0.0, 19.0)).fill(if seen(a) { RAISE2 } else { DEEP });
+        let b =
+            Button::new(RichText::new("Nodes").size(12.0)).min_size(vec2(0.0, 19.0)).fill(if a.seen(Panel::Nodes) { RAISE2 } else { DEEP });
         if ui.add(b).on_hover_text(a.hint("Show nodes", "nodes")).clicked() {
             a.show_nodes();
         }
@@ -231,28 +223,26 @@ const WIRE: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
 
 const ENDS: Color32 = Color32::from_rgb(0x6c, 0xbf, 0x74);
 
+/// In the title of the panel.
+pub fn choices(a: &mut App, ui: &mut Ui) {
+    if ib(ui, "x", "Close nodes", false) {
+        a.hide_panel(Panel::Nodes);
+    }
+    let Some((_, g, _)) = a.chosen_node() else { return };
+    if little_if(ui, a.ui.nodes.view.is_some(), "Fit") {
+        a.ui.nodes.view = None;
+    }
+    if little_if(ui, g.placed, "Arrange") {
+        a.grade("Arrange nodes", false, |g| g.placed = false);
+        a.ui.nodes.view = None;
+    }
+    ui.menu_button(RichText::new("Add node").size(12.0), |ui| adding(a, ui));
+}
 pub fn show(a: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
     let Some((c, g, sel)) = a.chosen_node() else { return empty(ui, "Select a clip on the timeline to see its nodes") };
     a.ui.nodes.sel = Some(sel.clone());
-    let top = all.with_max_y(all.top() + 27.0);
-    ui.painter().rect_filled(top, 0.0, PANEL);
-    ui.scope_builder(UiBuilder::new().max_rect(top.shrink2(vec2(8.0, 3.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        if !is_out(a, Part::Nodes) && ib(ui, "x", "Close nodes", false) {
-            a.show_nodes();
-        }
-        if little_if(ui, a.ui.nodes.view.is_some(), "Fit") {
-            a.ui.nodes.view = None;
-        }
-        if little_if(ui, g.placed, "Arrange") {
-            a.grade("Arrange nodes", false, |g| g.placed = false);
-            a.ui.nodes.view = None;
-        }
-        ui.menu_button(RichText::new("Add node").size(12.0), |ui| adding(a, ui));
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| line(ui, bold("Nodes")));
-    });
-    let r = all.with_min_y(top.bottom());
+    let r = all;
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("nodes"), |ui| {
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
         canvas(a, ui, r, &c, &g, &sel);

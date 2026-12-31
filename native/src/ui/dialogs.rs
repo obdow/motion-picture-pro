@@ -179,6 +179,8 @@ const CAMERAS: [(InputTransform, &str); 11] = [
 ];
 /// Shown once after an update. Written for people who edit videos.
 const NEWS: &[(&str, &str)] = &[
+    ("Arrange the window your way", "Drag a panel by its title to move or stack it. The Window menu has six layouts, and saves your own."),
+    ("Hear about new versions", "The app looks for them once a day, and tells you at the top of the window. Preferences turn it off."),
     ("Rebuilt from the ground up", "Version 2 is a new program, written from scratch. Your projects and settings are as you left them."),
     ("Smoother playback", "The sound sets the pace, so picture and sound stay together even when a section is heavy."),
 ];
@@ -212,6 +214,54 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
                 return (!seen).then_some(Dialog::Welcome);
             }
             return Some(Dialog::News { seen });
+        }
+        Dialog::Update(o) => {
+            let ready = a.update_ready(&o);
+            let here = cfg!(windows);
+            let f = Foot {
+                ok: Some(match (here, ready) {
+                    (false, _) => "Open the download page",
+                    (_, false) => "Download",
+                    _ => "Close and install",
+                }),
+                cancel: Some("Later"),
+                extra: Some("Skip this version"),
+                ..Default::default()
+            };
+            let title = format!("Version {} is {}", o.version, if ready { "ready to install" } else { "available" });
+            let r = boxed(ctx, &title, 460.0, false, f, |ui| {
+                let size = bytes(o.size as f64);
+                para(
+                    ui,
+                    match (here, ready) {
+                        (false, _) => format!("You have version {VERSION}."),
+                        (_, false) => format!("You have version {VERSION}. The download is {size}, and you can keep editing meanwhile."),
+                        _ => "The app asks about unsaved changes, closes, and starts the installer.".into(),
+                    },
+                );
+                ui.add_space(4.0);
+                let tall = (ctx.content_rect().height() - 260.0).clamp(80.0, 320.0);
+                ScrollArea::vertical().max_height(tall).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for (head, t) in crate::update::plain(&o.notes) {
+                        if head { para(ui, bold(t)) } else { _ = note(ui, t) }
+                    }
+                });
+            });
+            if r.ok {
+                match (here, ready) {
+                    (false, _) => crate::app::open_web(crate::update::PAGE),
+                    (_, false) => a.get_update(o),
+                    _ => a.install_update(),
+                }
+                return None;
+            }
+            if r.extra {
+                a.skip_update(&o);
+                a.say("You won't be told about this version again. Help > Check for updates still finds it.");
+                return None;
+            }
+            return (!r.close).then_some(Dialog::Update(o));
         }
         Dialog::Recover(s) => {
             let f = Foot { ok: Some("Recover"), extra: Some("Start fresh"), ..Default::default() };
@@ -1248,6 +1298,15 @@ fn settings(a: &mut App, ctx: &Context, mut cache: Option<u64>) -> Option<Dialog
                 |p| &mut p.use_proxies,
             );
             set(a, ui, "Decode with the processor only", "Try this if the picture flickers or stays black.", |p| &mut p.no_hw);
+            ui.add_space(6.0);
+            ui.label(bold("Updates"));
+            set(
+                a,
+                ui,
+                "Look for new versions once a day",
+                "The app asks GitHub and tells you at the top of the window. Nothing about you or your projects is sent.",
+                |p| &mut p.updates,
+            );
             ui.add_space(6.0);
             ui.label(bold("Media cache"));
             let dir = a.prefs.cache();

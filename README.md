@@ -12,6 +12,8 @@ A free, open source video editor for Windows 10 and 11 (64-bit). Website, with t
 
 **Masks.** Magic select that finds and follows anything you click, pen, lasso, brush, gradient, color and brightness masks, masks on single effects and grades, face blurring, and object erase.
 
+**Window.** Move, stack or close every panel, spread them over several screens, and save layouts. Six are included, for example for vertical video.
+
 **Performance.** Live readout of processor, graphics and memory, a test that finds what slows playback down, and automatic preview quality.
 
 **Color.** Wheels, curves, hue curves, color selections, LUTs, scopes, shot matching, and conversion for HLG, PQ, S-Log3, V-Log, Canon Log 3, LogC3, Apple Log, D-Log and F-Log.

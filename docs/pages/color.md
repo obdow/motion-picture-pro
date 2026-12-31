@@ -82,7 +82,7 @@ A new layer changes nothing until you use its controls. It then covers the whole
 - Right-click a node to turn it off, copy it, or make it the result. {k:nodeOn} also turns it off, which shows quickly what it does.
 - Press Delete to remove the chosen node. Click the timeline first if you mean the clip.
 
-{u:Strength} fades a node, and like most settings it can have [keyframes](#motion). The nodes can also have [a window of their own](#workspace--more-than-one-screen).
+{u:Strength} fades a node, and like most settings it can have [keyframes](#motion). The nodes are [a panel](#workspace--arrange-the-panels) that you can move, or give a window of its own.
 
 ## Looks and LUTs
 

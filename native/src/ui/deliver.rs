@@ -1,6 +1,6 @@
 //! The Deliver workspace: what the file should be, and the list of exports.
 use super::dialogs::bytes;
-use super::inspector::{little, tab_bar};
+use super::inspector::little;
 use super::pre::*;
 use crate::export::{CANCELED, Job, Order, Report, start, working_encoders};
 use crate::settings::*;
@@ -38,6 +38,42 @@ impl Exports {
         self.list.iter().find_map(|x| {
             if let Now::Running(j, t) = &x.now { Some(j.done.load(Relaxed) as f64 / t.elapsed().as_secs_f64().max(0.1)) } else { None }
         })
+    }
+    /// The ones that run or wait, for the list of jobs.
+    pub fn jobs(&self) -> Vec<super::jobs::Row> {
+        let row = |x: &Export| {
+            let (at, about) = match &x.now {
+                Now::Waiting => (None, "Starts when the export before it has ended."),
+                Now::Running(j, t) => (Some((j, t)), "Saves the finished video. You can keep editing: changes from now on are not in it."),
+                _ => return None,
+            };
+            let mut r = super::jobs::Row {
+                id: x.id.clone(),
+                export: true,
+                title: format!("Exporting {}", x.name),
+                about: about.into(),
+                running: at.is_some(),
+                ..Default::default()
+            };
+            if let Some((j, t)) = at {
+                let (n, all, sec) = (j.done.load(Relaxed) as f64, j.total.load(Relaxed).max(1) as f64, t.elapsed().as_secs_f64());
+                (r.part, r.since, r.held) = ((n / all) as f32, Some(sec), j.hold.load(Relaxed));
+                if n > 1.0 && sec > 1.0 {
+                    (r.left, r.extra) = (Some(sec / n * (all - n)), format!("{:.0} fps", n / sec));
+                }
+            }
+            Some(r)
+        };
+        self.list.iter().filter_map(row).collect()
+    }
+    pub fn cancel(&mut self, id: &Id) {
+        for x in self.list.iter_mut().filter(|x| x.id == *id) {
+            match &x.now {
+                Now::Running(j, _) => j.cancel.store(true, Relaxed),
+                Now::Waiting => x.now = Now::Failed(CANCELED.into()),
+                _ => {}
+            }
+        }
     }
     pub fn stop(&mut self) {
         for x in &mut self.list {
@@ -90,7 +126,6 @@ pub fn settings(a: &mut App, ui: &mut Ui) {
     let old = a.exports.s.clone().unwrap();
     let mut s = old.clone();
     let before = a.exports.preset.clone();
-    tab_bar(ui, &mut 0, &[(0, "Export settings")]);
     let foot = 58.0;
     let h = (ui.available_height() - foot).max(60.0);
     ScrollArea::vertical().max_height(h).min_scrolled_height(h).auto_shrink(false).show(ui, |ui| {
@@ -424,22 +459,14 @@ fn awake(_on: bool) {
         }
     }
 }
-pub fn queue(a: &mut App, ui: &mut Ui) {
+/// In the title of the queue.
+pub fn queue_choices(a: &mut App, ui: &mut Ui) {
     let over = |x: &Export| matches!(x.now, Now::Done(_) | Now::Failed(_));
-    Frame::new().inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 2 }).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.set_min_height(24.0);
-            ui.label(bold("Export queue"));
-            if a.exports.list.iter().any(over) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if link(ui, "Clear finished").clicked() {
-                        a.exports.list.retain(|x| !over(x));
-                    }
-                });
-            }
-        });
-    });
-    hr(ui);
+    if a.exports.list.iter().any(over) && link(ui, "Clear finished").clicked() {
+        a.exports.list.retain(|x| !over(x));
+    }
+}
+pub fn queue(a: &mut App, ui: &mut Ui) {
     if a.exports.list.is_empty() {
         return empty(ui, "Exports appear here. You can keep editing while they run.");
     }

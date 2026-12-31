@@ -28,19 +28,45 @@ VIAddVersionKey LegalCopyright "Motion Picture Pro contributors, GPL-3.0-or-late
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_LICENSEPAGE_BUTTON "Next"
 !define MUI_LICENSEPAGE_TEXT_BOTTOM "Motion Picture Pro is free software. You do not need to accept this license to use it."
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_LICENSE "${ROOT}/LICENSE"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+; The app starts its own update with /UPDATE. The license and the folder were settled the first time, and the app needs a
+; moment to close.
+Var Update
+Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  IfErrors 0 yes
+  StrCpy $Update 0
+  Return
+  yes:
+  StrCpy $Update 60
+FunctionEnd
+Function SkipInUpdate
+  StrCmp $Update 0 show
+  Abort
+  show:
+FunctionEnd
 !macro WaitClosed
   retry:
   IfFileExists "$INSTDIR\${EXE}" 0 closed
   ClearErrors
   FileOpen $0 "$INSTDIR\${EXE}" a
   IfErrors 0 free
+  ; Empty or 0 means that nobody waits for the app to close by itself.
+  IntCmp $Update 0 ask ask
+  IntOp $Update $Update - 1
+  Sleep 500
+  Goto retry
+  ask:
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is open. Save your work, close it, then choose Retry." /SD IDCANCEL IDRETRY retry
   Abort
   free:

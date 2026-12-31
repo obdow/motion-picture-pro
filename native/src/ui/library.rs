@@ -1,4 +1,4 @@
-//! The panel on the left: media, effects, transitions, titles and templates.
+//! What a video is made of: media, effects, transitions, titles and templates.
 use super::pre::*;
 use super::shell::{item, plain};
 use crate::looks::{self, LOOKS};
@@ -6,57 +6,6 @@ use crate::plugs;
 use crate::work::Ask as _;
 use crate::work::Task;
 
-pub fn show(a: &mut App, ui: &mut Ui) {
-    let l = [
-        (Shelf::Media, "Media"),
-        (Shelf::Effects, "Effects"),
-        (Shelf::Transitions, "Transitions"),
-        (Shelf::Titles, "Titles"),
-        (Shelf::Templates, "Templates"),
-    ];
-    if let Some(t) = tabs(ui, a.ui.shelf, &l) {
-        a.ui.shelf = t;
-    }
-    Frame::new().inner_margin(Margin { left: 8, right: 6, top: 0, bottom: 0 }).show(ui, |ui| match a.ui.shelf {
-        Shelf::Media => bin(a, ui),
-        Shelf::Effects => effects(a, ui),
-        Shelf::Transitions => transitions(a, ui),
-        Shelf::Titles => titles(a, ui),
-        Shelf::Templates => templates(a, ui),
-    });
-}
-/// Names in a row, with a line under the chosen one.
-pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, v: T, l: &[(T, &str)]) -> Option<T> {
-    let mut out = None;
-    let w = ui.available_width();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let p = ui.painter().clone();
-        let size = |t: &str| p.layout_no_wrap(t.into(), FontId::proportional(12.5), INK).size().x;
-        let need: f32 = l.iter().map(|x| size(x.1)).sum();
-        let pad = ((w - need) / l.len() as f32).clamp(4.0, 18.0);
-        for (k, t) in l {
-            let (r, resp) = ui.allocate_exact_size(vec2(size(t) + pad, 27.0), Sense::click());
-            let on = *k == v;
-            let c = if on || resp.hovered() { Color32::WHITE } else { DIM };
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, t, FontId::proportional(12.5), c);
-            if on {
-                ui.painter().rect_filled(r.with_min_y(r.bottom() - 2.0).shrink2(vec2(pad / 2.0 - 1.0, 0.0)), 0.0, MARK);
-            }
-            if resp.has_focus() {
-                ui.painter().rect_stroke(r, 2.0, Stroke::new(1.5, MARK), StrokeKind::Inside);
-            }
-            resp.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, *t));
-            if resp.clicked() && !on {
-                out = Some(*k);
-            }
-        }
-    });
-    let y = ui.cursor().top();
-    ui.painter().hline(ui.max_rect().x_range().expand(10.0), y, Stroke::new(1.0, LINE));
-    ui.add_space(6.0);
-    out
-}
 fn search(ui: &mut Ui, t: &mut String, hint: &str, width: f32) {
     ui.add(TextEdit::singleline(t).hint_text(hint).desired_width(width));
 }
@@ -129,7 +78,7 @@ pub fn icon_of(m: &Media) -> &'static str {
         _ => "film",
     }
 }
-fn bin(a: &mut App, ui: &mut Ui) {
+pub fn bin(a: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         if primary(ui, true, "Import").clicked() {
@@ -528,7 +477,7 @@ fn effect_line(a: &mut App, ui: &mut Ui, name: &str, d: Dnd, hint: &str, plus: &
     r.on_hover_text(hint);
     add
 }
-fn effects(a: &mut App, ui: &mut Ui) {
+pub fn effects(a: &mut App, ui: &mut Ui) {
     let q = search_in(ui, "find effect", "Search effects");
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -601,7 +550,7 @@ fn effects(a: &mut App, ui: &mut Ui) {
         ui.add_space(8.0);
     });
 }
-fn transitions(a: &mut App, ui: &mut Ui) {
+pub fn transitions(a: &mut App, ui: &mut Ui) {
     let q = search_in(ui, "find transition", "Search transitions");
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -668,7 +617,7 @@ fn title_card(ui: &Ui, r: Rect, name: &str, t: &TextProps) {
     });
     ui.painter().image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
 }
-fn titles(a: &mut App, ui: &mut Ui) {
+pub fn titles(a: &mut App, ui: &mut Ui) {
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(6.0);
         let w = ui.available_width();
@@ -716,7 +665,7 @@ fn titles(a: &mut App, ui: &mut Ui) {
         }
     });
 }
-fn templates(a: &mut App, ui: &mut Ui) {
+pub fn templates(a: &mut App, ui: &mut Ui) {
     use crate::share::Part;
     ui.add_space(2.0);
     if primary(ui, !a.ui.sel.is_empty(), "Save selection…").clicked() {
