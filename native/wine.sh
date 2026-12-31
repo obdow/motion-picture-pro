@@ -19,7 +19,7 @@ cp "$w/d3dcompiler_47.dll" "$root/native/dist/app/"
 trap 'rm -f "$root/native/dist/app/d3dcompiler_47.dll"' EXIT
 # Wine's OpenGL sometimes hangs when the app asks whether the graphics chip decodes video, so that is switched off here.
 mkdir -p "$w/data"
-# MPP_SETTINGS can add more, for example: "windows":[{"part":"timeline","out":true}]
+# MPP_SETTINGS can add more, for example: "layout":"Two screens","meter":false
 echo "{\"noHw\":true${MPP_SETTINGS:+,$MPP_SETTINGS}}" > "$w/data/settings.json"
 args=()
 for a in "$@"; do [[ $a = --* || $a = test || $a =~ ^[0-9]+$ ]] && args+=("$a") || args+=("Z:$(realpath -m "$a")"); done
