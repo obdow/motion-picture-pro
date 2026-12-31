@@ -53,6 +53,7 @@ mod speech;
 mod stretch;
 mod time;
 mod ui;
+mod update;
 mod vision;
 mod vst;
 mod work;
@@ -145,6 +146,8 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_secs(5));
             r
         }
+        // --update: looks for a newer version. With MPP_UPDATES it also fetches and installs it.
+        Some("--update") => update::test(),
         // --probe result.txt files: plays them in the real window and writes down how it went.
         Some("--probe") => {
             let p = app::Probe { out: args[1].clone(), since: None, step: 0, lines: vec![], busy: 0.0, window: 0.0, drawn: 0 };

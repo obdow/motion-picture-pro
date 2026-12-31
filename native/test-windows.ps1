@@ -46,6 +46,27 @@ Try-It 'Opens the guide' 1 @('--guide') {
   [bool]$b
 }
 
+# GitHub may refuse a machine that many people share. Its answer still shows that the connection works.
+Try-It 'Asks GitHub for a newer version' 1 @('--update') { param($o) $o -match 'ok   GitHub answered|ok   Version|too many questions' }
+
+# A whole update, with a list of versions from this machine. The file that is deleted has to be back afterwards.
+$new = 'Motion-Picture-Pro-Setup-99.0.0.exe'
+New-Item update -ItemType Directory -Force | Out-Null
+Copy-Item $setup.FullName "update\$new"
+$file = @{ name = $new; size = $setup.Length; digest = 'sha256:' + (Get-FileHash "update\$new").Hash; browser_download_url = "http://127.0.0.1:8765/$new" }
+ConvertTo-Json -Depth 5 -InputObject @(@{ tag_name = 'v99.0.0'; draft = $false; prerelease = $false; body = 'Test'; assets = @($file) }) | Set-Content update\list.json
+$server = Start-Process python -ArgumentList '-m http.server 8765 --bind 127.0.0.1 --directory update' -PassThru -WindowStyle Hidden
+Start-Sleep 3
+Remove-Item "$dir\guide\index.html"
+$env:MPP_UPDATES = 'http://127.0.0.1:8765/list.json'
+Try-It 'Downloads an update, checks it and installs it' 3 @('--update') {
+  param($o)
+  for ($i = 0; $i -lt 90 -and (Get-Process 'Motion-Picture-Pro-Setup-99.0.0' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+  $o -match 'A changed file is refused' -and $o -match 'The installer started' -and (Test-Path "$dir\guide\index.html")
+}
+Remove-Item Env:MPP_UPDATES
+Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+
 # Playing at full speed cannot be expected without a graphics card, so read the numbers.
 Try-It 'Starts, plays and edits in the real window' 3 @('--probe', 'probe.txt', "$m\camA.mp4", "$m\camB.mp4") { param($o) $o -match 'ALL PASSED' } 'probe.txt'
 Try-It 'Edits, exports and finds every frame again' 20 @('--selftest', "$m\camA.mp4") $fine

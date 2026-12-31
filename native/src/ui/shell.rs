@@ -376,6 +376,9 @@ fn menus(a: &mut App, ui: &mut Ui) {
         if plain(ui, "What's new", true) {
             a.ui.dialog = Some(Dialog::News { seen: true });
         }
+        if plain(ui, "Check for updates", true) {
+            a.check_for_updates();
+        }
         if plain(ui, "About Motion Picture Pro", true) {
             a.ui.dialog = Some(Dialog::About);
         }
@@ -418,8 +421,26 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
     let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
     ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
         super::perf::readout(a, ui);
-        tasks(a, ui)
+        tasks(a, ui);
+        update(a, ui);
     });
+}
+/// Says that there is a newer version, without getting in the way.
+fn update(a: &mut App, ui: &mut Ui) {
+    let Some(o) = a.offered().cloned() else { return };
+    if a.work.list.iter().any(|t| t.kind == "update") {
+        return;
+    }
+    let ready = a.update_ready(&o);
+    let long = if ready { format!("Install version {}", o.version) } else { format!("Version {} is available", o.version) };
+    let t = if ui.available_width() > 190.0 { &long } else { "Update" };
+    if ui.available_width() < 56.0 {
+        return;
+    }
+    let b = Button::new(RichText::new(t).color(MARK).size(12.0)).fill(RAISE);
+    if ui.add(b).on_hover_text(if ready { "Close the app and install it" } else { "See what's new" }).clicked() {
+        a.ui.dialog = Some(Dialog::Update(o));
+    }
 }
 /// A button that is also a progress bar.
 pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {

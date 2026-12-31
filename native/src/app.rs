@@ -57,6 +57,7 @@ pub struct SeqForm {
 pub enum Dialog {
     Welcome,
     News { seen: bool },
+    Update(crate::update::Offer),
     Recover(Saved),
     Autosaves(Vec<Saved>),
     Confirm { title: String, body: String, ok: String, then: Go },
@@ -299,6 +300,9 @@ pub struct App {
     autosaved: Option<Arc<Project>>,
     autosave_at: Instant,
     closing: bool,
+    /// The installer that starts when the window has closed.
+    install: Option<std::path::PathBuf>,
+    pub updates: crate::update::Updates,
     title: String,
     pub probe: Option<Probe>,
     /// The missing sound device was mentioned already.
@@ -348,6 +352,8 @@ impl App {
             autosaved: None,
             autosave_at: Instant::now(),
             closing: false,
+            install: None,
+            updates: Default::default(),
             title: String::new(),
             probe,
             told_silent: false,
@@ -629,6 +635,10 @@ impl App {
         );
     }
     pub fn quit(&mut self) {
+        self.quit_for(None);
+    }
+    /// Closes the app, and starts an installer then.
+    pub fn quit_for(&mut self, install: Option<std::path::PathBuf>) {
         if self.recorder.busy() {
             return self.error("Stop the recording first, so that its files are saved");
         }
@@ -636,11 +646,11 @@ impl App {
             let t = "An export is still running. If you close the app now, that file will not be finished.";
             return self.confirm("Stop the export?", t, "Stop and close", |a| {
                 a.exports.stop();
-                a.quit();
+                a.quit_for(install);
             });
         }
-        self.guard(|a| {
-            a.closing = true;
+        self.guard(move |a| {
+            (a.closing, a.install) = (true, install);
             a.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
         });
     }
@@ -668,6 +678,9 @@ impl App {
                 prefs::autosave_done();
             }
             self.work.list.iter().for_each(|t| t.stop());
+            if let Some(f) = self.install.take() {
+                crate::update::install(&f);
+            }
         }
     }
     /// The part of the timeline that is shown follows the playhead.
@@ -698,6 +711,7 @@ impl eframe::App for App {
         self.watch_perf();
         self.watch_recorder();
         self.watch_plugins();
+        self.watch_updates();
         self.watch_films();
         self.thumbs.update(ctx);
         self.show_monitors();

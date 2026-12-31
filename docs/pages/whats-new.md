@@ -5,10 +5,15 @@
 
 - [Move every panel](#workspace--arrange-the-panels): drag it by its title to the side of another one, stack several in one place, or close what you don't need
 - The inspector, scopes, sound meters, keyframe graph, source monitor and each tab of the media panel are now panels of their own
-- Fill the window with one panel by pressing {k:fill}
+- Fill the window with one panel by pressing **Shift+Space**
 - [Six ready-made layouts](#workspace--save-a-layout), for vertical video, many tracks, small laptops, two screens and more. Save your own, and share them as files
 - [Windows on other screens](#workspace--more-than-one-screen) can hold several panels, in one workspace or in all of them
 - Narrow panels rearrange what's in them, so the color controls and the meters also fit at the side
+
+**Hear about new versions**
+
+- [The app looks for a newer version](#install--update) once a day, and shows a button at the top when there is one. It downloads the installer while you keep editing, and starts it when you say so
+- You can skip a version, or turn this off in Preferences. [Nothing about you or your projects is sent](#privacy)
 
 ## Version 2.0
 
@@ -121,4 +126,3 @@ First release.
 - Erase works best with a steady camera. See [Erase an object](#masks--erase-an-object).
 - The preview can't show HDR.
 - Plug-ins have been tried with only a few free ones. Video plug-ins use the processor, and their curves and on-screen controls aren't shown.
-- The app doesn't update itself. Install new versions by hand.

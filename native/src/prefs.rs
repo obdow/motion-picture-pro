@@ -42,6 +42,11 @@ pub struct Prefs {
     pub no_hw: bool,
     /// The version whose news were shown.
     pub seen: String,
+    /// Whether the app asks for newer versions by itself, when it did last, what it found, and the one that was skipped.
+    pub updates: bool,
+    pub update_asked: u64,
+    pub update: Option<crate::update::Offer>,
+    pub skipped: String,
     /// How the panels are arranged now, and the layout that this began with.
     #[serde(deserialize_with = "crate::ui::desk::read")]
     pub desk: crate::ui::desk::Desk,
@@ -90,6 +95,10 @@ impl Default for Prefs {
             auto_previews: false,
             no_hw: false,
             seen: String::new(),
+            updates: true,
+            update_asked: 0,
+            update: None,
+            skipped: String::new(),
             desk: Default::default(),
             layout: "Standard".into(),
             layouts: vec![],
