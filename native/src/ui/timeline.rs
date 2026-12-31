@@ -1,4 +1,5 @@
 //! The timeline: tracks, clips, and everything the mouse does with them.
+use super::desk::Panel;
 use super::pre::*;
 use super::shell::{cmd, item, plain, tag};
 use crate::anim;
@@ -1403,6 +1404,8 @@ fn track_menu(a: &mut App, ui: &mut Ui, t: &Track) {
 // ---- track names -----------------------------------------------------------------------------
 fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
     let any_solo = a.seq().tracks.iter().any(|t| t.solo);
+    // The track that the mixer and the sound settings are about.
+    let heard = if a.seen(Panel::Mixer) || a.seen(Panel::Sound) { super::sound::chosen(a) } else { None };
     ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
         ui.set_clip_rect(r.intersect(ui.clip_rect()));
         for q in &rows.list {
@@ -1414,7 +1417,11 @@ fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &Rows, sy: f32) {
             let id = ui.scope_id().with(&t.id);
             let bg = ui.interact(b, id, Sense::click());
             bg.context_menu(|ui| track_menu(a, ui, t));
-            ui.painter().rect_filled(b, 0.0, RAISE);
+            let on = heard.as_ref() == Some(&t.id);
+            ui.painter().rect_filled(b, 0.0, if on { Color32::from_rgb(0x42, 0x3b, 0x24) } else { RAISE });
+            if on {
+                ui.painter().rect_filled(b.with_max_x(b.left() + 3.0), 0.0, MARK);
+            }
             let toggle = |a: &mut App, name: &str, f: fn(&mut Track)| {
                 a.edit_seq(name, |s| _ = s.track_mut(&t.id).map(f));
             };

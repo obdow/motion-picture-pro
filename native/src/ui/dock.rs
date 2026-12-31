@@ -296,8 +296,10 @@ fn grip(a: &mut App, ui: &mut Ui, key: Key, s: &Spot, r: Rect) {
     if resp.drag_started() {
         lift(a, s.tabs.clone(), key);
     }
-    Popup::menu(&resp).show(|ui| menu(a, ui, key, s));
-    resp.context_menu(|ui| menu(a, ui, key, s));
+    // Both buttons of the mouse open the same menu. Two menus on one place would both appear.
+    let was = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&resp));
+    let open = if resp.secondary_clicked() { Some(true) } else { resp.clicked().then_some(!was) }.map(egui::SetOpenCommand::Bool);
+    Popup::context_menu(&resp).open_memory(open).show(|ui| menu(a, ui, key, s));
     resp.on_hover_cursor(CursorIcon::Grab).on_hover_text(format!("{name}\n{HOW}"));
 }
 /// The names of the panels that share a place, and what the one in front has to say up here. Returns where the names are.

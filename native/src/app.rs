@@ -127,8 +127,10 @@ pub struct Ui {
     pub looked: Option<bool>,
     pub plugs_at: Option<Instant>,
     pub sel_color: Option<Id>,
-    /// The track or master strip that is open in the mixer.
+    /// The track, or "master", that the sound settings show. Without one they show the selected clip.
     pub strip: Option<Id>,
+    /// The clip that was selected when that was last looked at.
+    pub heard: Option<Id>,
     /// What is heard while editing.
     pub solo: crate::player::Solo,
     /// The last check of a whole timeline, and which one it was.
@@ -202,6 +204,7 @@ impl Default for Ui {
             plugs_at: None,
             sel_color: None,
             strip: None,
+            heard: None,
             solo: crate::player::Solo::Stereo,
             measured: None,
             picking: None,

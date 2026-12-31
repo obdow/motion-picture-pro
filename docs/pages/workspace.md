@@ -60,7 +60,7 @@ Every panel can go where you want it. Take it by its title. Panels without a tit
 | {u:Keyframe graph} | Keyframes as curves |
 | {u:Sound level} | The level of everything you hear. Make it wider to see numbers |
 | {u:Loudness meters} | Loudness, spectrum and stereo width |
-| {u:Sound of the clip} | Volume, voice tools and effects of the selected clip |
+| {u:Sound settings} | Volume, voice tools and effects of the selected clip, or effects and ducking of a track |
 | {u:Scopes} | The colors of the picture as graphs |
 
 ## Save a layout

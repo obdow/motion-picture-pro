@@ -36,8 +36,8 @@ Select the clip and open its {u:Audio} settings.
 
 This is called ducking. The music drops when someone speaks and comes back afterward.
 
-1. In the {u:Audio} workspace, click the **music** track's name in the mixer.
-2. Turn on {u:Ducking}.
+1. In the {u:Audio} workspace, click the **music** track's name in the mixer. Its settings open in {u:Sound settings}.
+2. Under {u:Ducking}, turn on {u:Lower this track}.
 3. Set {u:Listen to} to the track with the voice.
 4. Adjust {u:Lower by}. 12 dB is a good start.
 
@@ -45,7 +45,9 @@ If the music pumps up and down between words, raise {u:Fade up}. If it doesn't r
 
 ## The mixer
 
-Each strip controls a whole track: pan, fader, mute (**M**), solo (**S**) and effects (**FX**). Double-click a fader to return to 0 dB. Use **FX** to process every clip on a track the same way.
+Each strip controls a whole track: pan, fader, mute (**M**), solo (**S**) and effects (**FX**). Double-click a fader to return to 0 dB.
+
+Click a track's name or **FX** to change every clip on it the same way. Its effects open in the panel {u:Sound settings}, where {u:Clip} and {u:Track} switch between the selected clip and a whole track. The chosen track is yellow in the mixer and in the timeline. Without a chosen track, that is the one of the selected clip.
 
 The number above each meter is its highest peak since playback began. It turns red above 0 dB. Click it to start over. The lines beside a meter mark dB.
 
