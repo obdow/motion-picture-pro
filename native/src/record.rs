@@ -643,10 +643,12 @@ impl Ear {
         .map_err(|e| e.to_string())
     }
     fn bad(&self, e: &str) -> String {
+        log(false, &format!("{self:?} does not start: {e}"));
         match self {
-            Ear::Mic(_) => format!("The microphone could not be started. It may be in use by another app. ({e})"),
-            Ear::Pc(_) => format!("The PC sound could not be recorded: {e}"),
+            Ear::Mic(_) => "The microphone could not be started. It may be in use by another app. Choose another one, or None.",
+            Ear::Pc(_) => "The PC sound could not be recorded. Turn it off, or choose other speakers at Listen to, under More options.",
         }
+        .into()
     }
 }
 /// Closing a device that is gone can hang, and nobody should wait for that.
