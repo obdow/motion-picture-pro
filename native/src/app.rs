@@ -936,13 +936,35 @@ impl App {
                 if self.win.count() > 0 {
                     p.lines.push("FAILED: the other windows stay open".into());
                 }
+                next(&mut p);
+            }
+            // Every layout in every workspace, one after the other.
+            10 if secs > 0.12 => {
+                let (all, l) = (p.drawn as usize, &crate::ui::desk::LAYOUTS);
+                if (1..=l.len() * 5).contains(&all) {
+                    let missing = self.missing_panels();
+                    if !missing.is_empty() {
+                        p.lines.push(format!("FAILED: {} in {:?} does not show {missing:?}", self.prefs.layout, self.ui.workspace));
+                    }
+                }
+                if all < l.len() * 5 {
+                    if all % 5 == 0 {
+                        self.choose_layout(l[all / 5].0);
+                    }
+                    self.workspace(crate::ui::shell::SPACES[all % 5].0);
+                    (p.step, p.since, p.drawn) = (10, None, p.drawn + 1);
+                    self.probe = Some(p);
+                    return self.ctx.request_repaint_after(std::time::Duration::from_millis(30));
+                }
+                self.choose_layout("Standard");
+                p.lines.push(format!("Showed {} layouts in every workspace", l.len()));
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {
                     p.lines.push("ALL PASSED".into());
                 }
                 _ = std::fs::write(&p.out, p.lines.join("\n"));
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
-                p.step = 10;
+                p.step = 11;
             }
             _ => {}
         }

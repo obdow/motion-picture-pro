@@ -586,7 +586,10 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
     let master: Id = "master".into();
     let open = a.ui.strip.clone().filter(|o| *o == master || s.track(o).is_some());
-    let side = if open.is_some() { 360.0f32.min(all.width() * 0.5) } else { 0.0 };
+    // The effects of a track lie beside the tracks, or below them in a narrow panel.
+    let below = open.is_some() && all.width() < 460.0 && all.height() > 330.0;
+    let (all, low) = if below { all.split_top_bottom_at_fraction(0.5) } else { (all, all) };
+    let side = if open.is_some() && !below { 360.0f32.min(all.width() * 0.5) } else { 0.0 };
     let h = (all.height() - 128.0).max(60.0);
     let up = |a: &mut App, id: &Id, n: &str, g: &dyn Fn(&mut Track)| {
         a.tune_seq(n, |s| s.tracks.iter_mut().filter(|t| t.id == *id).for_each(|t| g(Arc::make_mut(t))))
@@ -697,7 +700,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         });
     });
     let Some(o) = open else { return };
-    let r = all.with_min_x(all.right() - side);
+    let r = if below { low } else { all.with_min_x(all.right() - side) };
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("mixfx"), |ui| {
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
@@ -711,7 +714,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
                     "Ducking",
                     |_, _| (),
                     |a, ui| {
-                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When another track is speaking")) {
+                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When others speak")) {
                             let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
                             up(a, &t.id, "Ducking", &|t| {
                                 t.duck.on = v;

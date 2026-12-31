@@ -93,6 +93,17 @@ impl App {
         (self.prefs.layout, self.prefs.desk, self.ui.fill) = (name.into(), desk, None);
         self.after_layout();
     }
+    pub fn choose_layout(&mut self, name: &str) {
+        if let Some(d) = self.layout_named(name) {
+            self.set_layout(name, d);
+        }
+    }
+    /// Panels that should be visible, but were not drawn. Only tests ask for this.
+    pub fn missing_panels(&self) -> Vec<Panel> {
+        let (d, w) = (&self.prefs.desk, self.ui.workspace);
+        let keys = d.windows(w).map(|x| Some(x.id)).chain([None]);
+        keys.flat_map(|k| d.fronts(w, k).into_iter().filter(move |p| self.win.slots.get(p).is_none_or(|s| s.0 != k))).collect()
+    }
     fn after_layout(&mut self) {
         if self.source.is_none() {
             self.prefs.desk.close_source();
@@ -633,10 +644,8 @@ pub fn window_menu(a: &mut App, ui: &mut Ui) {
         out
     };
     ui.menu_button("     Layouts", |ui| {
-        if let Some(n) = list(ui, true)
-            && let Some(d) = a.layout_named(&n)
-        {
-            a.set_layout(&n, d);
+        if let Some(n) = list(ui, true) {
+            a.choose_layout(&n);
         }
     });
     ui.menu_button("     Layout for this workspace only", |ui| {

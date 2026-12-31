@@ -156,7 +156,7 @@ pub fn cmd(a: &mut App, ui: &mut Ui, id: &str, label: &str, on: bool, checked: b
         (c.run)(a);
     }
 }
-const SPACES: [(Workspace, &str, &str); 5] = [
+pub const SPACES: [(Workspace, &str, &str); 5] = [
     (Workspace::Edit, "Edit", "wEdit"),
     (Workspace::Color, "Color", "wColor"),
     (Workspace::Audio, "Audio", "wAudio"),

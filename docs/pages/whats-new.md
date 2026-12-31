@@ -1,4 +1,15 @@
 # What's new
+## Version 2.1
+
+**Arrange the window your way**
+
+- [Move every panel](#workspace--arrange-the-panels): drag it by its title to the side of another one, stack several in one place, or close what you don't need
+- The inspector, scopes, sound meters, keyframe graph, source monitor and each tab of the media panel are now panels of their own
+- Fill the window with one panel by pressing {k:fill}
+- [Six ready-made layouts](#workspace--save-a-layout), for vertical video, many tracks, small laptops, two screens and more. Save your own, and share them as files
+- [Windows on other screens](#workspace--more-than-one-screen) can hold several panels, in one workspace or in all of them
+- Narrow panels rearrange what's in them, so the color controls and the meters also fit at the side
+
 ## Version 2.0
 
 Version 2 is a new program, written from scratch in Rust. It has the tools of version 1.4, with the same layout and shortcuts, and it opens your projects as they are.
