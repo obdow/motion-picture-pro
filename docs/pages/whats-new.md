@@ -15,6 +15,11 @@
 - [The button for background jobs](#workspace--background-jobs) at the top now opens a list: what runs, how long it still takes, what waits, and what failed. Exports are in it too
 - Jobs start in the order you add them, and a waiting one that you cancel is gone at once
 
+**More room for track effects**
+
+- [Effects and ducking of a track](#audio--the-mixer) open in a panel of their own, {u:Sound settings}, instead of squeezing the mixer
+- The chosen track is marked in yellow, in the mixer and in the timeline
+
 **Masks that wait for you**
 
 - [A new mask](#masks--what-to-do-with-a-mask) only marks an area. Before, it hid everything around it right away

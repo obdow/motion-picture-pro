@@ -40,7 +40,7 @@ panels! {
     Meter "meter" "Sound level" [26.0 60.0] [33.0 200.0] true;
     Mixer "mixer" "Mixer" [210.0 150.0] [420.0 219.0] true;
     Levels "levels" "Loudness meters" [190.0 130.0] [420.0 219.0] true;
-    Sound "sound" "Sound of the clip" [240.0 100.0] [330.0 380.0] false;
+    Sound "sound" "Sound settings" [240.0 100.0] [330.0 380.0] false;
     Color "color" "Color controls" [240.0 120.0] [330.0 281.0] true;
     Looks "looks" "Looks" [150.0 90.0] [300.0 300.0] false;
     Scopes "scopes" "Scopes" [150.0 110.0] [330.0 380.0] false;

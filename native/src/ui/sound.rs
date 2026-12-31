@@ -155,18 +155,127 @@ fn chain(a: &mut App, ui: &mut Ui, fx: &[AudioFx], owner: &Owner, t: f64, start:
         });
     }
 }
-/// The panel on the right in the Audio workspace.
+/// The whole mix, among the tracks.
+fn master() -> Id {
+    "master".into()
+}
+/// The track that the sound settings are about: the chosen one, or the one of the selected clip.
+pub fn chosen(a: &mut App) -> Option<Id> {
+    let c = a.first(Some(TrackKind::Audio));
+    let now = c.map(|c| c.id.clone());
+    if now != a.ui.heard {
+        // Selecting another clip shows that clip.
+        if now.is_some() {
+            a.ui.strip = None;
+        }
+        a.ui.heard = now.clone();
+    }
+    let s = a.seq().clone();
+    if a.ui.strip.as_ref().is_some_and(|o| *o != master() && s.track(o).is_none()) {
+        a.ui.strip = None;
+    }
+    let of = |id: &Id| s.tracks.iter().find(|t| t.clips.iter().any(|c| c.id == *id)).map(|t| t.id.clone());
+    a.ui.strip.clone().or_else(|| of(&now?))
+}
+/// Effects of the selected clip, of a track or of the whole mix.
 pub fn side(a: &mut App, ui: &mut Ui) {
-    let Some(c) = a.first(Some(TrackKind::Audio)) else {
-        return empty(ui, "Select an audio clip to clean it up, or use the mixer for whole tracks");
-    };
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        Frame::new().inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
-            line(ui, bold(&c.name));
-            ui.add_space(4.0);
-            clip(a, ui, &c);
+    let now = chosen(a);
+    let s = a.seq().clone();
+    let tracks: Vec<Arc<Track>> = s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).cloned().collect();
+    Frame::new().inner_margin(Margin { left: 10, right: 10, top: 8, bottom: 6 }).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let on = a.ui.strip.is_some();
+            if let Some(v) = seg(ui, on, &[(false, "Clip"), (true, "Track")])
+                && v != on
+            {
+                a.ui.strip = v.then(|| now.clone().or_else(|| tracks.first().map(|t| t.id.clone())).unwrap_or_else(master));
+            }
+            if let Some(o) = a.ui.strip.clone() {
+                let mut l: Vec<(Id, String)> = tracks.iter().map(|t| (t.id.clone(), t.name.clone())).collect();
+                l.push((master(), "Master".into()));
+                if let Some(v) = choose(ui, "track", &o, &l, 0.0) {
+                    a.ui.strip = Some(v);
+                }
+            }
+        });
+    });
+    hr(ui);
+    let c = a.first(Some(TrackKind::Audio));
+    let open = a.ui.strip.clone();
+    if open.is_none() && c.is_none() {
+        return empty(ui, "Select an audio clip to clean it up, or choose Track to change everything on a track");
+    }
+    let which = open.clone().or_else(|| c.as_ref().map(|c| c.id.clone()));
+    ScrollArea::vertical().id_salt(which).auto_shrink([false, false]).show(ui, |ui| {
+        Frame::new().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| match (open, c) {
+            (Some(o), _) => track(a, ui, &s, &tracks, &o),
+            (_, Some(c)) => {
+                let on = tracks.iter().find(|t| Some(&t.id) == now.as_ref()).map(|t| t.name.clone()).unwrap_or_default();
+                fonts_for(ui.ctx(), &c.name);
+                line(ui, bold(&c.name));
+                line(ui, dim(format!("On the track {on}")).size(12.0));
+                ui.add_space(4.0);
+                clip(a, ui, &c);
+            }
+            _ => {}
         })
     });
+}
+/// Effects of a whole track or of everything, and ducking.
+fn track(a: &mut App, ui: &mut Ui, s: &Arc<Sequence>, tracks: &[Arc<Track>], o: &Id) {
+    let f = a.playhead() as f64;
+    let title = |ui: &mut Ui, name: &str, about: &str| {
+        fonts_for(ui.ctx(), name);
+        line(ui, bold(name).size(15.0));
+        note(ui, about);
+        ui.add_space(4.0);
+    };
+    if *o == master() {
+        title(ui, "Master", "Changes everything you hear, after the tracks are mixed.");
+        return chain(a, ui, &s.master_fx, &s.id, f, None);
+    }
+    let Some(t) = tracks.iter().find(|t| t.id == *o) else { return };
+    title(ui, &t.name, "Changes every clip on this track.");
+    let up = |a: &mut App, n: &str, g: &dyn Fn(&mut Track)| {
+        a.tune_seq(n, |s| s.tracks.iter_mut().filter(|x| x.id == t.id).for_each(|x| g(Arc::make_mut(x))))
+    };
+    section(
+        a,
+        ui,
+        "Ducking",
+        |_, _| (),
+        |a, ui| {
+            if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When others speak")) {
+                let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
+                up(a, "Ducking", &|t| {
+                    t.duck.on = v;
+                    if v && t.duck.source.is_empty() {
+                        t.duck.source = other.clone().unwrap_or_else(|| "".into());
+                    }
+                });
+            }
+            if !t.duck.on {
+                return;
+            }
+            let l: Vec<(Id, String)> = tracks.iter().filter(|x| x.id != t.id).map(|x| (x.id.clone(), x.name.clone())).collect();
+            if let Some(v) = row(ui, "Listen to", |ui| choose(ui, "duck", &t.duck.source, &l, 0.0)) {
+                up(a, "Ducking source", &|t| t.duck.source = v.clone());
+            }
+            if let Some(v) = sld(ui, "Lower by", t.duck.amount, span(0.0, 40.0).def(12.0).unit("dB")) {
+                up(a, "Lower by", &|t| t.duck.amount = v);
+            }
+            if let Some(v) = sld(ui, "Trigger level", t.duck.threshold, span(-60.0, 0.0).def(-36.0).unit("dB")) {
+                up(a, "Trigger level", &|t| t.duck.threshold = v);
+            }
+            if let Some(v) = sld(ui, "Fade down", t.duck.attack, span(5.0, 1000.0).def(80.0).unit("ms")) {
+                up(a, "Fade down", &|t| t.duck.attack = v);
+            }
+            if let Some(v) = sld(ui, "Fade up", t.duck.release, span(50.0, 4000.0).def(500.0).unit("ms")) {
+                up(a, "Fade up", &|t| t.duck.release = v);
+            }
+        },
+    );
+    chain(a, ui, &t.fx, &t.id, f, None);
 }
 
 // ---- meters --------------------------------------------------------------------------
@@ -580,16 +689,14 @@ fn fader(ui: &mut Ui, v: f64, h: f32, label: &str) -> Option<f64> {
 }
 
 // ---- mixer ---------------------------------------------------------------------------
+/// Something is in use. The bright yellow is for the track that is chosen.
+const LIT: Color32 = Color32::from_rgb(0x6d, 0x5d, 0x25);
 pub fn mixer(a: &mut App, ui: &mut Ui) {
     let s = a.seq().clone();
     let f = a.playhead() as f64;
     let all = ui.max_rect();
-    let master: Id = "master".into();
-    let open = a.ui.strip.clone().filter(|o| *o == master || s.track(o).is_some());
-    // The effects of a track lie beside the tracks, or below them in a narrow panel.
-    let below = open.is_some() && all.width() < 460.0 && all.height() > 330.0;
-    let (all, low) = if below { all.split_top_bottom_at_fraction(0.5) } else { (all, all) };
-    let side = if open.is_some() && !below { 360.0f32.min(all.width() * 0.5) } else { 0.0 };
+    let master = master();
+    let now = chosen(a);
     let h = (all.height() - 128.0).max(60.0);
     let up = |a: &mut App, id: &Id, n: &str, g: &dyn Fn(&mut Track)| {
         a.tune_seq(n, |s| s.tracks.iter_mut().filter(|t| t.id == *id).for_each(|t| g(Arc::make_mut(t))))
@@ -597,20 +704,20 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
     let tracks: Vec<Arc<Track>> = s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).cloned().collect();
     let mw = 112.0;
     // The master stays right behind the tracks, and in view when they need more room.
-    let room = all.width() - side - mw;
+    let room = all.width() - mw;
     let left = all.with_max_x(all.left() + (94.0 * tracks.len() as f32).min(room.max(0.0)));
     let gain = |ui: &mut Ui, v: f64, l: &str| number(ui, v, span(-96.0, 12.0).step(0.1).def(0.0).unit("dB"), 66.0, l);
     let small = |ui: &mut Ui, t: &str, on: bool, c: Color32, hint: &str| {
-        let ink = if on { DARK } else { INK };
+        let ink = if on && c != LIT { DARK } else { INK };
         let b = Button::new(RichText::new(t).size(11.5).color(ink)).fill(if on { c } else { RAISE2 }).min_size(vec2(24.0, 18.0));
         let r = ui.add(b);
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, hint));
         r.on_hover_text(hint).clicked()
     };
     let strip = |a: &mut App, ui: &mut Ui, r: Rect, id: &Id, f: &mut dyn FnMut(&mut App, &mut Ui)| {
-        let on = open.as_ref() == Some(id);
+        let on = now.as_ref() == Some(id);
         let fill = if on {
-            Color32::from_rgb(0x2f, 0x2d, 0x25)
+            Color32::from_rgb(0x42, 0x3b, 0x24)
         } else if *id == master {
             Color32::from_rgb(0x2b, 0x2b, 0x2b)
         } else {
@@ -618,6 +725,9 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         };
         ui.painter().rect_filled(r, 0.0, fill);
         ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
+        if on {
+            ui.painter().rect_filled(r.with_max_y(r.top() + 3.0), 0.0, MARK);
+        }
         let b = UiBuilder::new().max_rect(r.shrink2(vec2(6.0, 5.0))).id_salt(id).layout(Layout::top_down(Align::Center));
         ui.scope_builder(b, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -625,11 +735,23 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
             f(a, ui)
         });
     };
-    let turn = |a: &mut App, id: &Id| a.ui.strip = if a.ui.strip.as_ref() == Some(id) { None } else { Some(id.clone()) };
-    let name = |ui: &mut Ui, t: &str| {
-        let r = ui.add(Label::new(bold(t)).truncate().selectable(false).sense(Sense::click()));
-        r.on_hover_text("Show effects and ducking").clicked()
+    // Opens the settings of a strip, or goes back to the clip.
+    let turn = |a: &mut App, id: &Id| {
+        if a.ui.strip.as_ref() == Some(id) && a.seen(Panel::Sound) {
+            a.ui.strip = None;
+        } else {
+            a.ui.strip = Some(id.clone());
+            a.show_panel(Panel::Sound);
+        }
     };
+    let name = |ui: &mut Ui, t: &str, on: bool| {
+        fonts_for(ui.ctx(), t);
+        let b = Button::new(RichText::new(t).strong().color(if on { DARK } else { Color32::WHITE })).truncate();
+        let r = ui.add(b.fill(if on { MARK } else { Color32::TRANSPARENT }).min_size(vec2(0.0, 18.0)));
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, t));
+        r.on_hover_text("Show the effects of this track").clicked()
+    };
+    let chose = |id: &Id| now.as_ref() == Some(id);
     ui.scope_builder(UiBuilder::new().max_rect(left).id_salt("strips"), |ui| {
         ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
             let n = tracks.len() as f32;
@@ -637,7 +759,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
             for (i, t) in tracks.iter().enumerate() {
                 let at = Rect::from_min_size(r.min + vec2(94.0 * i as f32, 0.0), vec2(94.0, all.height()));
                 strip(a, ui, at, &t.id, &mut |a, ui| {
-                    if name(ui, &t.name) {
+                    if name(ui, &t.name, chose(&t.id)) {
                         turn(a, &t.id);
                     }
                     if let Some(v) = slider(ui, t.pan, span(-100.0, 100.0).def(0.0), 70.0, &format!("Pan of {}", t.name)) {
@@ -663,7 +785,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
                         if small(ui, "S", t.solo, MARK, "Solo") {
                             up(a, &t.id, "Solo", &|t| t.solo = !t.solo);
                         }
-                        if small(ui, "FX", !t.fx.is_empty() || t.duck.on, MARK, "Effects and ducking") {
+                        if small(ui, "FX", !t.fx.is_empty() || t.duck.on, LIT, "Effects and ducking") {
                             turn(a, &t.id);
                         }
                     });
@@ -672,7 +794,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         })
     });
     strip(a, ui, Rect::from_min_size(pos2(left.right(), all.top()), vec2(mw, all.height())), &master, &mut |a, ui| {
-        if name(ui, "Master") {
+        if name(ui, "Master", chose(&master)) {
             turn(a, &master);
         }
         let mean = lufs(a.program.meter().lufs[2]);
@@ -690,62 +812,13 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            if small(ui, "FX", !s.master_fx.is_empty(), MARK, "Effects") {
+            if small(ui, "FX", !s.master_fx.is_empty(), LIT, "Effects") {
                 turn(a, &master);
             }
-            if small(ui, "Meters", a.seen(Panel::Levels), MARK, "Loudness, spectrum and stereo width") {
+            if small(ui, "Meters", a.seen(Panel::Levels), LIT, "Loudness, spectrum and stereo width") {
                 let w = a.ui.workspace;
                 a.toggle_panel(Panel::Levels, w);
             }
-        });
-    });
-    let Some(o) = open else { return };
-    let r = if below { low } else { all.with_min_x(all.right() - side) };
-    ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("mixfx"), |ui| {
-        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
-                if o == master {
-                    return chain(a, ui, &s.master_fx, &s.id, f, None);
-                }
-                let Some(t) = tracks.iter().find(|t| t.id == o) else { return };
-                section(
-                    a,
-                    ui,
-                    "Ducking",
-                    |_, _| (),
-                    |a, ui| {
-                        if let Some(v) = row(ui, "Lower this track", |ui| toggle(ui, t.duck.on, "When others speak")) {
-                            let other = tracks.iter().find(|y| y.id != t.id).map(|y| y.id.clone());
-                            up(a, &t.id, "Ducking", &|t| {
-                                t.duck.on = v;
-                                if v && t.duck.source.is_empty() {
-                                    t.duck.source = other.clone().unwrap_or_else(|| "".into());
-                                }
-                            });
-                        }
-                        if !t.duck.on {
-                            return;
-                        }
-                        let l: Vec<(Id, String)> = tracks.iter().filter(|x| x.id != t.id).map(|x| (x.id.clone(), x.name.clone())).collect();
-                        if let Some(v) = row(ui, "Listen to", |ui| choose(ui, "duck", &t.duck.source, &l, 0.0)) {
-                            up(a, &t.id, "Ducking source", &|t| t.duck.source = v.clone());
-                        }
-                        if let Some(v) = sld(ui, "Lower by", t.duck.amount, span(0.0, 40.0).def(12.0).unit("dB")) {
-                            up(a, &t.id, "Lower by", &|t| t.duck.amount = v);
-                        }
-                        if let Some(v) = sld(ui, "Trigger level", t.duck.threshold, span(-60.0, 0.0).def(-36.0).unit("dB")) {
-                            up(a, &t.id, "Trigger level", &|t| t.duck.threshold = v);
-                        }
-                        if let Some(v) = sld(ui, "Fade down", t.duck.attack, span(5.0, 1000.0).def(80.0).unit("ms")) {
-                            up(a, &t.id, "Fade down", &|t| t.duck.attack = v);
-                        }
-                        if let Some(v) = sld(ui, "Fade up", t.duck.release, span(50.0, 4000.0).def(500.0).unit("ms")) {
-                            up(a, &t.id, "Fade up", &|t| t.duck.release = v);
-                        }
-                    },
-                );
-                chain(a, ui, &t.fx, &t.id, f, None);
-            })
         });
     });
 }
