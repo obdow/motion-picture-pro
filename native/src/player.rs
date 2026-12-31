@@ -4,6 +4,7 @@ use crate::compose::{Compositor, Opts, Pictures, Programs};
 use crate::dsp::Loudness;
 use crate::feed::{FeedOpts, Feeder};
 use crate::gpu::SCREEN;
+use crate::levels::{Detail, Watcher};
 use crate::media::{RATE, ReadStats, Res};
 use crate::mixer::{Ctx, Mixer};
 use crate::model::{Fps, Id, Project, Sequence};
@@ -88,6 +89,10 @@ struct Shared {
     /// Sound turns: raised with every start and stop.
     sound: AtomicU64,
     volume: AtomicU32,
+    /// A number of `Solo`.
+    solo: AtomicU32,
+    /// When the large meters last asked for numbers, in microseconds.
+    asked: AtomicI64,
     meters: Mutex<VecDeque<(i64, Meter)>>,
     sample: Mutex<Option<Arc<Sample>>>,
 }
@@ -105,6 +110,18 @@ pub struct Meter {
     pub out: [f32; 2],
     /// Momentary, short term and integrated loudness in LUFS.
     pub lufs: [f64; 3],
+    /// Only while the large meters are open.
+    pub detail: Option<Arc<Detail>>,
+}
+/// What to listen to. It changes nothing in the project or in an export.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Solo {
+    Stereo = 0,
+    Mono,
+    Left,
+    Right,
+    /// What differs between left and right.
+    Sides,
 }
 #[derive(Default, Clone, Debug)]
 pub struct Stats {
@@ -154,6 +171,8 @@ pub struct Player {
     sound: Sender<Sound>,
     pub mix: Arc<Ctx>,
     meter: Meter,
+    /// How often playback began.
+    pub starts: u64,
     /// The start of the leading player that this one goes along with.
     lead: Option<u64>,
 }
@@ -213,6 +232,8 @@ impl Player {
             stats: Default::default(),
             sound: 0.into(),
             volume: 1f32.to_bits().into(),
+            solo: 0.into(),
+            asked: i64::MIN.into(),
             meters: Default::default(),
             sample: Default::default(),
         });
@@ -245,6 +266,7 @@ impl Player {
             sound,
             mix,
             meter: Meter::default(),
+            starts: 0,
             lead: None,
         }
     }
@@ -319,6 +341,7 @@ impl Player {
         }
         let from = self.s.want.lock().unwrap().frame;
         self.last_shown = from;
+        self.starts += 1;
         (self.playing, self.rate) = (true, rate);
         let n = self.s.sound.fetch_add(1, AcqRel) + 1;
         let c = &self.s.clock;
@@ -336,7 +359,7 @@ impl Player {
         self.s.clock.running.store(false, Release);
         _ = self.sound.send(Sound::Stop);
         self.s.meters.lock().unwrap().clear();
-        self.meter = Meter { lufs: self.meter.lufs, ..Default::default() };
+        self.meter = Meter { lufs: self.meter.lufs, detail: self.meter.detail.take(), ..Default::default() };
         self.change(true, |w| (w.playing, w.frame) = (false, here));
     }
     /// The frame at the playhead.
@@ -350,10 +373,30 @@ impl Player {
     pub fn meter(&mut self) -> &Meter {
         let now = self.s.clock.now();
         let mut l = self.s.meters.lock().unwrap();
+        let mut first = true;
         while l.front().is_some_and(|m| if self.rate < 0.0 { m.0 >= now } else { m.0 <= now }) {
-            self.meter = l.pop_front().unwrap().1;
+            let mut m = l.pop_front().unwrap().1;
+            // No peak gets lost when the window is drawn less often than numbers arrive.
+            if !std::mem::take(&mut first) {
+                let max = |a: [f32; 2], b: [f32; 2]| [a[0].max(b[0]), a[1].max(b[1])];
+                m.out = max(m.out, self.meter.out);
+                for (k, v) in &self.meter.tracks {
+                    let x = m.tracks.entry(k.clone()).or_default();
+                    *x = max(*x, *v);
+                }
+            }
+            m.detail = m.detail.or(self.meter.detail.take());
+            self.meter = m;
         }
         &self.meter
+    }
+    /// The same with everything that the large meters show.
+    pub fn detail(&mut self) -> &Meter {
+        self.s.asked.store(self.s.clock.us(), Release);
+        self.meter()
+    }
+    pub fn listen(&self, s: Solo) {
+        self.s.solo.store(s as u32, Release);
     }
     pub fn sample(&self) -> Option<Arc<Sample>> {
         self.s.sample.lock().unwrap().clone()
@@ -619,9 +662,17 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
                 let Some(f) = feed.as_mut().filter(|f| f.turn == turn) else { return };
                 let mut n = 0;
                 let v = f32::from_bits(s.volume.load(Acquire));
+                let solo = s.solo.load(Acquire);
                 for o in out.chunks_exact_mut(ch) {
                     // With nothing ready, the clock waits too, and with it the picture.
                     let (Ok(l), Ok(r)) = (f.from.pop(), f.from.pop()) else { break };
+                    let (l, r) = match solo {
+                        1 => ((l + r) * 0.5, (l + r) * 0.5),
+                        2 => (l, l),
+                        3 => (r, r),
+                        4 => ((l - r) * 0.5, (l - r) * 0.5),
+                        _ => (l, r),
+                    };
                     let (l, r) = ((l * v).clamp(-1.0, 1.0), (r * v).clamp(-1.0, 1.0));
                     if ch == 1 {
                         o[0] = (l + r) * 0.5;
@@ -652,7 +703,11 @@ fn open_device(s: &Arc<Shared>, broken: &Arc<AtomicBool>) -> Res<Device> {
                 c.limit.store(f.sent, Release);
                 c.running.store(true, Release);
             },
-            move |_| broken.store(true, Release),
+            move |e| {
+                if !crate::record::harmless(&e) {
+                    broken.store(true, Release);
+                }
+            },
             None,
         )
         .map_err(|e| e.to_string())?;
@@ -679,13 +734,13 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
         _ = d.0.pause();
     }
     let mut mixer = Mixer::default();
-    let mut loud = Loudness::default();
+    let mut loud = (Loudness::default(), Watcher::default());
     let mut job: Option<Task> = None;
     let mut turn = 0;
     // Where the clock was last seen, and since when.
     let mut seen = (-1i64, Instant::now());
     let mut wide = vec![];
-    let mut fill = |t: &mut Task, mixer: &mut Mixer, loud: &mut Loudness| {
+    let mut fill = |t: &mut Task, mixer: &mut Mixer, loud: &mut (Loudness, Watcher)| {
         let seq = s.want.lock().unwrap().view.seq.clone();
         while t.out.slots() >= PIECE * 2 && t.left.is_none_or(|l| l > 0) {
             // Faster or slower playback changes the pitch, like tape.
@@ -699,8 +754,15 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
             if t.left.is_none() {
                 let l: Vec<f32> = wide.iter().step_by(2).copied().collect();
                 let r: Vec<f32> = wide.iter().skip(1).step_by(2).copied().collect();
+                let (loud, watch) = loud;
                 loud.push(&l, &r);
-                let m = Meter { tracks: mixer.meters.clone(), out: mixer.out, lufs: [loud.momentary(), loud.short(), loud.integrated()] };
+                watch.push(&l, &r);
+                let m = Meter {
+                    tracks: std::mem::take(&mut mixer.meters),
+                    out: std::mem::take(&mut mixer.out),
+                    lufs: [loud.momentary(), loud.short(), loud.integrated()],
+                    detail: (s.clock.us() - s.asked.load(Acquire).max(0) < 1_000_000).then(|| Arc::new(watch.detail(loud))),
+                };
                 let mut q = s.meters.lock().unwrap();
                 q.push_back((first, m));
                 if q.len() > 200 {
@@ -785,7 +847,7 @@ fn sound_loop(s: &Arc<Shared>, ctx: &Arc<Ctx>, orders: &Receiver<Sound>, ui: &ef
             let (tx, rx) = rtrb::RingBuffer::new(PIECE * 2 * 3);
             let mut t = Task { out: tx, pos: from as f64, rate, left: only, tape: Tape::default() };
             if only.is_none() {
-                loud = Loudness::default();
+                loud = Default::default();
             }
             fill(&mut t, &mut mixer, &mut loud);
             if only.is_none() {

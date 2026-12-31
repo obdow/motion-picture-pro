@@ -49,9 +49,17 @@ Click the diamond at the left of a track, or press {k:keyRows}, to see a row for
 
 Press {k:graph} for the graph. It shows all animated settings of the clip together. Click names at its left to see only those.
 
+**To add a keyframe,** do one of these:
+
+- Double-click in the graph. On the line, nothing jumps. Above or below it, the setting takes that value.
+- Put the playhead where you want it and press {u:Add keyframe}, or click the diamond beside the setting's name.
+- For a setting that isn't in the list yet, choose it under {u:Animate a setting}.
+
+A setting needs two keyframes with different values before anything moves.
+
 - Drag a point to change its time or value.
 - Drag the yellow handles to control how it speeds up and slows down.
-- {u:Speed} shows how fast the value changes, which makes a jerk easy to spot.
+- {u:Value} is where you usually edit. {u:Rate} shows how fast the value changes, which makes a jerk easy to spot.
 - Scroll to zoom. {u:Fit} shows everything again.
 
 ## Draw a path

@@ -37,11 +37,13 @@ It must run on weak PCs with integrated graphics (the owner's PC has an integrat
 - **Preview and export share one compositor.** Keep it that way, so both look the same.
 - **Interface text and the guide are checked against each other.** If you rename a button, update `docs/pages/*.md`. New features need a section in the guide.
 - **Interface wording:** plain verbs, sentence case, no jargon, no exclamation marks. An error says what happened and what to do next.
-- **Old projects and old looks may change** as long as version 2 is a beta. The owner decided that on 2026-12-30, so prefer the cleaner way over a compatible one. Projects from 1.1 on still open today, and a unit test checks it, but it is no reason to hold something back. Ask again before the first release that is not a beta. New fields in `model.rs` still need a default when they are missing, or projects of last week no longer open.
+- **Projects keep opening and looking the same** from 2.0.0 on. The beta ended on 2026-12-31. New fields in `model.rs` need a default when they are missing, new settings of old effects need a usual value that changes nothing, and `compare.mjs` and `old_texts` show whether a look changed. Projects from 1.1 on still open, which a unit test checks.
 - **AI runs on DirectML and falls back to the processor.** `vision.rs` compares a test result from the graphics card before trusting it. Keep that check: some drivers return wrong numbers without an error.
 - Don't commit anything from `vendor/`, `.test/`, `native/target/` or `native/dist/`.
 - The engine (`model`, `ops`, `plan`, `compose`, `player`, `export`, `mixer`) does not know the interface (`ui/`). Keep it that way: egui, the interface library, is the youngest part and may have to be replaced one day.
 - Sound is the clock. Pictures that come too late are skipped, never the sound.
+- **Recording must survive small faults.** Windows reports every short gap in the sound as an error, and that once ended whole recordings at once. `record::harmless` sorts those out, lost devices are opened again, and a way to record the screen that gives up within 12 seconds is replaced by the next one. `last-recording.txt` in the settings folder says how the last recording went: ask for it when recording fails on somebody's PC.
+- `src/levels.rs` measures sound for the large meters. The player only works them out while somebody looks at them.
 - `src/stretch.rs` changes the speed of sound. The tests in `mixer.rs` measure tones, count beats and look for clicks at many speeds. Mix sound without gaps: a jump makes effects and changed speeds start over, which clicks and costs time.
 - The older effects, transitions, looks and the first titles are in `assets/looks.json`, the newer effects in `assets/effects.json`, more titles and caption styles in `assets/titles.json`. The effects are written in GLSL and translated when the app starts. Run `compare.mjs` after changes to graphics, so that nothing changes by accident. Pictures of titles for the guide come from `TITLES_FOLDER=folder cargo test templates_fit`.
 - An effect is data: settings, passes, presets, `grips` (what can be dragged in the picture), `heavy` and `past` (it needs earlier moments of the clip). `src/ui/effects.rs` draws the panel and the handles for all of them, and a unit test checks that presets and grips name real settings. New settings of an old effect need a usual value that changes nothing. Mix and blend mode are saved among the settings as `_mix` and `_blend`. A new effect needs a picture `docs/images/fx-<type>.webp`.
@@ -86,7 +88,7 @@ The comparison makes claims about other companies' products. Take them only from
 
 ## Releasing
 
-1. Raise `version` in `native/Cargo.toml` and `native/Cargo.lock` (`cargo check` updates the lock file). A version like `2.0.0-beta.2` is marked as a pre-release.
+1. Raise `version` in `native/Cargo.toml` and `native/Cargo.lock` (`cargo check` updates the lock file). Fixes raise the last number (2.0.1), new features the middle one (2.1.0). A version like `2.1.0-beta.1` is marked as a pre-release. A published version never changes, so every update needs a new number.
 2. Add a part at the top of `docs/pages/whats-new.md`. It becomes the text of the release (`node native/release-notes.mjs` shows it).
 3. Update the guide, the website and `README.md`, and add pictures to `docs/images` if a feature is new.
 4. Merge to `main`. The workflow "Version 2" builds the installer, tries it on Windows, and prepares a **draft** release (`native/release.sh`). As long as it is a draft, later merges replace the installer and the source it points to. The owner publishes it.

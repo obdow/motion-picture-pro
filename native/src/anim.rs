@@ -203,7 +203,7 @@ impl Spot {
     }
 }
 /// Every setting of a clip that could have keyframes.
-fn all(c: &Clip) -> Vec<Spot> {
+pub fn all(c: &Clip) -> Vec<Spot> {
     let mut l: Vec<Spot> = (0..TF.len() as u8).map(Spot::Tf).collect();
     for e in &c.effects {
         l.extend(e.params.iter().filter(|p| matches!(p.1, Value::P(_))).map(|p| Spot::Effect(e.id.clone(), p.0.clone())));

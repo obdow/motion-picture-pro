@@ -1,5 +1,6 @@
 //! The keyframe graph: settings of a clip over time, as curves that can be bent with handles.
 use super::pre::*;
+use super::shell::plain;
 use super::timeline::{WAYS, key_menu, sign};
 use crate::anim::{self, same};
 use std::collections::{HashMap, HashSet};
@@ -43,6 +44,8 @@ pub struct Curves {
     view: Option<Range>,
     clip: Option<Id>,
     pull: Option<Pull>,
+    /// Where the menu was opened: the setting, the frame, and the value there.
+    menu: Option<(Spot, i64, Option<f64>)>,
 }
 impl Curves {
     pub fn only(&mut self, s: Spot) {
@@ -123,7 +126,13 @@ fn draw(a: &mut App, ui: &mut Ui, g: &mut Curves) -> bool {
     let rest = all.with_min_y(bar.bottom());
     let Some(c) = c.filter(|_| !list.is_empty()) else {
         ui.scope_builder(UiBuilder::new().max_rect(rest), |ui| {
-            empty(ui, "Select a clip and click the diamond next to a setting to animate it.\n\nOr choose one of the ready-made movements in the Video tab.")
+            let Some(c) = of(a) else { return empty(ui, "Select a clip to animate its settings") };
+            empty(
+                ui,
+                "This clip has no keyframes yet.\n\nChoose a setting here, or click the diamond next to one in the panel on the right.",
+            );
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| add_setting(a, ui, g, &c, &list));
         });
         return open;
     };
@@ -132,18 +141,85 @@ fn draw(a: &mut App, ui: &mut Ui, g: &mut Curves) -> bool {
     graph(a, ui, g, &c, &list, rest.with_min_x(side.right() + 1.0));
     open
 }
+/// Adds a keyframe to a setting that has none yet, and shows it.
+fn add_setting(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot]) {
+    let sound = a.seq().find(&c.id).is_some_and(|x| a.seq().tracks[x.0].kind == TrackKind::Audio);
+    let groups: &[(&str, fn(&Spot) -> bool)] = if sound {
+        &[
+            ("Sound", |s| matches!(s, Spot::Gain | Spot::Pan)),
+            ("Sound effects", |s| matches!(s, Spot::Sound(..))),
+            ("", |s| *s == Spot::Speed),
+        ]
+    } else {
+        &[
+            ("Picture", |s| matches!(s, Spot::Tf(_))),
+            ("Effects", |s| matches!(s, Spot::Effect(..))),
+            ("Color", |s| matches!(s, Spot::Grade(..))),
+            ("Masks", |s| matches!(s, Spot::Mask(..))),
+            ("", |s| *s == Spot::Speed),
+        ]
+    };
+    let r = ui.menu_button(RichText::new("Animate a setting").size(12.0), |ui| {
+        let free: Vec<Spot> = anim::all(c).into_iter().filter(|s| !list.contains(s)).collect();
+        for (title, own) in groups {
+            let l: Vec<&Spot> = free.iter().filter(|s| own(s)).collect();
+            let mut one = |ui: &mut Ui| {
+                for s in &l {
+                    if plain(ui, &s.name(c), true) {
+                        a.add_key(c, s, a.playhead() - c.start, None);
+                        if !g.shown.is_empty() {
+                            g.shown.insert((*s).clone());
+                        }
+                        g.active = Some((*s).clone());
+                    }
+                }
+            };
+            if l.is_empty() {
+            } else if title.is_empty() {
+                one(ui);
+            } else {
+                ui.menu_button(format!("     {title}"), |ui| ScrollArea::vertical().max_height(420.0).show(ui, one));
+            }
+        }
+    });
+    r.response.on_hover_text("Adds the first keyframe at the playhead");
+}
+/// Whether the playhead is on the clip, and the frame counted from its start.
+fn here(a: &App, c: &Clip) -> Option<i64> {
+    Some(a.playhead() - c.start).filter(|t| (0..=c.dur).contains(t))
+}
+fn has(c: &Clip, s: &Spot, t: i64) -> bool {
+    s.get(c).is_some_and(|p| p.keys().iter().any(|k| same(k.t, t as f64)))
+}
 fn header(a: &mut App, ui: &mut Ui, g: &mut Curves, c: Option<&Clip>) {
-    if let Some(v) = seg(ui, g.speed, &[(false, "Value"), (true, "Speed")]) {
+    if let Some(v) = seg(ui, g.speed, &[(false, "Value"), (true, "Rate")]) {
         g.speed = v;
     }
-    ui.add_space(6.0);
+    ui.add_space(4.0);
+    if let Some((c, s)) = c.zip(g.active.clone()).filter(|(c, s)| s.get(c).is_some_and(|p| p.animated())) {
+        let locked = a.seq().find(&c.id).is_none_or(|x| a.seq().tracks[x.0].locked);
+        let t = here(a, c);
+        let (on, hint) = match t {
+            _ if locked => (false, "The track is locked".to_string()),
+            None => (false, "Move the playhead onto the clip first".to_string()),
+            Some(t) if has(c, &s, t) => (false, "There is a keyframe at the playhead already".to_string()),
+            Some(_) => (true, format!("Adds one for {} at the playhead. Double-clicking in the graph adds one there.", s.name(c))),
+        };
+        let b = ui.add_enabled(on, Button::new(RichText::new("Add keyframe").size(12.0)).min_size(vec2(0.0, 20.0)));
+        if b.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked()
+            && let Some(t) = t
+        {
+            a.add_key(c, &s, t, None);
+        }
+    }
+    ui.add_space(4.0);
     let first = a.ui.keys.first().cloned().and_then(|d| {
         let k = d.spot.get(c?)?.keys().to_vec();
         let i = k.iter().position(|q| same(q.t, d.t))?;
         Some((d, k, i))
     });
     let now = first.as_ref().and_then(|(_, k, i)| anim::way(k, *i));
-    let wide = ui.available_width() > 480.0;
+    let wide = ui.available_width() > 420.0;
     for (w, n) in WAYS {
         let on = first.is_some();
         let hint = match w {
@@ -236,8 +312,23 @@ fn names(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                 } else {
                     p.circle_stroke(eye.center(), 4.0, Stroke::new(1.5, col.gamma_multiply(0.6)));
                 }
+                // The same diamond as beside the settings: it adds a keyframe at the playhead, or removes it.
+                let gem = Rect::from_min_max(pos2(b.right() - 21.0, b.top()), b.max);
+                let k = ui.interact(gem, resp.id.with("key"), Sense::click());
+                let t = here(a, c);
+                let there = t.is_some_and(|t| has(c, s, t));
+                let tint = if t.is_none() {
+                    Color32::from_gray(0x55)
+                } else if there || k.hovered() {
+                    MARK
+                } else {
+                    DIM
+                };
+                let m = gem.center();
+                let shape = [vec2(0.0, -4.5), vec2(4.5, 0.0), vec2(0.0, 4.5), vec2(-4.5, 0.0)].map(|d| m + d).to_vec();
+                p.add(Shape::convex_polygon(shape, if there { tint } else { Color32::TRANSPARENT }, Stroke::new(1.3, tint)));
                 let v = p.layout_no_wrap(short(s.value(c, f)), FontId::proportional(11.5), DIM);
-                let x1 = b.right() - v.size().x - 7.0;
+                let x1 = gem.left() - v.size().x - 3.0;
                 p.galley(pos2(x1, b.center().y - v.size().y / 2.0), v, DIM);
                 let ink = if g.active.as_ref() == Some(s) {
                     Color32::WHITE
@@ -251,7 +342,19 @@ fn names(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                 p.text(pos2(eye.right(), b.center().y), Align2::LEFT_CENTER, &name, FontId::proportional(12.0), ink);
                 q.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, format!("Show {name} in the graph")));
                 resp.widget_info(|| WidgetInfo::selected(Role::Button, true, on, format!("Show only {name}")));
-                if q.on_hover_text("Show or hide this setting").clicked() {
+                let hint = if there { "Remove the keyframe at the playhead" } else { "Add a keyframe at the playhead" };
+                k.widget_info(|| WidgetInfo::selected(Role::Button, t.is_some(), there, format!("{hint}: {name}")));
+                if k.on_hover_text(if t.is_some() { hint } else { "Move the playhead onto the clip first" }).clicked() {
+                    if let Some(t) = t {
+                        g.active = Some(s.clone());
+                        if there {
+                            a.ui.keys = vec![Dot { clip: c.id.clone(), spot: s.clone(), t: t as f64 }];
+                            a.delete_keys();
+                        } else {
+                            a.add_key(c, s, t, None);
+                        }
+                    }
+                } else if q.on_hover_text("Show or hide this setting").clicked() {
                     if g.shown.is_empty() {
                         g.shown = list.iter().cloned().collect();
                     }
@@ -262,6 +365,12 @@ fn names(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                     g.only(s.clone());
                 }
             }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_space(6.0);
+                add_setting(a, ui, g, c, list);
+            });
+            ui.add_space(6.0);
         });
     });
 }
@@ -376,7 +485,9 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
         while v <= r.1 {
             let y = m.y(v, r).round() + 0.5;
             p.hline(body.left()..=area.right(), y, Stroke::new(1.0, Color32::from_gray(if v.abs() < gap * 0.01 { 0x44 } else { 0x2c })));
-            p.text(pos2(body.left() - 6.0, y), Align2::RIGHT_CENTER, short(v), FontId::proportional(10.5), col.gamma_multiply(0.8));
+            let digits = (-gap.log10()).ceil().clamp(0.0, 3.0) as usize;
+            let v2 = format!("{:.digits$}", if v.abs() < gap * 0.01 { 0.0 } else { v });
+            p.text(pos2(body.left() - 6.0, y), Align2::RIGHT_CENTER, v2, FontId::proportional(10.5), col.gamma_multiply(0.8));
             v += gap;
         }
         let unit = s.unit(c);
@@ -453,14 +564,36 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
         l.min_by(|a, b| a.2.total_cmp(&b.2)).map(|x| (x.0, x.1))
     };
     let locked = a.seq().find(&c.id).is_none_or(|x| a.seq().tracks[x.0].locked);
+    // On a line, a new keyframe changes nothing. Beside one, it takes the value that was clicked.
+    let spot = |g: &Curves| {
+        on_line().map(|(s, t)| (s, t as i64, None)).or_else(|| {
+            let s = g.active.clone()?;
+            let v = (!speed).then(|| m.v(q.y, scale(&s)));
+            Some((s, m.t(q.x).round().clamp(0.0, n) as i64, v))
+        })
+    };
+    let below = q.y > ruler.bottom() && q.x > body.left() - 8.0;
+    if a.ui.keys.is_empty() && !locked && g.pull.is_none() {
+        let at = pos2(body.right(), area.bottom() - 9.0);
+        inner.text(at, Align2::RIGHT_CENTER, "Double-click to add a keyframe", FontId::proportional(11.0), Color32::from_gray(0x80));
+    }
     if resp.secondary_clicked() {
+        g.menu = spot(g).filter(|_| below && !locked && grab(&dots).is_none());
         match grab(&dots) {
             Some(d) if a.ui.keys.contains(&d) => {}
             Some(d) => a.ui.keys = vec![d],
             None => {}
         }
     }
-    resp.context_menu(|ui| key_menu(a, ui));
+    resp.context_menu(|ui| {
+        if let Some((s, t, v)) = g.menu.clone() {
+            if plain(ui, "Add keyframe here", true) {
+                a.add_key(c, &s, t, v);
+            }
+            ui.separator();
+        }
+        key_menu(a, ui)
+    });
     if g.pull.is_none() && resp.contains_pointer() {
         let knob = knobs.iter().find(|k| (k.at - q).length() < 8.0);
         let icon = if knob.is_some() {
@@ -504,7 +637,7 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                     }
                 }
             } else if let Some((s, t)) = on_line().filter(|_| keys.command) {
-                a.add_key(c, &s, t as i64);
+                a.add_key(c, &s, t as i64, None);
                 None
             } else {
                 if !keys.shift {
@@ -513,10 +646,6 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
                 Some(What::Band(a.ui.keys.clone()))
             };
             g.pull = what.map(|what| Pull { what, from: q, moved: false, scales });
-        } else if resp.double_clicked()
-            && let Some((s, t)) = on_line().filter(|_| !locked && grab(&dots).is_none())
-        {
-            a.add_key(c, &s, t as i64);
         }
     }
     let Some(d) = &mut g.pull else { return };
@@ -531,7 +660,12 @@ fn graph(a: &mut App, ui: &mut Ui, g: &mut Curves, c: &Arc<Clip>, list: &[Spot],
         if let (What::Keys(l, true, false), false) = (&d.what, d.moved) {
             a.ui.keys = vec![l[0].clone()];
         }
+        // The second press of a double-click began like a selection.
+        let add = matches!(d.what, What::Band(_)) && !d.moved && resp.double_clicked() && below && !locked;
         g.pull = None;
+        if let Some((s, t, v)) = spot(g).filter(|_| add && grab(&dots).is_none()) {
+            a.add_key(c, &s, t, v);
+        }
         return;
     }
     d.moved |= (q - d.from).length() >= 3.0;

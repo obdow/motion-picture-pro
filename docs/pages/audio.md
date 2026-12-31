@@ -19,7 +19,7 @@ Viewers forgive an average picture sooner than bad sound.
 | Music alone | −12 to −6 dB |
 | Everything together | Below −1 dB |
 
-If the master meter turns red, it's too loud. Lower something, or add a {u:Limiter} to the master.
+If the light above a meter turns red, it was too loud. Lower something, or add a {u:Limiter} to the master.
 
 ## Fix a voice
 
@@ -47,9 +47,32 @@ If the music pumps up and down between words, raise {u:Fade up}. If it doesn't r
 
 Each strip controls a whole track: pan, fader, mute (**M**), solo (**S**) and effects (**FX**). Double-click a fader to return to 0 dB. Use **FX** to process every clip on a track the same way.
 
-The {u:Master} strip shows loudness in LUFS, which is how platforms measure volume. −14 suits YouTube and Spotify. You don't have to hit it by hand: choose a {u:Loudness} target when you export.
+The number above each meter is its highest peak since playback began. It turns red above 0 dB. Click it to start over. The lines beside a meter mark dB.
 
 Each effect is described in [Audio effects](#audio-effects).
+
+## Check your sound with the large meters
+
+{u:Meters} in the {u:Master} strip shows them beside the mixer. With little room, only the first ones appear. Give the mixer [a window of its own](#workspace--more-than-one-screen) to see all three.
+
+![Loudness, spectrum and stereo beside the mixer](shot:levels)
+
+**{u:Loudness}** is measured in LUFS, which is how platforms measure volume. Choose your target at the top.
+
+| Number | Meaning |
+| --- | --- |
+| {u:Average} | Everything since playback began. Compare this one with your target. It turns green when it's close |
+| {u:3 seconds}, {u:Now} | The last moments, to compare one part with another |
+| {u:True peak} | The highest point of the finished sound wave. Stay below −1 dB |
+| {u:Range} | How far quiet and loud parts lie apart. Speech is often below 8, films are higher |
+
+{u:Check whole timeline} measures everything without playing it. {u:Loudest} jumps to the loudest part. If places are above 0 dB, click their number to go through them.
+
+You don't have to hit the target by hand: choose a {u:Loudness} target when you export.
+
+**{u:Spectrum}** shows low tones on the left and high ones on the right. A tall bar at 50 or 60 Hz that never moves is hum.
+
+**{u:Stereo}** draws left and right as a cloud. An upright line is mono. If the dot below it goes under 0, parts of the sound disappear on a phone. Choose {u:Hear mono} to check that. The other choices play only one side, or only what differs between them. They change what you hear, never the export.
 
 ## Use your own plug-ins
 

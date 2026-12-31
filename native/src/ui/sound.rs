@@ -172,28 +172,72 @@ pub fn side(a: &mut App, ui: &mut Ui) {
 fn level(v: f32) -> f32 {
     ((20.0 * v.max(1e-6).log10() + 60.0) / 66.0).clamp(0.0, 1.0)
 }
+fn decibels(v: f32) -> String {
+    if v < 0.001 { "–∞".into() } else { format!("{:.1}", 20.0 * v.log10()).replace('-', "−") }
+}
 #[derive(Clone, Copy, Default)]
 struct Needle {
     v: [f32; 2],
     peak: [f32; 2],
     at: [f64; 2],
+    /// The loudest since playback began, or since it was clicked.
+    top: f32,
+    turn: u64,
 }
-/// Two bars that fall slowly, with a mark at the loudest moment.
+fn needle(track: Option<&Id>) -> egui::Id {
+    egui::Id::unique(("meter", track))
+}
+fn forget(ui: &Ui, track: Option<&Id>) {
+    ui.data_mut(|d| {
+        if let Some(mut n) = d.get_temp::<Needle>(needle(track)) {
+            n.top = 0.0;
+            d.insert_temp(needle(track), n);
+        }
+    });
+}
+/// Two bars that fall slowly, with a mark at the loudest moment, a scale, and the highest peak above them.
 pub fn meter(a: &mut App, ui: &mut Ui, track: Option<&Id>, h: f32) {
-    let (r, resp) = ui.allocate_exact_size(vec2(13.0, h), Sense::hover());
-    bars(a, ui, track, r);
-    resp.on_hover_text("Output level");
+    const HEAD: f32 = 15.0;
+    let (all, resp) = ui.allocate_exact_size(vec2(34.0, h), Sense::click());
+    let r = Rect::from_min_max(pos2(all.left() + 2.0, all.top() + HEAD), pos2(all.left() + 15.0, all.bottom()));
+    let top = bars(a, ui, track, r);
+    let p = ui.painter();
+    let small = |s: f32| FontId::proportional(s);
+    for db in [0i32, -6, -12, -24, -36, -48] {
+        let y = r.bottom() - level(10f32.powf(db as f32 / 20.0)) * r.height();
+        // On a low panel, the numbers would run into each other.
+        if db == 0 || db == -12 || db == -36 || r.height() > 120.0 {
+            p.hline(r.right() + 1.0..=r.right() + 3.0, y, Stroke::new(1.0, Color32::from_gray(0x66)));
+            p.text(pos2(r.right() + 5.0, y), Align2::LEFT_CENTER, (-db).to_string(), small(8.5), Color32::from_gray(0x8c));
+        }
+    }
+    let over = top > 1.0;
+    let head = all.with_max_y(all.top() + HEAD - 2.0);
+    if over {
+        p.rect_filled(head, 2.0, RED);
+    }
+    p.text(head.center(), Align2::CENTER_CENTER, decibels(top), small(10.0), if over { Color32::WHITE } else { DIM });
+    let name = format!("Highest peak {} dB", decibels(top));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    if resp.on_hover_text(format!("{name} since playback began.\nClick to reset it.")).clicked() {
+        forget(ui, track);
+    }
 }
-/// The same in a given place. The two bars share its width.
-pub fn bars(a: &mut App, ui: &Ui, track: Option<&Id>, r: Rect) {
+/// The bars in a given place. They share its width. Returns the highest peak.
+pub fn bars(a: &mut App, ui: &Ui, track: Option<&Id>, r: Rect) -> f32 {
+    let starts = a.program.starts;
     let m = a.program.meter();
     let v = match track {
         Some(t) => m.tracks.get(t).copied().unwrap_or_default(),
         None => m.out,
     };
-    let id = egui::Id::unique(("meter", track));
+    let id = needle(track);
     let (now, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
     let mut s: Needle = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    if s.turn != starts {
+        (s.turn, s.top) = (starts, 0.0);
+    }
+    s.top = s.top.max(v[0]).max(v[1]);
     let p = ui.painter();
     p.rect_filled(r, 0.0, Color32::from_rgb(0x14, 0x14, 0x14));
     let y = |v: f32| r.bottom() - v * r.height();
@@ -222,6 +266,257 @@ pub fn bars(a: &mut App, ui: &Ui, track: Option<&Id>, r: Rect) {
         ui.ctx().request_repaint_after_secs(0.03);
     }
     ui.data_mut(|d| d.insert_temp(id, s));
+    s.top
+}
+/// The narrow meter beside the timeline. Its lamp stays red after something was too loud.
+pub fn narrow(a: &mut App, ui: &mut Ui, m: Rect) {
+    let r = m.shrink(8.0);
+    let lamp = r.with_max_y(r.top() + 5.0);
+    let top = bars(a, ui, None, r.with_min_y(lamp.bottom() + 2.0));
+    ui.painter().rect_filled(lamp, 1.0, if top > 1.0 { RED } else { Color32::from_rgb(0x14, 0x14, 0x14) });
+    let resp = ui.interact(m, ui.scope_id().with("level"), Sense::click());
+    let too = if top > 1.0 { "\nIt was too loud. Click to reset the red light." } else { "" };
+    if resp.on_hover_text(format!("Output level. Highest peak {} dB.{too}", decibels(top))).clicked() {
+        forget(ui, None);
+    }
+}
+
+// ---- large meters --------------------------------------------------------------------
+const TARGETS: [(f64, &str); 5] = [
+    (-14.0, "−14, YouTube and Spotify"),
+    (-16.0, "−16, podcasts"),
+    (-18.0, "−18, quiet podcasts"),
+    (-23.0, "−23, television in Europe"),
+    (-24.0, "−24, television in the USA"),
+];
+fn lufs(v: f64) -> String {
+    if v <= -69.0 || v == 0.0 { "--".into() } else { format!("{v:.1}").replace('-', "−") }
+}
+/// A number with its name above it.
+fn figure(ui: &mut Ui, name: &str, v: String, color: Color32, size: f32, hint: &str) {
+    let r = ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.set_min_width(66.0);
+        ui.label(RichText::new(name).size(10.5).color(DIM));
+        ui.label(RichText::new(v).size(size).color(color));
+    });
+    r.response.on_hover_text(hint);
+}
+fn frame(ui: &mut Ui, size: Vec2) -> (Rect, Response) {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(r, 2.0, Color32::from_rgb(0x1a, 0x1a, 0x1a));
+    (r, resp)
+}
+/// Loudness, spectrum and stereo width, as far as there is room.
+fn levels(a: &mut App, ui: &mut Ui) {
+    let m = a.program.detail().clone();
+    let d = m.detail.clone().unwrap_or_default();
+    let all = ui.available_rect_before_wrap();
+    let n = if all.width() > 760.0 {
+        3
+    } else if all.width() > 500.0 {
+        2
+    } else {
+        1
+    };
+    let w = (all.width() - 14.0 * (n - 1) as f32) / n as f32;
+    for i in 0..n {
+        let r = Rect::from_min_size(pos2(all.left() + i as f32 * (w + 14.0), all.top()), vec2(w, all.height()));
+        let b = UiBuilder::new().max_rect(r).id_salt(("levels", i)).layout(Layout::top_down(Align::Min));
+        ui.scope_builder(b, |ui| {
+            ui.set_clip_rect(r.intersect(ui.clip_rect()));
+            ui.spacing_mut().item_spacing.y = 4.0;
+            match i {
+                0 => loudness(a, ui, &m, &d),
+                1 => spectrum(ui, &d),
+                _ => stereo(a, ui, &d),
+            }
+        });
+    }
+}
+fn loudness(a: &mut App, ui: &mut Ui, m: &crate::player::Meter, d: &crate::levels::Detail) {
+    let want = a.prefs.target;
+    ui.horizontal(|ui| {
+        ui.label(bold("Loudness"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(v) = choose(ui, "target", &(want as i64), &TARGETS.map(|t| (t.0 as i64, t.1.to_string())), 150.0) {
+                a.prefs.target = v as f64;
+                a.prefs.save();
+            }
+        });
+    });
+    let [now, short, whole] = m.lufs;
+    let near = |v: f64| {
+        if v <= -69.0 || v == 0.0 {
+            DIM
+        } else if v > want + 1.0 {
+            BAD
+        } else if v >= want - 1.0 {
+            GREEN
+        } else {
+            INK
+        }
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        figure(ui, "Average", lufs(whole), near(whole), 21.0, "Loudness in LUFS since playback began. Platforms go by this number.");
+        figure(ui, "3 seconds", lufs(short), INK, 21.0, "Loudness of the last three seconds, in LUFS");
+        figure(ui, "Now", lufs(now), INK, 21.0, "Loudness of this moment, in LUFS");
+    });
+    let top = d.peak[0].max(d.peak[1]);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let c = if top > 0.891 { BAD } else { INK };
+        let hint =
+            "The highest point of the finished wave, also between two samples. Stay below −1 dB, or files such as MP3 and AAC can crackle.";
+        figure(ui, "True peak", format!("{} dB", decibels(top)), c, 14.0, hint);
+        figure(
+            ui,
+            "Range",
+            format!("{:.1} LU", d.range),
+            INK,
+            14.0,
+            "How far quiet and loud parts lie apart. Films have more, social media less.",
+        );
+        let off = if whole <= -69.0 || whole == 0.0 {
+            "--".into()
+        } else if (whole - want).abs() < 0.5 {
+            "On target".into()
+        } else {
+            format!("{:.1} {}", (whole - want).abs(), if whole > want { "too loud" } else { "quieter" })
+        };
+        figure(ui, "Target", off, near(whole), 14.0, "The distance of the average from the target you chose");
+    });
+    let h = (ui.available_height() - 28.0).clamp(24.0, 90.0);
+    let (r, resp) = frame(ui, vec2(ui.available_width(), h));
+    resp.on_hover_text("Loudness of the last minute. The yellow line is your target.");
+    let p = ui.painter().with_clip_rect(r);
+    let y = |v: f64| r.bottom() - ((v + 40.0) / 36.0).clamp(0.0, 1.0) as f32 * r.height();
+    let line: Vec<Pos2> =
+        d.past.iter().rev().enumerate().map(|(i, v)| pos2(r.right() - i as f32 / 600.0 * r.width(), y(*v as f64))).collect();
+    p.line(line, Stroke::new(1.5, Color32::from_rgb(0x8f, 0xc7, 0x9a)));
+    p.hline(r.x_range(), y(want), Stroke::new(1.0, MARK.gamma_multiply(0.7)));
+    whole_timeline(a, ui);
+}
+/// Measures everything without playing it.
+fn whole_timeline(a: &mut App, ui: &mut Ui) {
+    let job = a.work.list.iter().find(|t| t.kind == "loudness").cloned();
+    ui.horizontal(|ui| {
+        if let Some(t) = job {
+            ui.label(dim(format!("Checking, {:.0}%", t.progress() * 100.0)));
+            if link(ui, "Cancel").clicked() {
+                t.stop();
+            }
+            return;
+        }
+        let hint = "Measures the whole timeline without playing it, and finds places that are too loud";
+        if ui.button(RichText::new("Check whole timeline").size(12.0)).on_hover_text(hint).clicked() {
+            a.measure_sound();
+        }
+        let Some((s, m)) = a.ui.measured.clone() else { return };
+        if !Arc::ptr_eq(&s, a.seq()) {
+            ui.label(dim("Changed since the last check"));
+            return;
+        }
+        let t = format!("{} LUFS, peak {} dB", lufs(m.lufs), decibels(m.peak));
+        ui.label(RichText::new(t).size(12.0)).on_hover_text(format!("Range {:.1} LU", m.range));
+        if link(ui, "Loudest").on_hover_text(format!("Go to the loudest part, {} LUFS", lufs(m.loudest.0))).clicked() {
+            a.seek(m.loudest.1);
+        }
+        if !m.over.is_empty() {
+            let n = m.over.len();
+            let t = RichText::new(format!("{n} too loud")).size(12.0).color(BAD);
+            let r = ui.add(Label::new(t).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand);
+            if r.on_hover_text("Go to the next place above 0 dB. A limiter on the master prevents that.").clicked() {
+                let now = a.playhead();
+                a.seek(m.over.iter().copied().find(|f| *f > now).unwrap_or(m.over[0]));
+            }
+        }
+    });
+}
+fn spectrum(ui: &mut Ui, d: &crate::levels::Detail) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(22.0);
+        ui.label(bold("Spectrum"));
+    });
+    let (all, resp) = frame(ui, vec2(ui.available_width(), (ui.available_height() - 2.0).max(40.0)));
+    resp.on_hover_text(
+        "How much there is of low and high tones. Hum lies near 50 or 60 Hz, voices between 100 and 8000 Hz, hiss above that.",
+    );
+    let p = ui.painter().with_clip_rect(all);
+    let r = all.with_max_y(all.bottom() - 13.0);
+    for (hz, t) in [(50.0, "50"), (100.0, "100"), (500.0, "500"), (1000.0, "1k"), (5000.0, "5k"), (10000.0, "10k")] {
+        let x = r.left() + crate::levels::place(hz) * r.width();
+        p.vline(x, r.y_range(), Stroke::new(1.0, Color32::from_gray(0x2c)));
+        p.text(pos2(x, all.bottom() - 6.5), Align2::CENTER_CENTER, t, FontId::proportional(9.0), DIM);
+    }
+    let y = |db: f32| r.bottom() - ((db + 84.0) / 84.0).clamp(0.0, 1.0) * r.height();
+    for db in [-12.0, -36.0, -60.0] {
+        p.hline(r.x_range(), y(db), Stroke::new(1.0, Color32::from_gray(0x2c)));
+        p.text(
+            pos2(r.left() + 3.0, y(db) - 5.0),
+            Align2::LEFT_CENTER,
+            format!("{db:.0}").replace('-', "−"),
+            FontId::proportional(9.0),
+            DIM,
+        );
+    }
+    let w = r.width() / crate::levels::BANDS as f32;
+    for (i, v) in d.bands.iter().enumerate() {
+        let x = r.left() + i as f32 * w;
+        let b = Rect::from_min_max(pos2(x, y(*v)), pos2(x + (w - 1.0).max(1.0), r.bottom()));
+        if b.height() > 0.5 {
+            p.rect_filled(b, 0.0, Color32::from_rgb(0x6f, 0xc3, 0xdf).gamma_multiply(0.75));
+        }
+    }
+}
+fn stereo(a: &mut App, ui: &mut Ui, d: &crate::levels::Detail) {
+    use crate::player::Solo;
+    ui.horizontal(|ui| {
+        ui.set_min_height(22.0);
+        ui.label(bold("Stereo"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let l = options(&[
+                (Solo::Stereo, "Hear stereo"),
+                (Solo::Mono, "Hear mono"),
+                (Solo::Left, "Hear left only"),
+                (Solo::Right, "Hear right only"),
+                (Solo::Sides, "Hear the difference"),
+            ]);
+            if let Some(v) = choose(ui, "listen", &a.ui.solo, &l, 130.0) {
+                a.ui.solo = v;
+                a.program.listen(v);
+            }
+        })
+        .response
+        .on_hover_text("Only for listening. Exports stay as they are.");
+    });
+    let (r, resp) = frame(ui, vec2(ui.available_width(), (ui.available_height() - 24.0).max(40.0)));
+    resp.on_hover_text("Left and right as a cloud. A thin upright line is mono, a round cloud is wide.");
+    let p = ui.painter().with_clip_rect(r);
+    let k = r.height().min(r.width()) * 0.48;
+    let grid = Stroke::new(1.0, Color32::from_gray(0x2c));
+    p.line_segment([r.center() - vec2(k, k) * 0.7, r.center() + vec2(k, k) * 0.7], grid);
+    p.line_segment([r.center() - vec2(-k, k) * 0.7, r.center() + vec2(-k, k) * 0.7], grid);
+    // Quiet sound is drawn larger, or nobody would see its shape.
+    let most = d.dots.iter().fold(0.05f32, |m, x| m.max(x[0].abs()).max(x[1].abs()));
+    for [l, x] in &d.dots {
+        let at = r.center() + vec2(x - l, -(l + x)) * 0.5 / most * k;
+        p.rect_filled(Rect::from_center_size(at, Vec2::splat(1.5)), 0.0, Color32::from_rgb(0x8f, 0xc7, 0x9a).gamma_multiply(0.7));
+    }
+    ui.horizontal(|ui| {
+        let w = ui.available_width();
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 16.0), Sense::hover());
+        let bar = Rect::from_center_size(r.center(), vec2(w - 56.0, 5.0));
+        let p = ui.painter();
+        p.rect_filled(bar, 2.0, Color32::from_rgb(0x1a, 0x1a, 0x1a));
+        p.vline(bar.center().x, bar.y_range(), Stroke::new(1.0, Color32::from_gray(0x55)));
+        let c = if d.alike < -0.1 { RED } else { GREEN };
+        p.circle_filled(pos2(bar.center().x + d.alike * bar.width() / 2.0, bar.center().y), 4.0, c);
+        p.text(r.left_center(), Align2::LEFT_CENTER, "−1", FontId::proportional(10.0), DIM);
+        p.text(r.right_center(), Align2::RIGHT_CENTER, "+1", FontId::proportional(10.0), DIM);
+        resp.on_hover_text("Correlation. Below 0, left and right cancel each other out on a phone or any other single speaker.");
+    });
 }
 fn fader(ui: &mut Ui, v: f64, h: f32, label: &str) -> Option<f64> {
     let to = |d: f64| {
@@ -285,7 +580,10 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
     };
     let tracks: Vec<Arc<Track>> = s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).cloned().collect();
     let mw = 112.0;
-    let left = all.with_max_x(all.right() - side - mw);
+    // The large meters take what the tracks don't need.
+    let room = all.width() - side - mw;
+    let large = if a.prefs.levels { (room - 94.0 * tracks.len() as f32).max(330.0f32.min(room * 0.6)) } else { 0.0 };
+    let left = all.with_max_x(all.right() - side - mw - large);
     let gain = |ui: &mut Ui, v: f64, l: &str| number(ui, v, span(-96.0, 12.0).step(0.1).def(0.0).unit("dB"), 66.0, l);
     let small = |ui: &mut Ui, t: &str, on: bool, c: Color32, hint: &str| {
         let ink = if on { DARK } else { INK };
@@ -308,6 +606,7 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         let b = UiBuilder::new().max_rect(r.shrink2(vec2(6.0, 5.0))).id_salt(id).layout(Layout::top_down(Align::Center));
         ui.scope_builder(b, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().button_padding.x = 3.0;
             f(a, ui)
         });
     };
@@ -333,7 +632,8 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
                     let l = format!("Volume of {}", t.name);
                     let mut new = None;
                     ui.horizontal(|ui| {
-                        ui.add_space(16.0);
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.add_space(9.0);
                         new = fader(ui, g, h, &l);
                         meter(a, ui, Some(&t.id), h);
                     });
@@ -360,23 +660,39 @@ pub fn mixer(a: &mut App, ui: &mut Ui) {
         if name(ui, "Master") {
             turn(a, &master);
         }
-        let [_, now, mean] = a.program.meter().lufs;
-        let q = |v: f64| if v <= -69.0 || v == 0.0 { "--".into() } else { format!("{v:.1}") };
-        let t = RichText::new(format!("Now {}   Average {}", q(now), q(mean))).size(11.0).color(DIM);
-        ui.add_sized([mw - 12.0, 18.0], Label::new(t).truncate()).on_hover_text("Loudness in LUFS. Most platforms play back at about -14.");
+        let mean = lufs(a.program.meter().lufs[2]);
+        let t = RichText::new(format!("Average {mean}")).size(11.0).color(DIM);
+        ui.add_sized([mw - 12.0, 18.0], Label::new(t).truncate()).on_hover_text("Loudness in LUFS. Most platforms play back at about −14.");
         let mut new = None;
         ui.horizontal(|ui| {
-            ui.add_space(25.0);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add_space(18.0);
             new = fader(ui, s.master_gain, h, "Master volume");
             meter(a, ui, None, h);
         });
         if let Some(v) = gain(ui, s.master_gain, "Master volume").or(new) {
             a.tune_seq("Master volume", |s| s.master_gain = v);
         }
-        if small(ui, "FX", !s.master_fx.is_empty(), MARK, "Effects") {
-            turn(a, &master);
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            if small(ui, "FX", !s.master_fx.is_empty(), MARK, "Effects") {
+                turn(a, &master);
+            }
+            if small(ui, "Meters", a.prefs.levels, MARK, "Loudness, spectrum and stereo width") {
+                a.prefs.levels = !a.prefs.levels;
+                a.prefs.save();
+                // Nobody should wonder later why one side is silent.
+                a.ui.solo = crate::player::Solo::Stereo;
+                a.program.listen(a.ui.solo);
+            }
+        });
     });
+    if large > 0.0 {
+        let r = Rect::from_min_size(pos2(left.right() + mw, all.top()), vec2(large, all.height()));
+        ui.painter().vline(r.right(), r.y_range(), Stroke::new(1.0, LINE));
+        let b = UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 5.0))).id_salt("levels");
+        ui.scope_builder(b, |ui| levels(a, ui));
+    }
     let Some(o) = open else { return };
     let r = all.with_min_x(all.right() - side);
     ui.scope_builder(UiBuilder::new().max_rect(r).id_salt("mixfx"), |ui| {

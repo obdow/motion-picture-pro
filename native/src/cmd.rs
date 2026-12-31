@@ -692,15 +692,22 @@ impl App {
         self.open_lanes(&out[0].clip.clone());
         self.ui.keys = out;
     }
-    /// Adds a keyframe that does not change anything yet, and chooses it.
-    pub fn add_key(&mut self, c: &Clip, s: &Spot, t: i64) {
+    /// Adds a keyframe and chooses it. Without a value, it does not change anything yet.
+    pub fn add_key(&mut self, c: &Clip, s: &Spot, t: i64, v: Option<f64>) {
         let d = Dot { clip: c.id.clone(), spot: s.clone(), t: t.clamp(0, c.dur) as f64 };
         self.edit_seq("Add keyframe", |q| {
             anim::each_spot(q, std::slice::from_ref(&d), |c, s, _| {
                 if matches!(s, Spot::Tf(anim::X | anim::Y)) && c.tf.x.animated() && c.tf.y.animated() {
-                    return c.tf.add_stop(d.t);
+                    c.tf.add_stop(d.t);
+                } else {
+                    s.get_mut(c).into_iter().for_each(|p| p.split_key(d.t));
                 }
-                s.get_mut(c).into_iter().for_each(|p| p.split_key(d.t))
+                let (lo, hi) = s.limits(c);
+                if let (Some(v), Some(p)) = (v, s.get_mut(c)) {
+                    // As many digits as somebody can see.
+                    let v = if v.abs() >= 100.0 { v.round() } else { (v * 100.0).round() / 100.0 };
+                    p.move_keys(&[d.t], 0.0, |_| v.clamp(lo, hi), false);
+                }
             })
         });
         self.ui.keys = vec![d];

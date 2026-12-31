@@ -26,7 +26,7 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `motion.rs` | Steady footage, and frames in between for slow motion |
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
 | `nodes.rs` | How the nodes of a grade are joined |
-| `player.rs`, `mixer.rs`, `dsp.rs` | Playback and sound |
+| `player.rs`, `mixer.rs`, `dsp.rs`, `levels.rs` | Playback, sound and its meters |
 | `plugs.rs`, `plughost.rs`, `vst.rs` | Sound plug-ins: the editor's side, the process that runs them, and VST3 itself |
 | `films.rs`, `filmhost.rs`, `ofx.rs` | Video plug-ins, in the same three parts. `ofx.rs` is OpenFX itself |
 | `export.rs`, `settings.rs` | Export |
