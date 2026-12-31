@@ -1,6 +1,6 @@
 # Motion Picture Pro
 
-A free, open source video editor for Windows 10 and 11 (64-bit).
+A free, open source video editor for Windows 10 and 11 (64-bit). Website, with the download and the guide: https://obdow.github.io/motion-picture-pro/
 
 ## What it does
 

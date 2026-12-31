@@ -69,7 +69,7 @@ If you change the format, keep new fields optional so older projects still open.
 
 ## Change this guide
 
-Pages are Markdown files in `docs/pages`, in the order set by `docs/nav.json`. Run `npm run docs` to build them into `native/dist/guide`.
+Pages are Markdown files in `docs/pages`, in the order set by `docs/nav.json`. Run `npm run docs` to build them into `native/dist/guide`. `npm run site` builds the website from `site/`, with the same guide inside.
 
 - `{k:split}` inserts the current shortcut for a command.
 - `{u:Export…}` and `{m:File > Record…}` name a button or menu.

@@ -1,10 +1,11 @@
 {
   "name": "motion-picture-pro-tools",
-  "description": "Builds the guide of Motion Picture Pro. The app itself is in native/.",
+  "description": "Builds the guide and the website of Motion Picture Pro. The app itself is in native/.",
   "private": true,
   "license": "GPL-3.0-or-later",
   "scripts": {
     "docs": "node build/make-docs.mjs",
+    "site": "node site/build.mjs",
     "format": "prettier --write --log-level warn \"**/*.{mjs,yml}\"",
     "format:check": "prettier --check --log-level warn \"**/*.{mjs,yml}\""
   },
