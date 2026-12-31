@@ -3,7 +3,7 @@ Pick out part of the picture, then cut it out, hide it, or change only that part
 
 ![Magic select on a clip](shot:magic)
 
-Select a clip and open the {u:Masks} tab.
+Select a clip and open the {u:Masks} tab. A new mask only marks an area with a tint. The picture stays as it is until you choose [what to do with it](#masks--what-to-do-with-a-mask).
 
 | You want to | Use |
 | --- | --- |
@@ -34,7 +34,7 @@ Magic select also works on photos. There's nothing to follow, so one click is en
 
 ## What to do with a mask
 
-Press a button under {u:Use it to}:
+Press a button under {u:Use it to}. It stays lit while it's in use:
 
 - {u:Cut it out} keeps only what's selected. Put another clip on the track below to fill the space.
 - {u:Hide it} removes what's selected.
@@ -43,7 +43,11 @@ Press a button under {u:Use it to}:
 - {u:Blur the rest} and {u:Change the rest} do the opposite.
 - {u:Erase it…} fills in what was behind it.
 
+Click a lit button again to stop. The color buttons open the color controls instead, so that your settings aren't lost. One mask can do several things at once, such as blur an area and change its color.
+
 **Any other effect** can be limited too. Add it, then set {u:Only change} to a mask in the Effects tab. Turn on {u:Outside} to affect everything else. The Color workspace has the same setting for the whole grade and for each color selection.
+
+**On an adjustment layer,** a new mask limits the whole layer right away. Click {u:Limit the whole layer} to change that.
 
 ## Draw a mask
 
@@ -79,7 +83,7 @@ For example, select a person with magic select, then {u:Subtract} a brush mask t
 
 1. Press {u:Find faces…} and choose {u:Blur them} or {u:Pixelate them}.
 2. Play the clip through.
-3. Fix anything that was missed. Each face has its own mask that you can move, or add another with {u:Ellipse}.
+3. Fix anything that was missed. Each face has its own mask that you can move, or add another with {u:Ellipse} and press {u:Blur it} or {u:Pixelate it}.
 
 :::warn
 Faces that are turned away, small, blurred or partly covered can be missed. If someone must not be recognized, check every moment of the exported video before you share it. Remember that clothes, voices and places can identify people too.

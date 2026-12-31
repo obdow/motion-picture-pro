@@ -73,7 +73,8 @@ impl Mask {
         Mask {
             id: uid(),
             kind,
-            usage: Some("cut".into()),
+            // It marks an area and changes nothing, until somebody says what it is for.
+            usage: Some("limit".into()),
             w: w.into(),
             h: h.into(),
             feather: if matches!(kind, Rect | Ellipse | Path) { 20.0 } else { 0.0 }.into(),
@@ -192,15 +193,87 @@ pub fn range_from(rgb: [f64; 3], old: Option<&Range>, luma: bool) -> Range {
     }
 }
 
+// ---- what a mask is used for -------------------------------------------------------------
+/// Everything on a clip that one mask does by itself.
+pub fn uses(c: &Clip, m: &Mask) -> Vec<Use> {
+    let is = |x: &Option<Id>| x.as_ref() == Some(&m.id);
+    let mut l = vec![];
+    if m.cuts() {
+        l.push(if m.invert { Use::Hide } else { Use::Cut });
+    }
+    for e in c.effects.iter().filter(|e| is(&e.mask)) {
+        l.extend(match (e.kind.as_str(), e.mask_invert) {
+            ("blur", false) => Some(Use::Blur),
+            ("blur", true) => Some(Use::BlurOut),
+            ("pixel", false) => Some(Use::Mosaic),
+            _ => None,
+        });
+    }
+    for n in c.grade.iter().flat_map(|g| &g.nodes).filter(|n| is(&n.mask)) {
+        l.push(if n.mask_invert { Use::ColorOut } else { Use::Color });
+    }
+    if c.erase.as_ref().and_then(|e| e.from.as_ref()).is_some_and(|f| f.contains(&m.id)) {
+        l.push(Use::Erase);
+    }
+    l
+}
+/// The mask only marks an area from now on.
+pub fn only_mark(m: &mut Mask) {
+    // What was hidden is what was inside, so "inside" means the same as before.
+    if m.cuts() {
+        (m.usage, m.invert) = (Some("limit".into()), false);
+    }
+}
+fn put_to_use(c: &mut Clip, mask: &Id, what: Use) {
+    let Some(m) = c.masks.iter_mut().find(|m| m.id == *mask) else { return };
+    if matches!(what, Use::Cut | Use::Hide) {
+        (m.usage, m.invert) = (Some("cut".into()), what == Use::Hide);
+        return;
+    }
+    only_mark(m);
+    m.mode = MaskMode::Add;
+    if matches!(what, Use::Color | Use::ColorOut) {
+        let g = Arc::make_mut(c.grade.get_or_insert_default());
+        g.enabled = true;
+        // A grade that is there already stays, and the mask gets a node of its own.
+        let id = g.near(None).id.clone();
+        let id = if g.node(&id).is_some_and(|n| n.idle()) { id } else { g.add_after(&g.out.clone()) };
+        let n = g.node_mut(&id).unwrap();
+        (n.mask, n.mask_invert, n.enabled) = (Some(mask.clone()), what == Use::ColorOut, true);
+        return;
+    }
+    let (kind, k, v) = match what {
+        Use::Mosaic => ("pixel", "s", 40.0),
+        Use::BlurOut => ("blur", "r", 24.0),
+        _ => ("blur", "r", 60.0),
+    };
+    let mut e = looks::new_effect(kind);
+    e.params.insert(k.into(), Value::P(v.into()));
+    (e.mask, e.mask_invert) = (Some(mask.clone()), what == Use::BlurOut);
+    c.effects.push(e);
+}
+fn unuse(c: &mut Clip, mask: &Id, what: Use) {
+    let (kind, outside) = match what {
+        Use::Cut | Use::Hide => return c.masks.iter_mut().filter(|m| m.id == *mask).for_each(only_mark),
+        Use::Mosaic => ("pixel", false),
+        Use::Blur | Use::BlurOut => ("blur", what == Use::BlurOut),
+        _ => return,
+    };
+    c.effects.retain(|e| !(e.kind == kind && e.mask_invert == outside && e.mask.as_ref() == Some(mask)));
+}
+
 impl App {
     pub fn add_mask(&mut self, clip: &Id, m: Mask) -> Id {
         use MaskKind::*;
         let (id, kind) = (m.id.clone(), m.kind);
+        // A layer has no picture of its own, so a mask can only mean where it works.
+        let layer = self.seq().clip(clip).is_some_and(|c| c.kind == ClipKind::Adjustment);
+        let m = Mask { usage: Some(if layer { "cut" } else { "limit" }.into()), ..m };
         self.patch("Add mask", std::slice::from_ref(clip), false, |c| c.masks.push(m.clone()));
         self.ui.overlay = Overlay::Mask;
         self.ui.sel_mask = Some(id.clone());
         self.ui.mask_tool = Self::tool_for(kind);
-        if matches!(kind, Magic | Color | Luma | Brush) {
+        if !layer || matches!(kind, Magic | Color | Luma | Brush) {
             self.ui.mask_view = MaskView::Tint;
         }
         id
@@ -252,41 +325,22 @@ impl App {
             }
         });
     }
-    /// One step from a mask to a result.
+    /// One step from a mask to a result, or back when the mask is used like that already.
     pub fn use_mask(&mut self, clip: &Id, mask: &Id, what: Use) {
-        self.patch("Use mask", std::slice::from_ref(clip), false, |c| {
-            let Some(m) = c.masks.iter_mut().find(|m| m.id == *mask) else { return };
-            if matches!(what, Use::Cut | Use::Hide) {
-                m.usage = Some("cut".into());
-                m.invert = what == Use::Hide;
-                return;
-            }
-            m.usage = Some("limit".into());
-            m.mode = MaskMode::Add;
-            if matches!(what, Use::Color | Use::ColorOut) {
-                let g = Arc::make_mut(c.grade.get_or_insert_default());
-                g.enabled = true;
-                // A grade that is there already stays, and the mask gets a node of its own.
-                let id = g.near(None).id.clone();
-                let id = if g.node(&id).is_some_and(|n| n.idle()) { id } else { g.add_after(&g.out.clone()) };
-                let n = g.node_mut(&id).unwrap();
-                (n.mask, n.mask_invert, n.enabled) = (Some(mask.clone()), what == Use::ColorOut, true);
-                return;
-            }
-            let (kind, k, v) = match what {
-                Use::Mosaic => ("pixel", "s", 40.0),
-                Use::BlurOut => ("blur", "r", 24.0),
-                _ => ("blur", "r", 60.0),
-            };
-            let mut e = looks::new_effect(kind);
-            e.params.insert(k.into(), Value::P(v.into()));
-            (e.mask, e.mask_invert) = (Some(mask.clone()), what == Use::BlurOut);
-            c.effects.push(e);
-        });
-        if matches!(what, Use::Color | Use::ColorOut) {
+        let color = matches!(what, Use::Color | Use::ColorOut);
+        let c = self.seq().clip(clip).cloned();
+        let on = c.as_ref().is_some_and(|c| c.masks.iter().any(|m| m.id == *mask && uses(c, m).contains(&what)));
+        // Color that was changed already only opens again.
+        if !(on && color) {
+            let one = std::slice::from_ref(clip);
+            self.patch(if on { "Stop using mask" } else { "Use mask" }, one, false, |c| {
+                if on { unuse(c, mask, what) } else { put_to_use(c, mask, what) }
+            });
+        }
+        if color {
             self.workspace(Workspace::Color);
         } else {
-            self.ui.mask_view = MaskView::Off;
+            self.ui.mask_view = if on { MaskView::Tint } else { MaskView::Off };
         }
     }
     /// The Masks tab was left, so clicks in the picture mean what they always mean.
@@ -579,5 +633,25 @@ mod tests {
         let a = range_from([0.2, 0.4, 0.9], None, false);
         let b = range_from([0.2, 0.9, 0.4], Some(&a), false);
         assert!(b.hue_w > a.hue_w && (a.hue - 223.0).abs() < 2.0, "{a:?} {b:?}");
+    }
+    #[test]
+    fn a_mask_does_nothing_until_it_is_put_to_use() {
+        let mut c = Clip { masks: vec![Mask::new(MaskKind::Ellipse), Mask::new(MaskKind::Rect)], ..Default::default() };
+        let (id, other) = (c.masks[0].id.clone(), c.masks[1].clone());
+        let clean = c.clone();
+        assert!(uses(&c, &c.masks[0]).is_empty());
+        for what in [Use::Cut, Use::Hide, Use::Blur, Use::Mosaic, Use::BlurOut] {
+            put_to_use(&mut c, &id, what);
+            assert_eq!(uses(&c, &c.masks[0]), [what]);
+            assert!(c.masks[1] == other && uses(&c, &other).is_empty());
+            unuse(&mut c, &id, what);
+            assert!(c == clean, "{what:?} leaves something behind");
+        }
+        // After hiding, "blur it" still means what is inside the shape.
+        put_to_use(&mut c, &id, Use::Hide);
+        put_to_use(&mut c, &id, Use::Blur);
+        assert!(!c.masks[0].invert && uses(&c, &c.masks[0]) == [Use::Blur]);
+        put_to_use(&mut c, &id, Use::ColorOut);
+        assert_eq!(uses(&c, &c.masks[0]), [Use::Blur, Use::ColorOut]);
     }
 }

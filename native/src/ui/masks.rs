@@ -41,11 +41,7 @@ pub fn limit_row(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, v: Option<&Id>, inv: b
         if let Some(x) = choose(ui, "limit", &now, &l, if v.is_some() && !plain { 120.0 } else { 0.0 }) {
             // A mask that limits something no longer cuts the clip out.
             if let Some(id) = x.as_ref().filter(|x| ***x != *"all") {
-                a.patch_mask("Limit to mask", &c.id, id, false, |m| {
-                    if m.cuts() {
-                        m.usage = Some("limit".into());
-                    }
-                });
+                a.patch_mask("Limit to mask", &c.id, id, false, only_mark);
             }
             out = Some((x, inv));
         }
@@ -58,12 +54,17 @@ pub fn limit_row(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, v: Option<&Id>, inv: b
         out
     })
 }
+const UNUSED: &str = "not used";
 fn used_by(c: &Clip, m: &Mask) -> String {
     let mut l = vec![];
     let is = |x: &Option<Id>| x.as_ref() == Some(&m.id);
     let all = |x: &Option<Id>| x.as_ref().is_some_and(|x| **x == *"all");
     if m.cuts() {
-        l.push(if m.invert { "hides" } else { "cuts out" });
+        l.push(match (c.kind == ClipKind::Adjustment, m.invert) {
+            (true, _) => "limits the layer",
+            (_, true) => "hides",
+            _ => "cuts out",
+        });
     }
     if c.effects.iter().any(|e| is(&e.mask) || all(&e.mask) && !m.cuts()) {
         l.push("effect");
@@ -80,12 +81,16 @@ fn used_by(c: &Clip, m: &Mask) -> String {
     if c.erase.as_ref().and_then(|e| e.from.as_ref()).is_some_and(|f| f.contains(&m.id)) {
         l.push("erase");
     }
-    if l.is_empty() { "not used".into() } else { l.join(", ") }
+    if l.is_empty() { UNUSED.into() } else { l.join(", ") }
 }
 pub fn panel(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
-    a.ui.overlay = Overlay::Mask;
+    let came = std::mem::replace(&mut a.ui.overlay, Overlay::Mask) != Overlay::Mask;
     let m = c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref()).or(c.masks.first());
     a.ui.sel_mask = m.map(|m| m.id.clone());
+    // One that changes nothing yet would be hard to see.
+    if came && m.is_some_and(|m| used_by(c, m) == UNUSED) {
+        a.ui.mask_view = MaskView::Tint;
+    }
     let md = a.doc.p.media_of(c).cloned();
     let real =
         md.as_ref().is_some_and(|m| !m.path.is_empty() && m.sequence_id.is_none() && matches!(m.kind, MediaKind::Video | MediaKind::Image));
@@ -215,6 +220,9 @@ fn list(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, now: &Mask) {
             a.rename("Rename mask", &name, move |a, v| a.patch_mask("Rename mask", &clip, &id, false, |m| m.name = Some(v.clone())));
         } else if resp.clicked() {
             a.ui.sel_mask = Some(m.id.clone());
+            if used_by(c, m) == UNUSED {
+                a.ui.mask_view = MaskView::Tint;
+            }
             a.ui.mask_tool = match m.kind {
                 MaskKind::Magic => MaskTool::Magic,
                 MaskKind::Brush => MaskTool::Brush,
@@ -239,6 +247,20 @@ fn list(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, now: &Mask) {
     ui.add_space(4.0);
     hr(ui);
 }
+/// A small button that stays lit while it is in use.
+fn used(ui: &mut Ui, on: bool, t: &str, hint: &str) -> bool {
+    let mut b = Button::new(RichText::new(t).size(12.0)).min_size(vec2(0.0, 19.0)).wrap_mode(egui::TextWrapMode::Extend);
+    if on {
+        b = b.fill(Color32::from_rgb(0x6d, 0x5d, 0x25));
+    }
+    let r = ui.add(b);
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, t));
+    let hit = r.clicked();
+    if !hint.is_empty() {
+        r.on_hover_text(hint);
+    }
+    hit
+}
 fn one(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, m: &Mask, md: Option<&Arc<Media>>, film: bool) {
     use MaskKind::*;
     let layer = c.kind == ClipKind::Adjustment;
@@ -251,16 +273,27 @@ fn one(a: &mut App, ui: &mut Ui, c: &Arc<Clip>, m: &Mask, md: Option<&Arc<Media>
         "Use it to",
         |_, _| (),
         |a, ui| {
+            if used_by(c, m) == UNUSED {
+                note(ui, "Nothing changes yet. Choose what this area is for.");
+            }
+            let now = uses(c, m);
             buttons(ui, |ui| {
                 for (u, l) in USES {
                     if u == Use::Erase && (!film || by_color) || layer && u != Use::Cut {
                         continue;
                     }
-                    if little(ui, if layer { "Limit the whole layer" } else { l }) {
+                    let on = now.contains(&u) || layer && m.cuts();
+                    let hint = match (on, u) {
+                        (false, _) => "",
+                        (_, Use::Color | Use::ColorOut) => "In use. Click to open the color controls",
+                        (_, Use::Erase) => "In use. Click to erase again",
+                        _ => "In use. Click to stop",
+                    };
+                    if used(ui, on, if layer { "Limit the whole layer" } else { l }, hint) {
                         if u == Use::Erase {
                             a.ui.dialog = Some(Dialog::Erase { id: c.id.clone(), masks: vec![m.id.clone()], best: false, grow: 14.0 });
                         } else {
-                            a.use_mask(&c.id, &m.id, u);
+                            a.use_mask(&c.id, &m.id, if on && layer && m.invert { Use::Hide } else { u });
                         }
                     }
                 }
