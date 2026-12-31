@@ -10,6 +10,11 @@
 - [Windows on other screens](#workspace--more-than-one-screen) can hold several panels, in one workspace or in all of them
 - Narrow panels rearrange what's in them, so the color controls and the meters also fit at the side
 
+**See what your PC is working on**
+
+- [The button for background jobs](#workspace--background-jobs) at the top now opens a list: what runs, how long it still takes, what waits, and what failed. Exports are in it too
+- Jobs start in the order you add them, and a waiting one that you cancel is gone at once
+
 **Hear about new versions**
 
 - [The app looks for a newer version](#install--update) once a day, and shows a button at the top when there is one. It downloads the installer while you keep editing, and starts it when you say so

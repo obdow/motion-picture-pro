@@ -332,6 +332,9 @@ fn start(c: &mut Command) -> Res<Child> {
 impl Source {
     /// The frames of a file at an even pace. `part` is where to start and how long, in seconds.
     fn open(m: &Media, k: Kind, part: Option<(f64, f64)>) -> Res<Self> {
+        if !std::path::Path::new(&m.path).exists() {
+            return Err("The file of this clip is missing. Choose File > Find missing files".into());
+        }
         let mut c = Command::new(ffmpeg());
         c.args(["-hide_banner", "-nostdin", "-v", "error"]);
         if let Some((a, d)) = part {

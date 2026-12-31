@@ -118,6 +118,14 @@ Every number in the app works the same way.
 | Double-click a slider | Reset it |
 | Right-click its name | Reset it, or see its keyframes |
 
-## Background tasks
+## Background jobs
 
-Long jobs such as transcribing, making proxies or removing a background run while you edit. Their progress shows at the top right. Click it to cancel one.
+Long jobs such as exports, transcribing, making proxies or removing a background run while you edit. A small button at the top right shows what's running, how far it is, and how many more there are. Click it for the details:
+
+![The list of jobs, with an export running and others waiting](shot:jobs)
+
+- **Running now:** progress, the time left, how long it has been running, and what the job does. The time left appears after a few seconds, when it can be estimated.
+- **Waiting:** the jobs that start next, in this order. Up to three light jobs run at once, but only one heavy job, such as AI or stabilizing. Exports have a line of their own, so one can run beside these.
+- **Failed:** what went wrong. {u:Clear} empties this part.
+
+Press the cross beside a job to cancel it, or {u:Cancel waiting jobs} to cancel all that haven't started. Exports, AI jobs and previews pause while you play the video, and carry on afterwards.

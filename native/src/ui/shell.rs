@@ -4,7 +4,6 @@ use super::pre::*;
 use crate::cmd::command;
 use crate::previews::What;
 use crate::smart::{Follow, Pace};
-use crate::work::Task;
 use eframe::egui_wgpu::RenderState;
 
 /// A part of the window with its own background.
@@ -421,7 +420,7 @@ fn top_bar(a: &mut App, ui: &mut Ui) {
     let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
     ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
         super::perf::readout(a, ui);
-        tasks(a, ui);
+        super::jobs::show(a, ui);
         update(a, ui);
     });
 }
@@ -452,33 +451,6 @@ pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, t));
     resp
 }
-fn tasks(a: &mut App, ui: &mut Ui) {
-    let l: Vec<Arc<Task>> = a.work.list.clone();
-    if let Some(t) = l.iter().find(|t| t.running.load(std::sync::atomic::Ordering::Relaxed)).or(l.first()) {
-        let more = if l.len() > 1 { format!(" and {} more", l.len() - 1) } else { String::new() };
-        let b = bar(ui, &format!("{}{more}", t.label), t.progress(), ui.available_width().min(250.0));
-        ui.ctx().request_repaint_after_secs(0.25);
-        egui::Popup::menu(&b).show(|ui| {
-            for t in l.iter().take(20) {
-                if ui.button(format!("Cancel: {}", t.label)).clicked() {
-                    t.stop();
-                }
-            }
-        });
-        b.on_hover_text(l.iter().take(12).map(|t| t.label.as_str()).collect::<Vec<_>>().join("\n"));
-    } else if !a.work.failed.is_empty() {
-        let n = a.work.failed.len();
-        let t = format!("{n} background task{} failed", if n > 1 { "s" } else { "" });
-        let hint: Vec<String> = a.work.failed.iter().map(|(l, e)| format!("{l}: {e}")).collect();
-        let b = ui.add(Button::new(RichText::new(t).color(BAD).size(12.0)).fill(RAISE));
-        if b.on_hover_text(format!("{}\n\nClick to hide this", hint.join("\n"))).clicked() {
-            a.work.failed.clear();
-        }
-    } else if a.busy > 0 || a.saving {
-        ui.add(egui::Spinner::new().size(16.0));
-    }
-}
-
 // ---- tools --------------------------------------------------------------------------------
 const TOOLS: [(Tool, &str, &str, &str); 8] = [
     (Tool::Select, "select", "Select", "select"),

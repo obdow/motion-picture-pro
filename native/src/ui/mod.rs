@@ -9,6 +9,7 @@ pub mod dock;
 pub mod effects;
 pub mod icons;
 pub mod inspector;
+pub mod jobs;
 pub mod kit;
 pub mod library;
 pub mod masks;

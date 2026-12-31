@@ -39,6 +39,42 @@ impl Exports {
             if let Now::Running(j, t) = &x.now { Some(j.done.load(Relaxed) as f64 / t.elapsed().as_secs_f64().max(0.1)) } else { None }
         })
     }
+    /// The ones that run or wait, for the list of jobs.
+    pub fn jobs(&self) -> Vec<super::jobs::Row> {
+        let row = |x: &Export| {
+            let (at, about) = match &x.now {
+                Now::Waiting => (None, "Starts when the export before it has ended."),
+                Now::Running(j, t) => (Some((j, t)), "Saves the finished video. You can keep editing: changes from now on are not in it."),
+                _ => return None,
+            };
+            let mut r = super::jobs::Row {
+                id: x.id.clone(),
+                export: true,
+                title: format!("Exporting {}", x.name),
+                about: about.into(),
+                running: at.is_some(),
+                ..Default::default()
+            };
+            if let Some((j, t)) = at {
+                let (n, all, sec) = (j.done.load(Relaxed) as f64, j.total.load(Relaxed).max(1) as f64, t.elapsed().as_secs_f64());
+                (r.part, r.since, r.held) = ((n / all) as f32, Some(sec), j.hold.load(Relaxed));
+                if n > 1.0 && sec > 1.0 {
+                    (r.left, r.extra) = (Some(sec / n * (all - n)), format!("{:.0} fps", n / sec));
+                }
+            }
+            Some(r)
+        };
+        self.list.iter().filter_map(row).collect()
+    }
+    pub fn cancel(&mut self, id: &Id) {
+        for x in self.list.iter_mut().filter(|x| x.id == *id) {
+            match &x.now {
+                Now::Running(j, _) => j.cancel.store(true, Relaxed),
+                Now::Waiting => x.now = Now::Failed(CANCELED.into()),
+                _ => {}
+            }
+        }
+    }
     pub fn stop(&mut self) {
         for x in &mut self.list {
             match &x.now {

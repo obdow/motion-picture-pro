@@ -152,6 +152,7 @@ impl Ai {
             let hold = self.hold.load(Relaxed);
             if hold != held {
                 held = hold;
+                t.held.store(hold, Relaxed);
                 say(&json!({ "hold": hold }))?;
             }
             match r.from.recv_timeout(Duration::from_millis(100)) {
