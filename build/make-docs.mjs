@@ -47,14 +47,16 @@ const COMMANDS = facts('shortcut groups', 5, text('native/src/cmd.rs'), /^ {4}"(
 // Motion Graphics Pro has most commands of the editor, some with other shortcuts, and some of its own.
 const RUST = (name) => text('native/src/cmd.rs').split(`const ${name}: `)[1].split('];')[0].replace(/\\\\/g, '\\'),
   OTHER = new Map(
-    facts('shortcuts of Motion Graphics Pro', 30, RUST('GRAPHICS'), /\("(\w+)", &\[([^\]]*(?:"[^"]*\][^"]*")?[^\]]*)\]\)/g).map(([, id, l]) => [
-      id,
-      [...l.matchAll(/"([^"]+)"/g)].map((m) => m[1]),
-    ]),
+    facts('shortcuts of Motion Graphics Pro', 30, RUST('GRAPHICS'), /\("(\w+)", &\[([^\]]*(?:"[^"]*\][^"]*")?[^\]]*)\]\)/g).map(
+      ([, id, l]) => [id, [...l.matchAll(/"([^"]+)"/g)].map((m) => m[1])],
+    ),
   ),
   FILM = facts('commands for films only', 20, RUST('FILM'), /"(\w+)"/g).map((m) => m[1]),
   OWN = ['Drawing', 'Layers'],
-  GRAPHICS = COMMANDS.filter((c) => !FILM.includes(c.id) && c.group !== 'Graphics').map((c) => ({ ...c, keys: OTHER.get(c.id) || c.keys }));
+  GRAPHICS = COMMANDS.filter((c) => !FILM.includes(c.id) && c.group !== 'Graphics').map((c) => ({
+    ...c,
+    keys: OTHER.get(c.id) || c.keys,
+  }));
 const PRESETS = facts(
   'presets',
   15,
@@ -100,7 +102,8 @@ const cmd = (id, l) => {
 };
 const label = (s, where) => {
   // The code names the program that is running.
-  if (!SRC.includes(s) && !SRC.includes(s.replace('Motion Picture Pro', '{}'))) bad(`${where}: nothing in the app is called "${s}"`);
+  if (!SRC.includes(s) && !SRC.includes(s.replace('Motion Picture Pro', '{}')))
+    bad(`${where}: nothing in the app is called "${s}"`);
   return esc(s);
 };
 const have = new Set(fs.readdirSync(P('docs/images'))),

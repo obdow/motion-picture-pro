@@ -282,7 +282,7 @@ pub fn install(f: &Path) {
     if let Err(e) = start(f, &[]) {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title("Motion Picture Pro")
+            .set_title(crate::suite::name())
             .set_description(format!("{e}\n\nYou can start it yourself:\n{}", f.display()))
             .show();
     }

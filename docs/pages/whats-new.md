@@ -1,4 +1,20 @@
 # What's new
+## Version 2.2
+
+**A second program: Motion Graphics Pro**
+
+- [Make titles, logos and name banners](#graphics) from layers, shapes, text, pictures and video. It looks like the editor, has its own icon, and comes with the same installer
+- [Use a graphic in the editor](#graphics-editor) without exporting it. Save a change in Motion Graphics Pro, and the editor shows it
+- [Turn clips into a graphic](#graphics-editor--turn-clips-into-a-graphic), and copy clips, layers and keyframes from one program to the other
+- [Draw shapes](#graphics-shapes) that stay sharp at any size, draw themselves, repeat, or change into other forms
+- [Let layers follow each other](#graphics-layers--let-a-layer-follow-another-one), and show one through another
+- [Shortcuts from After Effects](#graphics-shortcuts--coming-from-after-effects), for people who know it
+
+**Also in the editor**
+
+- SVG files can be imported, and stay sharp at any size
+- Text that you copied in another program can be pasted into titles
+
 ## Version 2.1
 
 **Arrange the window your way**

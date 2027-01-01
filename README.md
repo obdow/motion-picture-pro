@@ -1,6 +1,6 @@
 # Motion Picture Pro
 
-A free, open source video editor for Windows 10 and 11 (64-bit). Website, with the download and the guide: https://obdow.github.io/motion-picture-pro/
+A free, open source video editor for Windows 10 and 11 (64-bit), with a second program for motion graphics. Website, with the download and the guide: https://obdow.github.io/motion-picture-pro/
 
 ## What it does
 
@@ -9,6 +9,8 @@ A free, open source video editor for Windows 10 and 11 (64-bit). Website, with t
 **Edit.** Multi-track timeline with ripple, roll, slip and slide trimming, linked picture and sound, three-point editing from a source monitor, markers, nested sequences, and multicam synced by sound. Find shots, cut to the beat, switch angles by speaker, and save templates for reuse. Timelines go to and from Premiere Pro and DaVinci Resolve as Final Cut Pro 7 XML.
 
 **Motion.** Keyframes in the timeline and in an editable graph, ready-made movements, paths drawn on the picture, speed ramps, motion tracking, stabilization, motion blur, animated titles that you type on the picture, background removal without a green screen, auto reframe for vertical video, 92 effects with presets, blend modes and handles in the picture, and 20 transitions.
+
+**Motion Graphics Pro.** A program of its own for titles, logos and name banners: layers, shapes, paths that change their form, layers that follow each other, nested compositions, and SVG import. Graphics appear in the editor without exporting, and update there when they are saved.
 
 **Masks.** Magic select that finds and follows anything you click, pen, lasso, brush, gradient, color and brightness masks, masks on single effects and grades, face blurring, and object erase.
 
