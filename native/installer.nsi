@@ -1,4 +1,4 @@
-; Installs the app for one user, without administrator rights. package.sh runs this.
+; Installs Motion Picture Pro and Motion Graphics Pro for one user, without administrator rights. package.sh runs this.
 ; It replaces version 1, which has the same name, and the first betas of version 2, which were called "Motion Picture Pro".
 ; Projects, settings and caches are never touched.
 Unicode true
@@ -8,6 +8,10 @@ Unicode true
 !define EXE "Motion Picture Pro.exe"
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MotionPicturePro"
 !define PROG "MotionPicturePro.Project"
+; The second program of the suite. Both share the large files.
+!define APP2 "Motion Graphics Pro"
+!define EXE2 "Motion Graphics Pro.exe"
+!define PROG2 "MotionGraphicsPro.Project"
 Name "${APP}"
 OutFile "${OUT}"
 RequestExecutionLevel user
@@ -55,23 +59,23 @@ Function SkipInUpdate
   Abort
   show:
 FunctionEnd
-!macro WaitClosed
-  retry:
-  IfFileExists "$INSTDIR\${EXE}" 0 closed
+!macro WaitClosed NAME FILE ID
+  retry${ID}:
+  IfFileExists "$INSTDIR\${FILE}" 0 closed${ID}
   ClearErrors
-  FileOpen $0 "$INSTDIR\${EXE}" a
-  IfErrors 0 free
+  FileOpen $0 "$INSTDIR\${FILE}" a
+  IfErrors 0 free${ID}
   ; Empty or 0 means that nobody waits for the app to close by itself.
-  IntCmp $Update 0 ask ask
+  IntCmp $Update 0 ask${ID} ask${ID}
   IntOp $Update $Update - 1
   Sleep 500
-  Goto retry
-  ask:
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is open. Save your work, close it, then choose Retry." /SD IDCANCEL IDRETRY retry
+  Goto retry${ID}
+  ask${ID}:
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${NAME} is open. Save your work, close it, then choose Retry." /SD IDCANCEL IDRETRY retry${ID}
   Abort
-  free:
+  free${ID}:
   FileClose $0
-  closed:
+  closed${ID}:
 !macroend
 ; Runs the uninstaller of an older copy. NAME is its folder in the registry, FILE is only there in that older copy.
 !macro Replace NAME FILE ID
@@ -91,7 +95,8 @@ FunctionEnd
   gone${ID}:
 !macroend
 Section
-  !insertmacro WaitClosed
+  !insertmacro WaitClosed "${APP}" "${EXE}" a
+  !insertmacro WaitClosed "${APP2}" "${EXE2}" b
   !insertmacro Replace "Motion Picture Pro 2" "Motion Picture Pro 2.exe" beta
   !insertmacro Replace "Motion Picture Pro" "resources\app.asar" one
   SetOutPath "$INSTDIR"
@@ -99,6 +104,8 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
   CreateShortCut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}"
+  CreateShortCut "$SMPROGRAMS\${APP2}.lnk" "$INSTDIR\${EXE2}"
+  CreateShortCut "$DESKTOP\${APP2}.lnk" "$INSTDIR\${EXE2}"
   WriteRegStr HKCU "Software\Motion Picture Pro" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Classes\${PROG}" "" "Motion Picture Pro project"
   WriteRegStr HKCU "Software\Classes\${PROG}\DefaultIcon" "" "$INSTDIR\${EXE},0"
@@ -114,6 +121,15 @@ Section
   StrCmp $0 "" 0 taken2
   WriteRegStr HKCU "Software\Classes\.rwproj" "" "${PROG}"
   taken2:
+  WriteRegStr HKCU "Software\Classes\${PROG2}" "" "Motion Graphics Pro project"
+  WriteRegStr HKCU "Software\Classes\${PROG2}\DefaultIcon" "" "$INSTDIR\${EXE2},0"
+  WriteRegStr HKCU "Software\Classes\${PROG2}\shell\open" "FriendlyAppName" "${APP2}"
+  WriteRegStr HKCU "Software\Classes\${PROG2}\shell\open\command" "" '"$INSTDIR\${EXE2}" "%1"'
+  WriteRegStr HKCU "Software\Classes\.mgpro\OpenWithProgids" "${PROG2}" ""
+  ReadRegStr $0 HKCU "Software\Classes\.mgpro" ""
+  StrCmp $0 "" 0 taken3
+  WriteRegStr HKCU "Software\Classes\.mgpro" "" "${PROG2}"
+  taken3:
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "Motion Picture Pro contributors"
@@ -127,23 +143,28 @@ Section
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" "$0"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
-!macro Forget EXT
-  DeleteRegValue HKCU "Software\Classes\${EXT}\OpenWithProgids" "${PROG}"
+!macro Forget EXT ID
+  DeleteRegValue HKCU "Software\Classes\${EXT}\OpenWithProgids" "${ID}"
   ReadRegStr $0 HKCU "Software\Classes\${EXT}" ""
-  StrCmp $0 "${PROG}" 0 +2
+  StrCmp $0 "${ID}" 0 +2
   DeleteRegValue HKCU "Software\Classes\${EXT}" ""
 !macroend
 Section "Uninstall"
-  !insertmacro WaitClosed
+  !insertmacro WaitClosed "${APP}" "${EXE}" a
+  !insertmacro WaitClosed "${APP2}" "${EXE2}" b
   ; Only files that setup installed are removed, so anything else in the folder is left alone.
   !include "${LIST}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"
-  !insertmacro Forget ".mppro"
-  !insertmacro Forget ".rwproj"
+  Delete "$SMPROGRAMS\${APP2}.lnk"
+  Delete "$DESKTOP\${APP2}.lnk"
+  !insertmacro Forget ".mppro" "${PROG}"
+  !insertmacro Forget ".rwproj" "${PROG}"
+  !insertmacro Forget ".mgpro" "${PROG2}"
   DeleteRegKey HKCU "Software\Classes\${PROG}"
+  DeleteRegKey HKCU "Software\Classes\${PROG2}"
   DeleteRegKey HKCU "${KEY}"
   DeleteRegKey HKCU "Software\Motion Picture Pro"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

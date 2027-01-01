@@ -126,6 +126,7 @@ pub fn start(program: suite::Program) {
     }
     let tmp = std::env::temp_dir();
     let r = match args.first().map(String::as_str) {
+        Some("--selftest") if suite::graphics() => gpu::Gpu::headless().and_then(|g| bench::graphics(&g, &tmp)),
         Some("--selftest") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, None)),
         Some("--formats") => gpu::Gpu::headless().and_then(|g| bench::selftest(&g, &args[1], &tmp, Some(args.get(2).map_or("all", |a| a)))),
         Some("--measure") => gpu::Gpu::headless().and_then(|g| bench::measure(&g, &args[1], &tmp, &mut |l| println!("{l}"))),

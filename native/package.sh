@@ -8,12 +8,14 @@ cd "$(dirname "$0")"
 root=$(cd .. && pwd)
 . ./env.sh windows
 cargo build --release --locked --target-dir target/w
-exe=target/w/x86_64-pc-windows-gnu/release/motion-picture-pro.exe
-python3 check-exe.py $exe
+from=target/w/x86_64-pc-windows-gnu/release
+python3 check-exe.py $from/motion-picture-pro.exe
+python3 check-exe.py $from/motion-graphics-pro.exe
 rm -rf dist
 out=dist/app
 mkdir -p $out/ai/speech
-cp $exe "$out/Motion Picture Pro.exe"
+cp $from/motion-picture-pro.exe "$out/Motion Picture Pro.exe"
+cp $from/motion-graphics-pro.exe "$out/Motion Graphics Pro.exe"
 cp "$FFMPEG_DIR"/bin/{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}-*.dll "$FFMPEG_DIR/bin/ffmpeg.exe" $out/
 node ../build/fetch-vendor.mjs
 ort=../vendor/win/vision/onnxruntime-node/bin/napi-v6/win32/x64

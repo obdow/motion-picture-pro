@@ -275,6 +275,37 @@ impl App {
     }
 }
 
+/// A small graphic for tests: a square that turns with a null, and a bar that is only there where a star is. Without a background.
+pub fn sample(red: f64) -> Project {
+    use crate::vector::{Form, Part, Vector};
+    let mut s = Sequence::composition("Sample", 640, 360, Fps { num: 30, den: 1 }, 2.0);
+    s.id = "sample".into();
+    let mut add = |c: Clip| {
+        let id = c.id.clone();
+        s.tracks.push(Arc::new(Track { clips: vec![Arc::new(c)], ..Track::new(TrackKind::Video, "") }));
+        id
+    };
+    let shape = |form, set: &[(&str, f64)]| {
+        let p = Part::new(form, "Shape").with(set);
+        Clip { vector: Some(Arc::new(Vector { parts: vec![p] })), ..Clip::new(ClipKind::Vector, 0, 60) }
+    };
+    let bar = add(shape(Form::Rect, &[("w", 300.0), ("h", 40.0), ("y", 120.0), ("r", 0.0), ("g", 0.0), ("b", 255.0)]));
+    let star = add(shape(Form::Star, &[("w", 120.0), ("h", 120.0), ("y", 120.0)]));
+    let square = add(shape(Form::Rect, &[("w", 80.0), ("h", 80.0), ("x", 100.0), ("r", red), ("g", 0.0), ("b", 0.0)]));
+    let mut null = Clip::new(ClipKind::Null, 0, 60);
+    null.tf.rotation.set_key(0.0, 0.0, Ease::Linear);
+    null.tf.rotation.set_key(30.0, 90.0, Ease::Linear);
+    let null = add(null);
+    s.follow(&[square].into(), Some(&null), 0);
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.get(&star).is_some()) {
+        Arc::make_mut(t).muted = true;
+    }
+    if let Some(c) = s.clip_mut(&bar) {
+        c.window = Some(Window { layer: star, how: Through::Alpha });
+    }
+    Project { app: Program::Graphics.file().into(), ..Project::with("Sample", s) }
+}
+
 // ---- one clipboard for both ---------------------------------------------------------------
 /// What was copied last, in a file that the other program can read.
 #[derive(Serialize, Deserialize)]
@@ -354,7 +385,7 @@ impl App {
     }
 }
 /// Brings the program to the front that has this file open. Says no when none has.
-fn call(file: &str) -> bool {
+pub fn call(file: &str) -> bool {
     let Ok(l) = std::fs::read_dir(seats()) else { return false };
     for f in l.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "lock")) {
         let gone = std::fs::File::options().write(true).open(&f).is_ok_and(|x| x.try_lock().is_ok());
@@ -384,6 +415,9 @@ impl Project {
         pair.a = pair.a.filter(|_| a.is_some());
         let s = self.seq_mut();
         s.remove(ids, false);
-        s.place(pair, Place::Overwrite, v.as_deref(), a.as_deref())
+        // Clips in between that were not chosen stay, so it goes above them.
+        let end = [&pair.v, &pair.a].into_iter().flatten().map(|c| c.end()).max().unwrap_or(at);
+        let free = [&v, &a].into_iter().flatten().all(|t| s.tracks.iter().any(|q| q.id == *t && q.free(at, end)));
+        if free { s.place(pair, Place::Overwrite, v.as_deref(), a.as_deref()) } else { s.place(pair, Place::Top, None, None) }
     }
 }

@@ -219,6 +219,59 @@ impl Reading {
     }
 }
 /// Edits, exports and reads back test footage, and checks every frame and the sound.
+/// Motion Graphics Pro: draws a graphic, uses it in a film, exports it without a background, and reads a drawing.
+pub fn graphics(gpu: &Gpu, dir: &std::path::Path) -> Res<()> {
+    let dir = &dir.join(format!("motion-graphics-pro-test-{}", std::process::id()));
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut bad = 0;
+    let mut check = |name: &str, ok: bool, more: String| {
+        println!("{} {name}{}{more}", if ok { "ok  " } else { "FAIL" }, if more.is_empty() { "" } else { ": " });
+        bad += !ok as i32;
+    };
+    println!("Graphics: {} ({:?}) {}", gpu.info.name, gpu.info.backend, gpu.info.driver_info);
+    let progs = Programs::new(gpu.clone());
+    let at = |px: &[u8], x: usize, y: usize| <[u8; 3]>::try_from(&px[(y * 640 + x) * 4..][..3]).unwrap();
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < 6);
+    let g = crate::link::sample(255.0);
+    let (red, blue, white, black) = ([255, 0, 0], [0, 0, 255], [255, 255, 255], [0, 0, 0]);
+    // The square is on the right, and a quarter of a turn later at the bottom.
+    let px = crate::frames::pixels(progs.clone(), &g, g.seq(), 0, 640, 360)?;
+    let l = [(420, 180, red), (320, 300, blue), (200, 300, black), (320, 80, black)].map(|(x, y, c)| (at(&px, x, y), c));
+    check("Shapes, and a layer that shows through another one", l.iter().all(|x| near(x.0, x.1)), format!("{l:?}"));
+    let px = crate::frames::pixels(progs.clone(), &g, g.seq(), 30, 640, 360)?;
+    check("A layer follows a null that turns", near(at(&px, 320, 250), red) && near(at(&px, 420, 180), black), String::new());
+    // In a film, above something white.
+    let f = dir.join("Sample.mgpro").to_string_lossy().into_owned();
+    std::fs::write(&f, g.to_json()).map_err(|e| e.to_string())?;
+    let mut p = Project::with("Film", Sequence::new("S", 640, 360, Fps { num: 30, den: 1 }, 2, 1));
+    let c = Clip { color: Some("#ffffff".into()), ..Clip::new(ClipKind::Solid, 0, 60) };
+    Arc::make_mut(&mut p.seq_mut().tracks[0]).clips.push(Arc::new(c));
+    let (m, t) = crate::link::open(&f, "")?.0.remove(0);
+    let m = Arc::new(m);
+    p.media.insert(m.id.clone(), m.clone());
+    p.take_graphic(&m.id, t);
+    let pair = p.clips_from(&p.media[&m.id].clone(), 0, None);
+    p.seq_mut().place(pair, crate::ops::Place::Top, None, None);
+    let px = crate::frames::pixels(progs.clone(), &p, p.seq(), 0, 640, 360)?;
+    let l = [(420, 180, red), (320, 300, blue), (200, 300, white), (320, 80, white)].map(|(x, y, c)| (at(&px, x, y), c));
+    check("A graphic in a film", l.iter().all(|x| near(x.0, x.1)), format!("{l:?}"));
+    // Exported without a background.
+    let (g, out) = (Arc::new(g), dir.join("graphic.mov").to_string_lossy().into_owned());
+    let s = presets().into_iter().find(|p| p.id == "prores4").ok_or("No such preset")?.s;
+    let r = export::run(&progs, &order(&g, s, &out, 60), &Job::default());
+    let a = r.and_then(|_| media::probe(&out));
+    check("Exports without a background", a.as_ref().is_ok_and(|m| m.has_alpha), a.map_or_else(|e| e, |m| m.pix_fmt));
+    // A drawing.
+    let f = dir.join("Logo.svg").to_string_lossy().into_owned();
+    std::fs::write(&f, include_str!("../assets/graphics.svg")).map_err(|e| e.to_string())?;
+    let (q, less) = crate::svg::project(&f, "Logo")?;
+    let px = crate::frames::pixels(progs.clone(), &q, q.seq(), 0, 640, 640)?;
+    let l = [(380, 240, [242, 183, 5]), (260, 240, [244, 241, 234]), (260, 380, [201, 143, 0]), (440, 340, [23, 24, 27])];
+    let l = l.map(|(x, y, c)| (at(&px, x, y), c));
+    check("A drawing becomes shapes", !less && l.iter().all(|x| near(x.0, x.1)), format!("{l:?}"));
+    _ = std::fs::remove_dir_all(dir);
+    if bad > 0 { Err(format!("{bad} checks failed")) } else { Ok(()) }
+}
 pub fn selftest(gpu: &Gpu, footage: &str, dir: &std::path::Path, only: Option<&str>) -> Res<()> {
     let quick = only.is_none();
     // Several of these may run at the same time.

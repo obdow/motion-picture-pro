@@ -875,6 +875,55 @@ pub struct Probe {
     pub drawn: u64,
 }
 impl App {
+    fn try_link(&mut self, p: &mut Probe, secs: f64) {
+        let f = std::env::temp_dir().join(format!("motion-picture-pro-link-{}.mgpro", std::process::id()));
+        let name = f.to_string_lossy().into_owned();
+        let write = |red: f64| _ = std::fs::write(&f, crate::link::sample(red).to_json());
+        let red = |a: &App| {
+            let m = a.doc.p.media.values().find(|m| m.path == name)?;
+            let s = a.doc.p.sequences.get(m.sequence_id.as_ref()?)?;
+            s.clips().filter_map(|c| c.vector.as_ref()).map(|v| v.parts[0].at("r", 0.0)).find(|r| *r == 200.0 || *r == 100.0)
+        };
+        let done = match p.step {
+            11 => {
+                p.busy = 0.0;
+                write(200.0);
+                self.import(vec![name.clone()], |a, l| a.add_clips(l, 0, None, None, crate::ops::Place::Top));
+                true
+            }
+            12 if red(self) == Some(200.0) && secs > 1.0 => {
+                write(100.0);
+                true
+            }
+            13 if p.busy == 0.0 && red(self) == Some(100.0) => {
+                p.lines.push(format!("OK: a changed graphic is shown again after {secs:.1} s"));
+                self.undo();
+                let there = red(self);
+                self.redo();
+                p.lines.push(format!(
+                    "{}: undo and redo keep the newest graphic",
+                    if there.is_none_or(|r| r == 100.0) && red(self) == Some(100.0) { "OK" } else { "FAILED" }
+                ));
+                self.edit_graphic(&name);
+                (p.busy, p.since) = (1.0, None);
+                return;
+            }
+            13 if p.busy == 1.0 && crate::link::call(&name) => {
+                p.lines.push(format!("OK: Motion Graphics Pro opened it after {secs:.1} s"));
+                true
+            }
+            _ => false,
+        };
+        if done {
+            (p.step, p.since) = (if p.step == 13 { 20 } else { p.step + 1 }, None);
+        } else if secs > if p.busy == 1.0 { 60.0 } else { 15.0 } {
+            p.lines.push(format!("FAILED: the graphic, at step {}, {:?}", p.step, self.toast.as_ref().map(|t| &t.0)));
+            (p.step, p.since) = (20, None);
+        }
+        if p.step == 20 {
+            _ = std::fs::remove_file(&f);
+        }
+    }
     fn run_probe(&mut self) {
         let Some(mut p) = self.probe.take() else { return };
         self.ctx.request_repaint_after_secs(match p.step {
@@ -1014,13 +1063,19 @@ impl App {
                 }
                 self.choose_layout("Standard");
                 p.lines.push(format!("Showed {} layouts in every workspace", l.len()));
+                (p.step, p.since) = (if crate::suite::graphics() { 20 } else { 11 }, None);
+            }
+            // A graphic that changes while it is used here, and the program that it is made with.
+            11..14 => self.try_link(&mut p, secs),
+            20 => {
+                crate::suite::stop_last();
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {
                     p.lines.push("ALL PASSED".into());
                 }
                 _ = std::fs::write(&p.out, p.lines.join("\n"));
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
-                p.step = 11;
+                p.step = 21;
             }
             _ => {}
         }

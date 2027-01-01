@@ -48,6 +48,15 @@ fn lanes_of(a: &App, c: &Clip) -> Vec<Vec<Spot>> {
     anim::moving(c).into_iter().map(|s| vec![s]).collect()
 }
 /// Rows for the current workspace: Color keeps only pictures, Audio only sound.
+/// What a clip is called on the timeline. Titles show their words.
+pub fn title_of(c: &Clip) -> String {
+    match &c.text {
+        Some(t) if !t.text.trim().is_empty() && (!crate::suite::graphics() || matches!(c.name.as_str(), "" | "Text" | "Title")) => {
+            t.text.replace('\n', " ")
+        }
+        _ => c.name.clone(),
+    }
+}
 fn rows(app: &App) -> Rows {
     let (s, w, open) = (app.seq(), app.ui.workspace, &app.ui.lanes);
     let of = |k| s.tracks.iter().filter(move |t| t.kind == k).cloned();
@@ -908,10 +917,7 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
             p.rect_filled(Rect::from_min_size(pos2(x, r.top() + 4.5), Vec2::splat(6.0)), 0.0, MARK);
             x += 11.0;
         }
-        let name = match &c.text {
-            Some(t) if !t.text.trim().is_empty() => t.text.replace('\n', " "),
-            _ => c.name.clone(),
-        };
+        let name = title_of(c);
         fonts_for(ui.ctx(), &name);
         let t = if signs.is_empty() { name } else { format!("[{}] {name}", signs.join(", ")) };
         let t: String = t.chars().take(((r.right() - x) / 4.0).max(1.0) as usize + 2).collect();
@@ -1073,7 +1079,9 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
         let bg = Color32::from_gray(if q.t.locked { 0x20 } else { 0x26 });
         p.rect_filled(Rect::from_min_size(pos2(r.left(), top + q.y), vec2(r.width(), q.full())), 0.0, bg);
     }
-    p.rect_filled(Rect::from_min_size(pos2(r.left(), top + rows.split), vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x11));
+    if !a.seq().graphic {
+        p.rect_filled(Rect::from_min_size(pos2(r.left(), top + rows.split), vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x11));
+    }
     let clamp = |x: f32| x.clamp(r.left() - 20.0, r.right() + 20.0);
     let range = (s.mark_in.is_some() || s.mark_out.is_some()).then(|| {
         let (i, o) = (s.mark_in.unwrap_or(0), s.mark_out.unwrap_or(s.duration()));
@@ -1865,7 +1873,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     ui.painter().rect_filled(side.with_max_y(all.top() + RULER), 0.0, PANEL);
     clock(a, ui, side.with_max_y(all.top() + RULER), &mut st);
     if graphic {
-        super::layers::titles(a, ui, side.with_max_y(all.top() + RULER));
+        super::layers::titles(ui, side.with_max_y(all.top() + RULER));
         // The edge between the list and the time can be dragged.
         let e = ui.interact(
             Rect::from_x_y_ranges(r.left() - 4.0..=r.left() + 1.0, all.y_range()),

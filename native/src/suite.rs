@@ -101,5 +101,13 @@ pub fn bare(file: &str) -> &str {
 }
 /// Starts another program of the suite with a file. Says no when it is missing.
 pub fn launch(p: Program, file: &str) -> bool {
-    p.exe().is_some_and(|e| std::process::Command::new(e).arg(file).spawn().is_ok())
+    p.exe().and_then(|e| std::process::Command::new(e).arg(file).spawn().ok()).map(|c| *LAST.lock().unwrap() = Some(c)).is_some()
+}
+static LAST: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+/// Ends the program that was started last. Only for tests.
+pub fn stop_last() {
+    if let Some(mut c) = LAST.lock().unwrap().take() {
+        _ = c.kill();
+        _ = c.wait();
+    }
 }

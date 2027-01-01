@@ -368,7 +368,7 @@ fn columns(b: Rect) -> Columns {
     Columns { name: right, mode, through, follow }
 }
 /// The names of the columns, beside the clock.
-pub fn titles(a: &mut App, ui: &mut Ui, r: Rect) {
+pub fn titles(ui: &mut Ui, r: Rect) {
     let c = columns(r);
     let l = [(c.mode, "Blend"), (c.through, "Shows through"), (c.follow, "Follows")];
     for (b, t) in l {
@@ -382,12 +382,11 @@ pub fn titles(a: &mut App, ui: &mut Ui, r: Rect) {
             );
         }
     }
-    let _ = a;
 }
 fn flag(ui: &mut Ui, at: Pos2, id: egui::Id, on: bool, icon: &'static str, hint: &str, name: &str) -> bool {
     let r = Rect::from_center_size(at, vec2(17.0, 18.0));
     let b = ui.interact(r, id, Sense::click());
-    let c = if on { MARK } else { Color32::from_gray(if b.hovered() { 0xd0 } else { 0x70 }) };
+    let c = if on { MARK } else { Color32::from_gray(if b.hovered() { 0xe0 } else { 0x96 }) };
     if icon == "solo" {
         ui.painter().circle(at, 4.0, if on { MARK } else { Color32::TRANSPARENT }, Stroke::new(1.0, c));
     } else {
@@ -589,7 +588,7 @@ fn row(a: &mut App, ui: &mut Ui, id: egui::Id, s: &Arc<Sequence>, t: &Arc<Track>
     let cols = columns(b);
     fonts_for(ui.ctx(), &c.name);
     let left = b.left() + 110.0;
-    let g = WidgetText::from(RichText::new(&c.name).size(12.5).color(if shown { INK } else { DIM }));
+    let g = WidgetText::from(RichText::new(super::timeline::title_of(c)).size(12.5).color(if shown { INK } else { DIM }));
     let g = g.into_galley(ui, Some(egui::TextWrapMode::Truncate), (cols.name - left - 4.0).max(10.0), Font::Body);
     p.galley(pos2(left, y - g.size().y / 2.0), g, INK);
     let ids: Vec<Id> = if on { a.ui.sel.clone() } else { vec![c.id.clone()] };
@@ -608,10 +607,10 @@ fn row(a: &mut App, ui: &mut Ui, id: egui::Id, s: &Arc<Sequence>, t: &Arc<Track>
     }
     let others = |skip: &dyn Fn(&Clip) -> bool| -> Vec<(Id, String)> {
         let l = s.tracks.iter().rev().filter(|t| t.kind == TrackKind::Video).flat_map(|t| &t.clips);
-        l.filter(|o| o.id != c.id && !skip(o)).map(|o| (o.id.clone(), o.name.clone())).collect()
+        l.filter(|o| o.id != c.id && !skip(o)).map(|o| (o.id.clone(), super::timeline::title_of(o))).collect()
     };
     if let Some(r) = cols.through.filter(|_| !matches!(c.kind, ClipKind::Adjustment | ClipKind::Null)) {
-        let now = c.window.as_ref().and_then(|w| Some(s.clip(&w.layer)?.name.clone()));
+        let now = c.window.as_ref().and_then(|w| Some(super::timeline::title_of(s.clip(&w.layer)?)));
         pick(
             ui,
             r,
@@ -654,7 +653,7 @@ fn row(a: &mut App, ui: &mut Ui, id: egui::Id, s: &Arc<Sequence>, t: &Arc<Track>
             a.ui.layers.drag = Some((Drag::Follow(ids.clone()), whip.center()));
         }
         e.on_hover_text("Drag to the layer that this one should follow").on_hover_cursor(CursorIcon::Crosshair);
-        let now = c.parent.as_ref().and_then(|p| Some(s.clip(p)?.name.clone()));
+        let now = c.parent.as_ref().and_then(|p| Some(super::timeline::title_of(s.clip(p)?)));
         pick(ui, r, id.with("follow"), now.as_deref().unwrap_or("None"), now.is_some(), "Follows another layer", |ui| {
             if item(ui, "None", "", true, now.is_none()) {
                 a.follow_layer(&ids, None);
@@ -807,9 +806,14 @@ pub fn values(a: &mut App, ui: &mut Ui, c: &Clip, l: &[Spot], name: &str) {
         return;
     }
     let w = if l.len() > 1 { 62.0 } else { 70.0 };
+    let space = ui.spacing().item_spacing.x;
+    let (all, _) = ui.allocate_exact_size(vec2((w + space) * l.len() as f32 - space, 18.0), Sense::hover());
     for (i, s) in l.iter().enumerate() {
         let (sp, unit) = span_of(c, s);
-        if let Some(v) = number(ui, now[i], Span { unit: &unit, ..sp }, w, &s.name(c)) {
+        let r = Rect::from_min_size(all.min + vec2((w + space) * i as f32, 0.0), vec2(w, 18.0));
+        let b = UiBuilder::new().max_rect(r).layout(Layout::top_down(Align::Min));
+        let v = number(&mut ui.new_child(b.id_salt(i)), now[i], Span { unit: &unit, ..sp }, w, &s.name(c));
+        if let Some(v) = v {
             // Both values get a keyframe, so that they stay together.
             let all = l.iter().enumerate().map(|(j, s)| (s.clone(), if i == j { v } else { now[j] }));
             write(a, c, &all.filter(|x| l.len() == 1 || x.0 == *s || x.0.get(c).is_some_and(|p| p.animated())).collect::<Vec<_>>(), name);
