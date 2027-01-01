@@ -295,7 +295,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         ui.separator();
         cmd(a, ui, "cut", "", has, false);
         cmd(a, ui, "copy", "", has, false);
-        cmd(a, ui, "paste", "", a.has_attrs() || !a.copied_keys.is_empty(), false);
+        cmd(a, ui, "paste", "", a.can_paste(), false);
         if film {
             cmd(a, ui, "pasteIns", "", a.has_attrs(), false);
         }
@@ -618,6 +618,11 @@ fn film_menus(a: &mut App, ui: &mut Ui) {
         for id in ["enable", "link", "nest"] {
             cmd(a, ui, id, "", has, false);
         }
+        ui.separator();
+        cmd(a, ui, "newGraphic", "New graphic…", true, false);
+        cmd(a, ui, "toGraphic", "Turn into a graphic…", has, false);
+        cmd(a, ui, "editGraphic", "", has, false);
+        ui.separator();
         let sound = a.first(Some(TrackKind::Audio));
         if plain(ui, "Remove silence…", sound.is_some()) {
             a.open_silence(sound.unwrap().id.clone());

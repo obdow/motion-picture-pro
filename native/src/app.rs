@@ -307,6 +307,10 @@ pub struct App {
     pub copied: Option<Copied>,
     /// Keyframes that were copied. Whatever was copied last is pasted.
     pub copied_keys: Vec<crate::anim::Copied>,
+    /// What this program put on the clipboard of the suite.
+    pub offered: Option<Id>,
+    pub links: crate::link::Watch,
+    pub seat: Option<crate::link::Seat>,
     pub ctx: egui::Context,
     pub progs: Arc<Programs>,
     /// How many things are happening that need a moment, such as reading files.
@@ -363,6 +367,9 @@ impl App {
             scenes: HashMap::new(),
             copied: None,
             copied_keys: vec![],
+            offered: None,
+            links: Default::default(),
+            seat: None,
             progs: progs.clone(),
             busy: 0,
             saving: false,
@@ -741,6 +748,7 @@ impl eframe::App for App {
         self.watch_plugins();
         self.watch_updates();
         self.watch_films();
+        self.watch_graphics();
         self.thumbs.update(ctx);
         self.show_monitors();
         self.show_angles();

@@ -153,6 +153,45 @@ impl Sequence {
             }
         }
     }
+    /// Gives every shape of a layer a layer of its own, in the same place. Returns their names.
+    pub fn split_shapes(&mut self, id: &Id) -> Vec<Id> {
+        let Some(c) = self.clip(id).cloned() else { return vec![] };
+        let Some(v) = c.vector.as_ref().filter(|v| v.parts.len() > 1) else { return vec![] };
+        let Some(i) = self.tracks.iter().position(|t| t.get(id).is_some()) else { return vec![] };
+        let still = [&c.tf.x, &c.tf.y, &c.tf.scale, &c.tf.scale_x, &c.tf.scale_y, &c.tf.rotation].iter().all(|p| !p.animated());
+        let mut new = vec![];
+        for p in &v.parts {
+            let (mut n, mut p) = (Clip { name: p.name.clone(), ..c.copy() }, p.clone());
+            if let (true, Some(Param::Num(x)), Some(Param::Num(y))) = (still, p.get("x").cloned(), p.get("y").cloned()) {
+                // Its own middle becomes the middle of the layer, so that it turns and grows around that.
+                let at = |p: &Param| p.at(0.0);
+                let (sin, cos) = at(&c.tf.rotation).to_radians().sin_cos();
+                let (x, y) = (x * at(&c.tf.scale) * at(&c.tf.scale_x) / 1e4, y * at(&c.tf.scale) * at(&c.tf.scale_y) / 1e4);
+                n.tf.x = clean(at(&c.tf.x) + x * cos - y * sin).into();
+                n.tf.y = clean(at(&c.tf.y) + x * sin + y * cos).into();
+                p = p.with(&[("x", 0.0), ("y", 0.0)]);
+            }
+            n.vector = Some(Arc::new(crate::vector::Vector { parts: vec![p] }));
+            new.push(n);
+        }
+        let out: Vec<Id> = new.iter().map(|n| n.id.clone()).collect();
+        let old = self.tracks.remove(i);
+        for (k, n) in new.into_iter().enumerate() {
+            self.tracks.insert(i + k, Arc::new(Track { id: uid(), clips: vec![Arc::new(n)], transitions: vec![], ..(*old).clone() }));
+        }
+        // What followed the old layer follows the lowest new one.
+        self.regroup_to(id, &out[0]);
+        self.normalize_tracks();
+        out
+    }
+    fn regroup_to(&mut self, old: &Id, new: &Id) {
+        let l: Vec<Id> = self.clips().map(|c| c.id.clone()).collect();
+        for i in l {
+            let Some(c) = self.clip_mut(&i) else { continue };
+            c.parent.iter_mut().filter(|p| *p == old).for_each(|p| *p = new.clone());
+            c.window.iter_mut().filter(|w| w.layer == *old).for_each(|w| w.layer = new.clone());
+        }
+    }
     /// Keeps a graphic a graphic: one clip on every track, none without, and nothing that follows a layer that is gone.
     pub fn settle(&mut self) {
         if !self.graphic {
@@ -219,6 +258,7 @@ pub fn finished(p: &Project) -> Vec<Id> {
     if l.is_empty() { vec![p.active.clone()] } else { l }
 }
 /// One composition of a file, with everything it needs, under names that cannot collide with others.
+#[derive(Clone)]
 pub struct Graft {
     pub seq: Id,
     pub sequences: Vec<Sequence>,

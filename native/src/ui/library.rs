@@ -151,7 +151,8 @@ pub fn bin(a: &mut App, ui: &mut Ui) {
             folders(a, ui, &p);
         }
         ui.add_space(6.0);
-        let here = |m: &&Arc<Media>| if find.is_empty() { m.bin == a.ui.bin } else { m.name.to_lowercase().contains(&find) };
+        let here =
+            |m: &&Arc<Media>| m.owner.is_none() && if find.is_empty() { m.bin == a.ui.bin } else { m.name.to_lowercase().contains(&find) };
         let mut l: Vec<Arc<Media>> = p.media.values().filter(here).cloned().collect();
         l.sort_by(|a, b| natural(&a.name, &b.name));
         if l.is_empty() {
@@ -202,7 +203,7 @@ fn folders(a: &mut App, ui: &mut Ui, p: &Arc<Project>) {
         return;
     }
     for b in &p.bins {
-        let n = p.media.values().filter(|m| m.bin == *b).count();
+        let n = p.media.values().filter(|m| m.bin == *b && m.owner.is_none()).count();
         let r = entry(ui, false, "folder", b, &n.to_string(), false);
         if r.double_clicked() {
             a.ui.bin = b.clone();
@@ -338,6 +339,9 @@ fn menu(a: &mut App, ui: &mut Ui, m: &Arc<Media>, ids: Vec<Id>) {
     let file = !m.path.is_empty();
     if plain(ui, "Open in source monitor", true) {
         a.open_source(&m.id);
+    }
+    if m.comp.is_some() && plain(ui, "Edit graphic", true) {
+        a.edit_graphic(&m.path);
     }
     if plain(ui, "Add to timeline", true) {
         let f = a.playhead();

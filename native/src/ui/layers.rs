@@ -279,10 +279,23 @@ pub fn width(a: &App, all: f32) -> f32 {
 /// What a click with the right button offers for a layer.
 pub fn menu(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     let many = a.ui.sel.len() > 1;
-    if let Some(q) = a.doc.p.media_of(c).and_then(|m| m.sequence_id.clone())
+    let m = a.doc.p.media_of(c).cloned();
+    let linked = m.as_ref().filter(|m| m.comp.is_some()).map(|m| m.path.clone());
+    if let Some(f) = linked {
+        if f.to_lowercase().ends_with(".svg") {
+            if plain(ui, "Turn into shapes", true) {
+                a.into_shapes(&c.id);
+            }
+        } else if plain(ui, "Open its file", true) {
+            a.edit_graphic(&f);
+        }
+    } else if let Some(q) = m.and_then(|m| m.sequence_id.clone())
         && plain(ui, "Open composition", true)
     {
         a.open_seq(&q);
+    }
+    if c.vector.as_ref().is_some_and(|v| v.parts.len() > 1) && plain(ui, "Split shapes into layers", true) {
+        a.split_shapes(&c.id);
     }
     if plain(ui, "Rename…", true) {
         rename(a, c);
@@ -313,7 +326,7 @@ pub fn menu(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
     }
     ui.separator();
     cmd(a, ui, "copy", "", true, false);
-    cmd(a, ui, "paste", "", a.has_attrs(), false);
+    cmd(a, ui, "paste", "", a.can_paste(), false);
     cmd(a, ui, "pasteAttr", "Paste attributes…", a.has_attrs(), false);
 }
 pub fn rename(a: &mut App, c: &Clip) {
@@ -747,7 +760,7 @@ fn line(a: &mut App, ui: &mut Ui, id: egui::Id, c: &Arc<Clip>, l: &Line, b: Rect
     if moves {
         let on = times.iter().any(|k| same(*k, t));
         let [u, v, w] = [13.0, 27.0, 41.0].map(|d| pos2(b.left() + d, y));
-        let mut small = |at: Pos2, n: &str, icon: &'static str, size: f32, col: Color32, hint: &str| {
+        let small = |at: Pos2, n: &str, icon: &'static str, size: f32, col: Color32, hint: &str| {
             let e = ui.interact(Rect::from_center_size(at, vec2(14.0, 16.0)), id.with(n), Sense::click());
             paint_icon(ui, icon, at, size, if e.hovered() { Color32::WHITE } else { col });
             e.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{hint}: {}", l.name)));

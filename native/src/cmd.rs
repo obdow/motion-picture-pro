@@ -447,12 +447,19 @@ impl App {
         let Some(at) = l.iter().map(|x| x.0.start).min() else { return };
         self.copied = Some(Copied { clips: l, at });
         // Windows only reports pasting when there is something to paste.
-        self.ctx.copy_text("Motion Picture Pro clips".into());
+        self.ctx.copy_text(format!("{} clips", suite::me().name()));
+        self.offer();
         if cut {
             self.delete(false);
         }
     }
     pub fn paste(&mut self, insert: bool) {
+        if let Some(b) = self.take_offer() {
+            if let Some(t) = b.clips {
+                return self.add_packed("Paste", t);
+            }
+            self.copied_keys = b.keys;
+        }
         if !self.copied_keys.is_empty() {
             return self.paste_keys();
         }
@@ -709,7 +716,8 @@ impl App {
             return self.say("Keyframes of the speed cannot be copied. Use a ready-made speed ramp instead");
         }
         self.copied_keys = l;
-        self.ctx.copy_text("Motion Picture Pro keyframes".into());
+        self.ctx.copy_text(format!("{} keyframes", suite::me().name()));
+        self.offer();
         if cut {
             self.delete_keys();
         }
@@ -1211,6 +1219,11 @@ cmds! {
         "drawPen" "Pen" [] |a| a.draw(Draw::Pen);
         "drawText" "Write text" [] |a| a.draw(Draw::Text);
     }
+    "Graphics": {
+        "newGraphic" "New graphic" [] |a| a.new_graphic();
+        "toGraphic" "Turn clips into a graphic" [] |a| a.into_graphic();
+        "editGraphic" "Edit graphic" ["Ctrl+Shift+G"] |a| a.edit_chosen();
+    }
     "Layers": {
         "splitLayer" "Split layer at playhead" [] |a| a.split(false);
         "layerIn" "Move start to playhead" [] |a| a.to_playhead(Edge::In, false);
@@ -1451,7 +1464,7 @@ impl Cmd {
     /// Is it of any use in this program?
     pub fn fits(&self, p: suite::Program) -> bool {
         match p {
-            suite::Program::Graphics => !FILM.contains(&self.id),
+            suite::Program::Graphics => !FILM.contains(&self.id) && self.group != "Graphics",
             suite::Program::Picture => !matches!(self.group, "Drawing" | "Layers"),
         }
     }

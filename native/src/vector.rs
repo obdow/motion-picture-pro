@@ -73,6 +73,37 @@ impl Default for Part {
         }
     }
 }
+impl Vector {
+    /// The same shapes in another size.
+    pub fn resized(mut self, by: f64) -> Self {
+        let pts = |l: &mut Vec<MaskPoint>| {
+            for q in l {
+                for n in [&mut q.x, &mut q.y, &mut q.ix, &mut q.iy, &mut q.ox, &mut q.oy] {
+                    *n *= by;
+                }
+            }
+        };
+        for p in &mut self.parts {
+            pts(&mut p.points);
+            p.more.iter_mut().for_each(|o| pts(&mut o.p));
+            p.shapes.iter_mut().flatten().for_each(|s| pts(&mut s.p));
+            for s in SETTINGS.iter().filter(|s| s.unit == "px") {
+                if !p.uses(s.k) || s.def == 0.0 && !p.set.contains_key(s.k) {
+                    continue;
+                }
+                match p.get_mut(s.k) {
+                    Some(Param::Num(n)) => *n *= by,
+                    Some(k) => k.map_keys(|k| {
+                        k.v *= by;
+                        k.s = k.s.map(|s| s.map(|x| x * by));
+                    }),
+                    None => {}
+                }
+            }
+        }
+        self
+    }
+}
 /// A setting: its name in files, its name for people, unit, smallest, largest and usual value.
 pub struct Setting {
     pub k: &'static str,

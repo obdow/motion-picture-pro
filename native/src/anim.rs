@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 // ---- settings that can move ----------------------------------------------------------
 /// One setting of a clip that can have keyframes.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Spot {
     /// Number of a setting in `TF`.
     Tf(u8),
@@ -530,7 +530,7 @@ pub fn set_rate(k: &mut [Key], i: usize, after: bool, x: Option<f64>, rate: f64)
 
 // ---- copying ---------------------------------------------------------------------------
 /// Keyframes of one setting. Their times count from the first one that was copied.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Copied {
     spot: Spot,
     /// The effect or mask that it belongs to, to find a similar one in another clip.

@@ -368,6 +368,44 @@ fn luts_of<'a>(p: &Project, clips: impl Iterator<Item = &'a Clip>, media: &[Medi
         .collect();
     ids.iter().filter_map(|i| Some((**p.luts.get(i)?).clone())).collect()
 }
+fn blank(name: &str, kind: Part) -> Template {
+    Template {
+        id: uid(),
+        name: name.into(),
+        kind,
+        thumb: None,
+        clips: vec![],
+        trans: vec![],
+        media: vec![],
+        seqs: vec![],
+        luts: vec![],
+        w: 0.0,
+        h: 0.0,
+        fps: 0.0,
+        dur: 0.0,
+        fx: None,
+        caption: None,
+    }
+}
+/// The chosen clips with everything they need, to take them to another project.
+pub fn pack(p: &Project, s: &Sequence, sel: &HashSet<Id>) -> Res<Template> {
+    let mut t = blank("Clips", Part::Clips);
+    pack_clips(p, s, sel, &mut t)?;
+    Ok(t)
+}
+/// The chosen clips as the layers of a composition in a project of its own.
+pub fn graphic(p: &Project, s: &Sequence, sel: &HashSet<Id>, name: &str) -> Res<Project> {
+    let mut t = pack(p, s, sel)?;
+    t.clips.retain(|c| c.kind != TrackKind::Caption);
+    if t.clips.is_empty() {
+        return Err("Captions stay in the editor. Select other clips".into());
+    }
+    let q = Sequence::composition(name, s.width, s.height, s.fps, t.dur / s.fps.val());
+    let mut q = Project { app: crate::suite::Program::Graphics.file().into(), ..Project::with(name, q) };
+    unpack(&mut q, t, 0);
+    q.settle();
+    Ok(q)
+}
 fn pack_clips(p: &Project, s: &Sequence, sel: &HashSet<Id>, t: &mut Template) -> Res<()> {
     for k in [TrackKind::Video, TrackKind::Audio, TrackKind::Caption] {
         for (row, q) in s.tracks.iter().filter(|q| q.kind == k).enumerate() {
@@ -404,13 +442,28 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
     let (tw, th) = (if t.w > 0.0 { t.w } else { w }, if t.h > 0.0 { t.h } else { h });
     let k = w.min(h) / tw.min(th);
     p.luts.extend(t.luts.into_iter().map(|l| (l.id.clone(), Arc::new(l))));
-    let sm: HashMap<Id, Id> = t.seqs.iter().map(|q| (q.id.clone(), uid())).collect();
+    let sm: HashMap<Id, Id> = t.seqs.iter().filter(|q| q.owner.is_none()).map(|q| (q.id.clone(), uid())).collect();
+    // What a graphic brought along is named after its entry in the media panel.
+    let moved = |id: &Id, o: &Id, n: &Id| -> Id { format!("{n}{}", id.strip_prefix(&**o).unwrap_or(id)).into() };
     let (mut mm, mut fresh): (HashMap<Id, Id>, _) = (HashMap::new(), vec![]);
     for m in t.media {
-        let have = p.media.values().find(|x| !m.path.is_empty() && x.path == m.path).map(|x| x.id.clone());
+        if let Some((o, n)) = m.owner.as_ref().and_then(|o| Some((o, mm.get(o)?.clone()))) {
+            let id = moved(&m.id, o, &n);
+            if fresh.contains(&n) {
+                let q = m.sequence_id.as_ref().map(|q| moved(q, o, &n));
+                fresh.push(id.clone());
+                p.media.insert(id.clone(), Arc::new(Media { id: id.clone(), owner: Some(n), sequence_id: q, ..m.clone() }));
+            }
+            mm.insert(m.id, id);
+            continue;
+        }
+        let same = |x: &&Arc<Media>| !m.path.is_empty() && x.path == m.path && x.comp == m.comp && x.owner.is_none();
+        let have = p.media.values().find(same).map(|x| x.id.clone());
         let id = have.unwrap_or_else(|| {
-            let n =
-                Media { id: uid(), bin: String::new(), sequence_id: m.sequence_id.as_ref().and_then(|q| sm.get(q).cloned()), ..m.clone() };
+            let new = uid();
+            let q = m.sequence_id.as_ref();
+            let q = if m.comp.is_some() { q.map(|q| moved(q, &m.id, &new)) } else { q.and_then(|q| sm.get(q).cloned()) };
+            let n = Media { id: new, bin: String::new(), sequence_id: q, owner: None, ..m.clone() };
             fresh.push(n.id.clone());
             let id = n.id.clone();
             p.media.insert(id.clone(), Arc::new(n));
@@ -419,12 +472,21 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
         mm.insert(m.id, id);
     }
     for mut q in t.seqs {
-        q.id = sm[&q.id].clone();
+        let whose = q.owner.as_ref().and_then(|o| Some((o.clone(), mm.get(o)?.clone())));
+        match &whose {
+            Some((_, n)) if !fresh.contains(n) => continue,
+            Some((o, n)) => (q.id, q.owner) = (moved(&q.id, o, n), Some(n.clone())),
+            None => (q.id, q.owner) = (sm.get(&q.id).cloned().unwrap_or_else(uid), None),
+        }
         for t in &mut q.tracks {
             for c in &mut Arc::make_mut(t).clips {
                 let c = Arc::make_mut(c);
                 c.media_id = c.media_id.as_ref().and_then(|m| mm.get(m).cloned());
             }
+        }
+        if whose.is_some() {
+            p.sequences.insert(q.id.clone(), Arc::new(q));
+            continue;
         }
         let now = p.active.clone();
         add_seq(p, q);
@@ -448,6 +510,9 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
         let b = scale(c.end()).max(a + 1);
         (c.start, c.dur) = (at + a, b - a);
         if k != 1.0 || w / h != tw / th {
+            if let Some(x) = &mut c.vector {
+                *x = Arc::new((**x).clone().resized(k));
+            }
             if let Some(x) = &mut c.text {
                 x.scale(k);
                 x.pos_x *= w / tw;
@@ -498,6 +563,7 @@ fn unpack(p: &mut Project, t: Template, at: i64) -> (Vec<Id>, Vec<Id>) {
             ..x.x
         });
     }
+    s.regroup(&ids);
     s.tidy();
     (out, fresh)
 }
@@ -524,23 +590,7 @@ impl App {
     pub fn save_template(&mut self, name: &str, kind: Part) {
         let (s, p) = (self.seq().clone(), self.doc.p.clone());
         let sel: HashSet<Id> = self.ui.sel.iter().cloned().collect();
-        let mut t = Template {
-            id: uid(),
-            name: name.into(),
-            kind,
-            thumb: None,
-            clips: vec![],
-            trans: vec![],
-            media: vec![],
-            seqs: vec![],
-            luts: vec![],
-            w: 0.0,
-            h: 0.0,
-            fps: 0.0,
-            dur: 0.0,
-            fx: None,
-            caption: None,
-        };
+        let mut t = blank(name, kind);
         match kind {
             Part::Captions => {
                 let Some(c) = s.captions().and_then(|t| t.caption.clone()) else { return self.error("Add captions first") };
@@ -634,13 +684,18 @@ impl App {
                 });
             }
             Part::Clips => {
-                let at = self.playhead().min(FOREVER);
-                let (ids, fresh) = self.doc.edit(&format!("Add {}", t.name), false, |p| unpack(p, t, at));
-                self.set_sel(ids);
-                if fresh.iter().any(|m| self.doc.p.media.get(m).is_some_and(|m| !m.path.is_empty())) {
-                    self.check_media();
-                }
+                let n = format!("Add {}", t.name);
+                self.add_packed(&n, t);
             }
+        }
+    }
+    /// Puts packed clips at the playhead.
+    pub fn add_packed(&mut self, label: &str, t: Template) {
+        let at = self.playhead().min(FOREVER);
+        let (ids, fresh) = self.doc.edit(label, false, |p| unpack(p, t, at));
+        self.set_sel(ids);
+        if fresh.iter().any(|m| self.doc.p.media.get(m).is_some_and(|m| !m.path.is_empty())) {
+            self.check_media();
         }
     }
 }
@@ -683,6 +738,39 @@ mod tests {
         let (_, fresh) = unpack(&mut q, t, 30);
         assert_eq!((fresh.len(), q.seq().clips().count(), q.media.len()), (0, 4, 1));
         assert!(q.seq().tracks.iter().all(|t| t.clips.len() < 2));
+    }
+    #[test]
+    fn clips_become_layers_and_graphics_travel_along() {
+        let mut p = project();
+        // A graphic with a shape in it, used as a clip above the others.
+        let mut g = Project::with("G", Sequence::composition("C", 640, 360, Fps::default(), 2.0));
+        let v = crate::vector::Vector {
+            parts: vec![crate::vector::Part::new(crate::vector::Form::Star, "a"), crate::vector::Part::new(crate::vector::Form::Rect, "b")],
+        };
+        let c = Clip { vector: Some(Arc::new(v)), ..Clip::new(ClipKind::Vector, 0, 50) };
+        let shape = c.id.clone();
+        g.seq_mut().tracks.push(Arc::new(Track { clips: vec![Arc::new(c)], ..Track::new(TrackKind::Video, "1") }));
+        assert_eq!(g.seq_mut().split_shapes(&shape).len(), 2);
+        let m = Media { path: "x.mgpro".into(), comp: Some(g.active.clone()), ..Media::of_sequence(g.seq(), false) };
+        let id = m.id.clone();
+        p.media.insert(id.clone(), Arc::new(m.clone()));
+        p.take_graphic(&id, crate::graphic::graft(&g, &g.active, &id));
+        let pair = p.clips_from(&p.media[&id].clone(), 10, None);
+        p.seq_mut().place(pair, crate::ops::Place::Top, None, None);
+        let all: HashSet<Id> = p.seq().clips().map(|c| c.id.clone()).collect();
+        let q = graphic(&p, p.seq(), &all, "New").unwrap();
+        let q = Project::read(&q.to_json(), crate::suite::Program::Graphics).unwrap();
+        assert!(q.seq().graphic && q.seq().tracks.iter().all(|t| t.clips.len() == 1));
+        assert_eq!(q.seq().clips().count(), all.len());
+        let m = q.media.values().find(|m| m.comp.is_some() && m.owner.is_none()).unwrap();
+        let inner = &q.sequences[m.sequence_id.as_ref().unwrap()];
+        assert_eq!((inner.owner.as_ref(), inner.clips().count(), q.seq_order.len()), (Some(&m.id), 2, 1));
+        // A second time it is known already, and nothing is there twice.
+        let mut r = p.clone();
+        let (n, k) = (r.sequences.len(), r.media.len());
+        let t = pack(&p, p.seq(), &all).unwrap();
+        unpack(&mut r, serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap(), 500);
+        assert_eq!((r.sequences.len(), r.media.len()), (n, k));
     }
     #[test]
     fn a_project_moves_into_one_folder() {

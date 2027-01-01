@@ -1072,7 +1072,7 @@ fn sequence(a: &mut App, ctx: &Context, mut f: SeqForm) -> Option<Dialog> {
     None
 }
 fn relink(a: &mut App, ctx: &Context, busy: bool) -> Option<Dialog> {
-    let miss: Vec<Arc<Media>> = a.doc.p.media.values().filter(|m| a.offline(&m.id)).cloned().collect();
+    let miss: Vec<Arc<Media>> = a.doc.p.media.values().filter(|m| m.owner.is_none() && a.offline(&m.id)).cloned().collect();
     if miss.is_empty() {
         return None;
     }

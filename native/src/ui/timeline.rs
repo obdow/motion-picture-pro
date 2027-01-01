@@ -1383,7 +1383,12 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
     cmd(a, ui, "enable", if c.enabled { "Disable" } else { "Enable" }, true, false);
     cmd(a, ui, "link", if c.link_id.is_some() { "Unlink" } else { "Link" }, true, false);
     cmd(a, ui, "nest", "Nest into one clip", true, false);
-    if let Some(q) = m.as_ref().and_then(|m| m.sequence_id.as_ref())
+    if video || row.t.kind == TrackKind::Audio {
+        cmd(a, ui, "toGraphic", "Turn into a graphic…", true, false);
+    }
+    if a.graphic_of(&c).is_some() {
+        cmd(a, ui, "editGraphic", "", true, false);
+    } else if let Some(q) = m.as_ref().and_then(|m| m.sequence_id.as_ref())
         && plain(ui, "Open nested sequence", true)
     {
         a.open_seq(q);
@@ -1901,6 +1906,7 @@ fn double(a: &mut App, v: &View, rows: &Rows, p: Pos2) {
     }
     if let Some(m) = a.doc.p.media_of(&c).cloned() {
         match &m.sequence_id {
+            _ if m.comp.is_some() => a.edit_graphic(&m.path),
             Some(q) if m.kind == MediaKind::Sequence => a.open_seq(q),
             _ => a.open_source(&m.id),
         }
