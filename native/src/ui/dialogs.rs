@@ -865,15 +865,24 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(380.0);
-                ui.label(bold("Start a project").size(17.0));
+                ui.label(bold(if suite::graphics() { "Start a graphic" } else { "Start a project" }).size(17.0));
                 ui.add_space(8.0);
                 let film = Fps { num: 24000, den: 1001 };
-                let l = [
-                    ("YouTube", "1920 × 1080, 30 fps", 1920, 1080, Fps { num: 30, den: 1 }),
-                    ("Shorts and Reels", "1080 × 1920, 30 fps", 1080, 1920, Fps { num: 30, den: 1 }),
-                    ("Gameplay", "1920 × 1080, 60 fps", 1920, 1080, Fps { num: 60, den: 1 }),
-                    ("Film", "3840 × 2160, 23.976 fps", 3840, 2160, film),
-                ];
+                let l = if suite::graphics() {
+                    [
+                        ("Full HD", "1920 × 1080, 30 fps", 1920, 1080, Fps { num: 30, den: 1 }),
+                        ("Vertical", "1080 × 1920, 30 fps", 1080, 1920, Fps { num: 30, den: 1 }),
+                        ("Square", "1080 × 1080, 30 fps", 1080, 1080, Fps { num: 30, den: 1 }),
+                        ("4K", "3840 × 2160, 60 fps", 3840, 2160, Fps { num: 60, den: 1 }),
+                    ]
+                } else {
+                    [
+                        ("YouTube", "1920 × 1080, 30 fps", 1920, 1080, Fps { num: 30, den: 1 }),
+                        ("Shorts and Reels", "1080 × 1920, 30 fps", 1080, 1920, Fps { num: 30, den: 1 }),
+                        ("Gameplay", "1920 × 1080, 60 fps", 1920, 1080, Fps { num: 60, den: 1 }),
+                        ("Film", "3840 × 2160, 23.976 fps", 3840, 2160, film),
+                    ]
+                };
                 for two in l.chunks(2) {
                     ui.horizontal(|ui| {
                         for (n, t, w, h, fps) in two {
@@ -913,6 +922,7 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
                                 let p = Arc::make_mut(&mut a.doc.p);
                                 let s = p.seq_mut();
                                 (s.width, s.height, s.fps) = (*w, *h, *fps);
+                                s.length = s.length.map(|_| (10.0 * fps.val()).round() as i64);
                                 a.doc.dirty = false;
                                 out = None;
                             }
@@ -920,7 +930,14 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
                     });
                 }
                 ui.add_space(4.0);
-                note(ui, "Sizes can change at any time. The first clip you add can also set them for you.");
+                note(
+                    ui,
+                    if suite::graphics() {
+                        "It starts with a length of 10 seconds. Size and length can change at any time."
+                    } else {
+                        "Sizes can change at any time. The first clip you add can also set them for you."
+                    },
+                );
             });
             ui.add_space(18.0);
             ui.vertical(|ui| {
@@ -960,10 +977,19 @@ fn sequence(a: &mut App, ctx: &Context, mut f: SeqForm) -> Option<Dialog> {
     let old = f.id.is_some();
     let o = boxed(
         ctx,
-        if old { "Sequence settings" } else { "New sequence" },
+        match (f.secs.is_some(), old) {
+            (false, true) => "Sequence settings",
+            (false, false) => "New sequence",
+            (true, true) => "Composition settings",
+            _ => "New composition",
+        },
         440.0,
         false,
-        foot(if old { "Save" } else { "Create sequence" }),
+        foot(match (f.secs.is_some(), old) {
+            (_, true) => "Save",
+            (false, _) => "Create sequence",
+            _ => "Create composition",
+        }),
         |ui| {
             row(ui, "Name", |ui| first(field(ui, &mut f.name, "")));
             let now = SIZES.iter().position(|s| (s.1, s.2) == (f.w, f.h)).unwrap_or(99);
@@ -984,6 +1010,9 @@ fn sequence(a: &mut App, ctx: &Context, mut f: SeqForm) -> Option<Dialog> {
                 l.push((f.fps, format!("{} fps", short_num(f.fps.val()))));
             }
             f.fps = row(ui, "Frame rate", |ui| choose(ui, "rate", &f.fps, &l, 180.0)).unwrap_or(f.fps);
+            if let Some(s) = f.secs {
+                f.secs = row(ui, "Length", |ui| number(ui, s, span(0.04, 36000.0).step(0.01).unit("s"), 90.0, "Length")).or(f.secs);
+            }
             if old {
                 if let Some(c) = row(ui, "Background", |ui| color(ui, &f.bg)) {
                     f.bg = c;
@@ -1003,18 +1032,33 @@ fn sequence(a: &mut App, ctx: &Context, mut f: SeqForm) -> Option<Dialog> {
     }
     let even = |v: f64| ((v / 2.0).round() * 2.0).max(16.0) as u32;
     let (w, h) = (even(f.w), even(f.h));
-    let name = if f.name.trim().is_empty() { "Sequence".to_string() } else { f.name.trim().to_string() };
+    let name = if f.name.trim().is_empty() {
+        if f.secs.is_some() { "Composition" } else { "Sequence" }.to_string()
+    } else {
+        f.name.trim().to_string()
+    };
     let Some(id) = f.id else {
-        a.new_seq(Sequence::new(&name, w, h, f.fps, 3, 3));
+        a.new_seq(match f.secs {
+            Some(n) => Sequence::composition(&name, w, h, f.fps, n),
+            None => Sequence::new(&name, w, h, f.fps, 3, 3),
+        });
         return None;
     };
     let at = a.playhead();
-    let k = a.doc.edit("Sequence settings", false, |p| {
+    let k = a.doc.edit(if f.secs.is_some() { "Composition settings" } else { "Sequence settings" }, false, |p| {
         let Some(s) = p.sequences.get_mut(&id).map(Arc::make_mut) else { return 1.0 };
         let k = f.fps.val() / s.fps.val();
         (s.name, s.width, s.height, s.fps, s.bg, s.hdr) = (name.clone(), w, h, f.fps, f.bg.clone(), f.hdr);
         if (k - 1.0).abs() > 1e-6 {
             s.stretch(k);
+        }
+        if let Some(n) = f.secs {
+            // Layers that reached to the end still do.
+            let (old, new) = (s.duration(), ((n * f.fps.val()).round() as i64).max(1));
+            s.length = Some(new);
+            let l: crate::ops::Ids =
+                s.clips().filter(|c| c.end() == old && c.start < new && c.kind != ClipKind::Media).map(|c| c.id.clone()).collect();
+            s.each_mut(&l, &mut |c: &mut Clip| c.dur = new - c.start);
         }
         for m in p.media.values_mut().filter(|m| m.sequence_id.as_ref() == Some(&id)) {
             let m = Arc::make_mut(m);
@@ -1187,7 +1231,7 @@ fn keys(a: &mut App, ctx: &Context, mut find: String, mut wait: Option<&'static 
         let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Press::Escape));
         let k = crate::cmd::pressed(ctx).into_iter().next();
         if let Some((k, _)) = k.filter(|_| !esc) {
-            for c in COMMANDS {
+            for c in COMMANDS.iter().filter(|c| c.fits(suite::me())) {
                 let old = a.keys_of(c.id);
                 let mut new = old.clone();
                 if c.id == id {
@@ -1195,7 +1239,7 @@ fn keys(a: &mut App, ctx: &Context, mut find: String, mut wait: Option<&'static 
                 } else {
                     new.retain(|x| *x != k)
                 }
-                if new == c.keys {
+                if new == c.usual() {
                     a.prefs.keys.remove(c.id);
                 } else if new != old {
                     a.prefs.keys.insert(c.id.into(), new);
@@ -1213,7 +1257,7 @@ fn keys(a: &mut App, ctx: &Context, mut find: String, mut wait: Option<&'static 
         let q = find.to_lowercase();
         ScrollArea::vertical().max_height(420.0).auto_shrink(false).show(ui, |ui| {
             let mut group = "";
-            for c in COMMANDS.iter().filter(|c| c.label.to_lowercase().contains(&q)) {
+            for c in COMMANDS.iter().filter(|c| c.fits(suite::me()) && c.label.to_lowercase().contains(&q)) {
                 if c.group != group {
                     group = c.group;
                     ui.add_space(6.0);

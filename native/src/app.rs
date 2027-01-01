@@ -53,6 +53,8 @@ pub struct SeqForm {
     pub fps: Fps,
     pub bg: String,
     pub hdr: bool,
+    /// Seconds, for compositions.
+    pub secs: Option<f64>,
 }
 pub enum Dialog {
     Welcome,
@@ -161,6 +163,13 @@ pub struct Ui {
     /// Width of the timeline without the track names.
     pub lane: f32,
     pub curves: crate::ui::curves::Curves,
+    pub draw: crate::ui::draw::State,
+    /// Transparent places show a pattern.
+    pub grid: bool,
+    /// How large the picture is in its monitor, and how far it was pushed aside.
+    pub look: (f32, egui::Vec2),
+    /// What is open in the list of layers.
+    pub layers: crate::ui::layers::State,
     /// The timeline scrolls to this clip.
     pub reveal: Option<Id>,
     /// Keyframes that are selected in the timeline or in the graph.
@@ -229,6 +238,10 @@ impl Default for Ui {
             list: false,
             lane: 800.0,
             curves: Default::default(),
+            layers: Default::default(),
+            draw: Default::default(),
+            grid: false,
+            look: (1.0, egui::Vec2::ZERO),
             keys: vec![],
             lanes: HashSet::new(),
             behind: 0,
@@ -322,7 +335,7 @@ impl App {
         let r = cc.wgpu_render_state.as_ref().expect("no graphics");
         let gpu = crate::gpu::Gpu::new(r.device.clone(), r.queue.clone(), r.adapter.get_info());
         let progs = Programs::new(gpu);
-        let doc = Doc::new(Project::new("Untitled"));
+        let doc = Doc::new(Project::start("Untitled"));
         let prefs = Prefs::load();
         let news = ctx.clone();
         crate::plugs::on_news(move || news.request_repaint());
@@ -470,11 +483,17 @@ impl App {
     }
     pub fn open_sequence(&mut self, id: Option<Id>) {
         let o = id.as_ref().and_then(|i| self.doc.p.sequences.get(i));
+        let graphic = o.map_or(crate::suite::graphics(), |s| s.graphic);
+        // A new composition is like the one that is open.
+        let like = Some(self.seq()).filter(|_| graphic && o.is_none());
+        let (word, n) = (if graphic { "Composition" } else { "Sequence" }, self.doc.p.seq_order.len() + 1);
+        let of = o.or(like);
         self.ui.dialog = Some(Dialog::Sequence(SeqForm {
-            name: o.map_or_else(|| format!("Sequence {}", self.doc.p.seq_order.len() + 1), |s| s.name.clone()),
-            w: o.map_or(1920.0, |s| s.width as f64),
-            h: o.map_or(1080.0, |s| s.height as f64),
-            fps: o.map_or(Fps::default(), |s| s.fps),
+            name: o.map_or_else(|| format!("{word} {n}"), |s| s.name.clone()),
+            secs: graphic.then(|| of.map_or(10.0, |s| s.duration() as f64 / s.fps.val())),
+            w: of.map_or(1920.0, |s| s.width as f64),
+            h: of.map_or(1080.0, |s| s.height as f64),
+            fps: of.map_or(Fps::default(), |s| s.fps),
             bg: o.map_or("#000000".into(), |s| s.bg.clone()),
             hdr: o.is_some_and(|s| s.hdr),
             id,
@@ -500,7 +519,7 @@ impl App {
     fn show_monitors(&mut self) {
         let feed = FeedOpts { hw: !self.prefs.no_hw, proxies: self.proxies.clone() };
         let p = self.doc.p.clone();
-        let mut opts = Opts { turn: crate::films::TURN.load(Relaxed), ..Default::default() };
+        let mut opts = Opts { turn: crate::films::TURN.load(Relaxed), grid: self.ui.grid, ..Default::default() };
         if self.ui.compare {
             opts.no_fx = self.first(Some(TrackKind::Video)).or_else(|| self.video_here()).map(|c| c.id.clone());
         }
@@ -814,7 +833,13 @@ pub fn mouse(ctx: &egui::Context) -> Option<egui::Pos2> {
 }
 /// The app's own picture, 256 pixels wide.
 pub fn logo() -> egui::IconData {
-    let mut r = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/icon.png"))).read_info().expect("the icon is a picture");
+    let mut r = png::Decoder::new(std::io::Cursor::new(if crate::suite::graphics() {
+        &include_bytes!("../assets/graphics.png")[..]
+    } else {
+        &include_bytes!("../assets/icon.png")[..]
+    }))
+    .read_info()
+    .expect("the icon is a picture");
     let mut rgba = vec![0; r.output_buffer_size().expect("the icon is small")];
     let i = r.next_frame(&mut rgba).expect("the icon is a picture");
     egui::IconData { rgba, width: i.width, height: i.height }
@@ -956,7 +981,7 @@ impl App {
             }
             // Every layout in every workspace, one after the other.
             10 if secs > 0.12 => {
-                let (all, l) = (p.drawn as usize, &crate::ui::desk::LAYOUTS);
+                let (all, l) = (p.drawn as usize, crate::ui::desk::layouts());
                 if (1..=l.len() * 5).contains(&all) {
                     let missing = self.missing_panels();
                     if !missing.is_empty() {
@@ -967,7 +992,7 @@ impl App {
                     if all % 5 == 0 {
                         self.choose_layout(l[all / 5].0);
                     }
-                    self.workspace(crate::ui::shell::SPACES[all % 5].0);
+                    self.workspace(crate::ui::shell::spaces()[all % crate::ui::shell::spaces().len()].0);
                     (p.step, p.since, p.drawn) = (10, None, p.drawn + 1);
                     self.probe = Some(p);
                     return self.ctx.request_repaint_after(std::time::Duration::from_millis(30));

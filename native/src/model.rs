@@ -1341,6 +1341,14 @@ impl Project {
         }
         Self::with(name, Sequence::new("Sequence 1", 1920, 1080, Fps::default(), 3, 3))
     }
+    /// An empty project for the program that is running.
+    pub fn start(name: &str) -> Self {
+        if crate::suite::graphics() {
+            Self::with(name, Sequence::composition("Composition 1", 1920, 1080, Fps::default(), 10.0))
+        } else {
+            Self::new(name)
+        }
+    }
     pub fn with(name: &str, s: Sequence) -> Self {
         Project {
             app: crate::suite::me().file().into(),

@@ -63,6 +63,8 @@ pub struct Prefs {
     /// Where panels had their own windows, by their names in files.
     pub places: HashMap<String, [i32; 4]>,
     pub closed: Vec<String>,
+    /// Width of the list of layers.
+    pub layers: f32,
     pub preview: f32,
     pub volume: f32,
     pub perf: crate::perf::Rules,
@@ -109,7 +111,8 @@ impl Default for Prefs {
             layout_before: None,
             places: HashMap::new(),
             closed: vec![],
-            preview: 0.5,
+            layers: 560.0,
+            preview: if crate::suite::graphics() { 1.0 } else { 0.5 },
             volume: 1.0,
             perf: Default::default(),
             record: Default::default(),

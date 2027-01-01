@@ -51,6 +51,14 @@ panels! {
     Queue "queue" "Export queue" [190.0 80.0] [330.0 240.0] false;
 }
 impl Panel {
+    /// Is it of any use in the program that is running?
+    pub fn fits(self) -> bool {
+        !suite::graphics()
+            || !matches!(
+                self,
+                Panel::Transitions | Panel::Source | Panel::Angles | Panel::Captions | Panel::Style | Panel::Mixer | Panel::Sound
+            )
+    }
     fn read(s: &str) -> Option<Panel> {
         Panel::ALL.iter().find(|p| p.key() == s).copied()
     }
@@ -666,8 +674,65 @@ pub const LAYOUTS: [Made; 6] = [
         "VIEW",
     ),
 ];
+const LIB2: &str = "*media+effects+titles+templates";
+const TIME2: &str = "h(timeline -graph:.42)";
+/// The same for Motion Graphics Pro. Two of the workspaces are never shown there.
+pub const GRAPHICS: [Made; 4] = [
+    (
+        "Standard",
+        [
+            "v(h(LIB2:290 program inspector:330) TIME2:.44)",
+            "v(h(looks:290 h(program -nodes:.45) scopes:330) color:281 TIME2:158)",
+            "program",
+            "program",
+            "h(export:300 v(h(program queue:330) TIME2:249))",
+        ],
+        "",
+    ),
+    (
+        "Tall timeline",
+        [
+            "v(h(LIB2:290 program inspector:330) TIME2:.6)",
+            "v(h(*scopes+looks:300 h(program -nodes:.45)) color:250 TIME2:.4)",
+            "program",
+            "program",
+            "h(export:300 v(h(program queue:330) TIME2:.45))",
+        ],
+        "",
+    ),
+    (
+        "Small laptop screen",
+        [
+            "v(h(*inspector+media+effects+titles+templates:330 program) TIME2:.44)",
+            "v(h(h(program -nodes:.5) *scopes+looks:270) color:250 TIME2:120)",
+            "program",
+            "program",
+            "h(*export+queue:330 v(program TIME2:240))",
+        ],
+        "",
+    ),
+    (
+        "Two screens",
+        [
+            "v(h(LIB2 inspector:.42) TIME2:.55)",
+            "v(h(looks -nodes:.45 scopes:.3) color:300 TIME2:.3)",
+            "media",
+            "media",
+            "h(export:.4 v(queue TIME2:.45))",
+        ],
+        "program",
+    ),
+];
+/// The layouts of the program that is running.
+pub fn layouts() -> &'static [Made] {
+    if suite::graphics() { &GRAPHICS } else { &LAYOUTS }
+}
 fn made(s: &str) -> Node {
-    Node::read(&[("LIB", LIB), ("TIME", TIME), ("LOW", LOW), ("VIEW", VIEW)].iter().fold(s.to_string(), |s, (a, b)| s.replace(a, b)))
+    Node::read(
+        &[("LIB2", LIB2), ("TIME2", TIME2), ("LIB", LIB), ("TIME", TIME), ("LOW", LOW), ("VIEW", VIEW)]
+            .iter()
+            .fold(s.to_string(), |s, (a, b)| s.replace(a, b)),
+    )
 }
 impl Default for Desk {
     fn default() -> Self {
@@ -677,9 +742,11 @@ impl Default for Desk {
 impl Desk {
     /// One of the layouts that come with the app.
     pub fn made(name: &str) -> Option<Desk> {
-        let (_, l, other) = LAYOUTS.iter().find(|l| l.0 == name)?;
+        layouts().iter().find(|l| l.0 == name).map(Desk::of)
+    }
+    fn of((_, l, other): &Made) -> Desk {
         let shared = if other.is_empty() { vec![] } else { vec![Win { id: 1, tree: made(other), at: None, max: true }] };
-        Some(Desk { spaces: l.map(|s| Space { main: made(s), windows: vec![] }), shared, source: false })
+        Desk { spaces: l.map(|s| Space { main: made(s), windows: vec![] }), shared, source: false }
     }
     /// Makes sure that it can be used, for example when it comes from a file.
     pub fn check(&mut self) {
@@ -955,8 +1022,8 @@ mod tests {
     }
     #[test]
     fn layouts_fill_the_window() {
-        for (name, ..) in LAYOUTS {
-            let mut d = Desk::made(name).unwrap();
+        for l in LAYOUTS.iter().chain(&GRAPHICS) {
+            let mut d = Desk::of(l);
             let before = d.clone();
             d.check();
             assert!(d == before, "{name} is not in order");

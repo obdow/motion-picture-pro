@@ -42,7 +42,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let (v, snd) = (a.first(Some(TrackKind::Video)), a.first(Some(TrackKind::Audio)));
     let cap = a.first(Some(TrackKind::Caption));
     let Some(c) = v.clone().or(snd.clone()).or(cap.clone()) else {
-        return empty(ui, "Select a clip to see its settings");
+        return empty(ui, if s.graphic { "Select a layer to see its settings" } else { "Select a clip to see its settings" });
     };
     Frame::new().inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -67,13 +67,15 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     }
     let mut tabs = vec![];
     if let Some(v) = &v {
-        tabs.push((Tab::Video, "Video"));
+        tabs.push((Tab::Video, if s.graphic { "Layer" } else { "Video" }));
         match v.kind {
             ClipKind::Text => tabs.push((Tab::Text, "Text")),
-            ClipKind::Shape => tabs.push((Tab::Text, "Shape")),
+            ClipKind::Shape | ClipKind::Vector => tabs.push((Tab::Text, "Shape")),
             _ => {}
         }
-        tabs.extend([(Tab::Effects, "Effects"), (Tab::Masks, "Masks")]);
+        if v.kind != ClipKind::Null {
+            tabs.extend([(Tab::Effects, "Effects"), (Tab::Masks, "Masks")]);
+        }
     }
     if snd.is_some() {
         tabs.push((Tab::Audio, "Audio"));
@@ -96,6 +98,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| match (tab, &v, &snd) {
                 (Tab::Video, Some(v), _) => video(a, ui, v),
                 (Tab::Text, Some(v), _) if v.kind == ClipKind::Text => title(a, ui, v),
+                (Tab::Text, Some(v), _) if v.kind == ClipKind::Vector => super::draw::panel(a, ui, v),
                 (Tab::Text, Some(v), _) => shape(a, ui, v),
                 (Tab::Effects, Some(v), _) => super::effects::panel(a, ui, v),
                 (Tab::Masks, Some(v), _) => super::masks::panel(a, ui, v),
@@ -194,6 +197,10 @@ fn video(a: &mut App, ui: &mut Ui, c: &Arc<Clip>) {
                 v);
         });
         section(a, ui, "Movements", |_, _| (), |a, ui| movements(a, ui, c));
+    }
+    if c.kind == ClipKind::Null {
+        _ = note(ui, "This layer shows nothing. Let other layers follow it, and they move, turn and grow with it.");
+        return;
     }
     section(
         a,

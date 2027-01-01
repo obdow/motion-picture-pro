@@ -123,6 +123,34 @@ pub const SETTINGS: [Setting; 35] = [
     s("copySeen", "Last copy opacity", "%", 0.0, 100.0, 100.0),
     s("copyFrom", "Copy offset", "", -FAR, FAR, 0.0),
 ];
+/// How they are listed: a name, and the settings that belong together.
+pub const LINES: [(&str, &[&str]); 25] = [
+    ("Position", &["x", "y"]),
+    ("Size", &["w", "h"]),
+    ("Scale", &["size"]),
+    ("Rotation", &["turn"]),
+    ("Round corners", &["round"]),
+    ("Corners", &["corners"]),
+    ("Inner size", &["inner"]),
+    ("Fill color", &["r", "g", "b"]),
+    ("Second color", &["r2", "g2", "b2"]),
+    ("Gradient angle", &["angle"]),
+    ("Fill opacity", &["seen"]),
+    ("Line color", &["lr", "lg", "lb"]),
+    ("Line width", &["line"]),
+    ("Line opacity", &["lineSeen"]),
+    ("Dashes", &["dash", "gap"]),
+    ("Dash offset", &["shift"]),
+    ("Draw from", &["from"]),
+    ("Draw to", &["to"]),
+    ("Draw offset", &["along"]),
+    ("Copies", &["copies"]),
+    ("Copy position", &["copyX", "copyY"]),
+    ("Copy rotation", &["copyTurn"]),
+    ("Copy size", &["copySize"]),
+    ("Last copy opacity", &["copySeen"]),
+    ("Copy offset", &["copyFrom"]),
+];
 pub const FILL: [&str; 3] = ["r", "g", "b"];
 pub const SECOND: [&str; 3] = ["r2", "g2", "b2"];
 pub const LINE: [&str; 3] = ["lr", "lg", "lb"];

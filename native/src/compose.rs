@@ -301,6 +301,8 @@ pub struct Opts {
     pub mask_view: Option<(Id, Option<Id>, bool)>,
     /// Another number means that plug-ins have come or gone.
     pub turn: u64,
+    /// Shows transparent places as a pattern.
+    pub grid: bool,
 }
 struct Planes {
     frame: Option<Arc<Frame>>,

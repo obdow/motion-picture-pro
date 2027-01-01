@@ -23,6 +23,7 @@ pub fn keys(a: &mut App, ctx: &Context) {
         super::captions::keys(a, ctx);
         super::nodes::keys(a, ctx);
         super::typing::keys(a, ctx);
+        super::draw::keys(a, ctx);
         a.shortcuts();
     }
 }
@@ -162,8 +163,81 @@ pub const SPACES: [(Workspace, &str, &str); 5] = [
     (Workspace::Captions, "Captions", "wCap"),
     (Workspace::Deliver, "Deliver", "wDel"),
 ];
+const DESIGN: [(Workspace, &str, &str); 3] =
+    [(Workspace::Edit, "Design", "wEdit"), (Workspace::Color, "Color", "wColor"), (Workspace::Deliver, "Export", "wDel")];
+/// The workspaces of the program that is running.
+pub fn spaces() -> &'static [(Workspace, &'static str, &'static str)] {
+    if suite::graphics() { &DESIGN } else { &SPACES }
+}
+/// The menus for compositions and layers.
+fn design_menus(a: &mut App, ui: &mut Ui) {
+    let has = !a.ui.sel.is_empty();
+    ui.menu_button("Composition", |ui| {
+        cmd(a, ui, "newComp", "New composition…", true, false);
+        cmd(a, ui, "compSettings", "Composition settings…", true, false);
+        if plain(ui, "Duplicate composition", true) {
+            a.duplicate_seq(None);
+        }
+        ui.separator();
+        for id in ["marker", "in", "out", "clearIO"] {
+            cmd(a, ui, id, "", true, false);
+        }
+        ui.separator();
+        cmd(a, ui, "renderPv", "", true, false);
+        if plain(ui, "Render whole timeline", true) {
+            a.render_previews(What::All);
+        }
+        if plain(ui, "Delete rendered previews", true) {
+            a.clear_previews();
+        }
+        ui.separator();
+        if plain(ui, "Save this frame as an image…", true) {
+            a.snapshot();
+        }
+        cmd(a, ui, "export", "Export…", true, false);
+    });
+    ui.menu_button("Layer", |ui| {
+        ui.menu_button("     Add", |ui| {
+            cmd(a, ui, "drawText", "Text", true, false);
+            for id in ["drawRect", "drawEllipse", "drawPolygon", "drawStar", "drawPen"] {
+                cmd(a, ui, id, "", true, false);
+            }
+            ui.separator();
+            cmd(a, ui, "addSolid", "Solid color", true, false);
+            cmd(a, ui, "addNull", "Null, for others to follow", true, false);
+            cmd(a, ui, "addAdjust", "Adjustment layer", true, false);
+        });
+        ui.separator();
+        cmd(a, ui, "dup", "", has, false);
+        cmd(a, ui, "splitLayer", "", has, false);
+        cmd(a, ui, "nest", "Turn into a composition", has, false);
+        cmd(a, ui, "center", "", has, false);
+        ui.separator();
+        for id in ["layerIn", "layerOut", "layerTrimIn", "layerTrimOut"] {
+            cmd(a, ui, id, "", has, false);
+        }
+        ui.menu_button("     Order", |ui| {
+            for id in ["layerTop", "layerUp", "layerDown", "layerBottom"] {
+                cmd(a, ui, id, "", has, false);
+            }
+        });
+        ui.separator();
+        ui.menu_button("     Show settings", |ui| {
+            for id in ["showPlace", "showScale", "showTurn", "showSeen", "showPivot", "showMoving", "showFx", "showMasks"] {
+                cmd(a, ui, id, "", true, false);
+            }
+        });
+        cmd(a, ui, "graph", "", true, false);
+        cmd(a, ui, "easeKeys", "", !a.ui.keys.is_empty(), false);
+        cmd(a, ui, "prevKey", "", true, false);
+        cmd(a, ui, "nextKey", "", true, false);
+        ui.separator();
+        cmd(a, ui, "speed", "Speed…", has, false);
+    });
+}
 fn menus(a: &mut App, ui: &mut Ui) {
     let has = !a.ui.sel.is_empty();
+    let film = !suite::graphics();
     ui.menu_button("File", |ui| {
         cmd(a, ui, "new", "New project", true, false);
         cmd(a, ui, "open", "Open project…", true, false);
@@ -185,13 +259,15 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.open_relink();
         }
         ui.separator();
-        if plain(ui, "Import timeline from Premiere or Resolve…", true) {
-            a.import_xml();
+        if film {
+            if plain(ui, "Import timeline from Premiere or Resolve…", true) {
+                a.import_xml();
+            }
+            cmd(a, ui, "record", "Record…", true, false);
+            ui.separator();
         }
-        cmd(a, ui, "record", "Record…", true, false);
-        ui.separator();
         cmd(a, ui, "export", "Export…", true, false);
-        if plain(ui, "Export timeline for Premiere or Resolve…", true) {
+        if film && plain(ui, "Export timeline for Premiere or Resolve…", true) {
             a.export_xml();
         }
         if plain(ui, "Collect project files…", true) {
@@ -220,12 +296,16 @@ fn menus(a: &mut App, ui: &mut Ui) {
         cmd(a, ui, "cut", "", has, false);
         cmd(a, ui, "copy", "", has, false);
         cmd(a, ui, "paste", "", a.has_attrs() || !a.copied_keys.is_empty(), false);
-        cmd(a, ui, "pasteIns", "", a.has_attrs(), false);
+        if film {
+            cmd(a, ui, "pasteIns", "", a.has_attrs(), false);
+        }
         cmd(a, ui, "pasteAttr", "Paste attributes…", has && a.has_attrs(), false);
         cmd(a, ui, "dup", "", has, false);
         ui.separator();
         cmd(a, ui, "delete", "", has || a.ui.sel_trans.is_some(), false);
-        cmd(a, ui, "rdelete", "", has, false);
+        if film {
+            cmd(a, ui, "rdelete", "", has, false);
+        }
         cmd(a, ui, "all", "", true, false);
         cmd(a, ui, "none", "", true, false);
         ui.separator();
@@ -233,6 +313,304 @@ fn menus(a: &mut App, ui: &mut Ui) {
             a.ui.dialog = Some(Dialog::Shortcuts { find: String::new(), wait: None });
         }
     });
+    if film {
+        film_menus(a, ui);
+    } else {
+        design_menus(a, ui);
+    }
+    ui.menu_button("View", |ui| {
+        for (w, n, id) in spaces().iter().copied() {
+            cmd(a, ui, id, &format!("{n} workspace"), true, a.ui.workspace == w);
+        }
+        ui.separator();
+        if film && item(ui, "Multicam angles", "", true, a.seen(Panel::Angles)) {
+            a.toggle_panel(Panel::Angles, Workspace::Edit);
+        }
+        if item(ui, "Render previews when idle", "", true, a.prefs.auto_previews) {
+            a.prefs.auto_previews ^= true;
+            a.prefs.save();
+        }
+        if item(ui, "Use proxies", "", true, a.prefs.use_proxies) {
+            a.prefs.use_proxies ^= true;
+            a.prefs.save();
+            a.update_proxies();
+        }
+        if item(ui, "Performance…", "", true, a.perf.open) {
+            a.perf.open ^= true;
+        }
+        if item(ui, "Safe margins", "", true, a.ui.safe) {
+            a.ui.safe ^= true;
+        }
+        if !film {
+            cmd(a, ui, "grid", "", true, a.ui.grid);
+            if plain(ui, "Show the whole picture", a.ui.look != (1.0, Vec2::ZERO)) {
+                a.ui.look = (1.0, Vec2::ZERO);
+            }
+        }
+        cmd(a, ui, "snap", "", true, a.ui.snap);
+        ui.separator();
+        for id in ["zin", "zout", "zfit"] {
+            cmd(a, ui, id, "", true, false);
+        }
+        ui.separator();
+        cmd(a, ui, "full", "", true, false);
+    });
+    ui.menu_button("Window", |ui| super::windows::menu(a, ui));
+    ui.menu_button("Help", |ui| {
+        cmd(a, ui, "help", "Guide", true, false);
+        if plain(ui, "Getting started", true) {
+            a.open_guide("first-video");
+        }
+        if plain(ui, "Troubleshooting", true) {
+            a.open_guide("troubleshooting");
+        }
+        ui.separator();
+        if plain(ui, "Keyboard shortcuts…", true) {
+            a.ui.dialog = Some(Dialog::Shortcuts { find: String::new(), wait: None });
+        }
+        if plain(ui, "What's new", true) {
+            a.ui.dialog = Some(Dialog::News { seen: true });
+        }
+        if plain(ui, "Check for updates", true) {
+            a.check_for_updates();
+        }
+        if plain(ui, &format!("About {}", suite::name()), true) {
+            a.ui.dialog = Some(Dialog::About);
+        }
+    });
+}
+fn top_bar(a: &mut App, ui: &mut Ui) {
+    let r = ui.max_rect();
+    let mut end = 0.0;
+    ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 4.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.spacing_mut().button_padding.x = 7.0;
+            menus(a, ui);
+            end = ui.cursor().left();
+        });
+        ui.add_space(12.0);
+        let name = format!("{}{}", a.doc.p.name, if a.doc.dirty { " (unsaved)" } else { "" });
+        ui.scope(|ui| {
+            ui.set_max_width((r.width() * 0.5 - 150.0 - ui.cursor().left() + r.left()).max(40.0));
+            line(ui, dim(name));
+        });
+    });
+    // The workspaces stay in the middle of the window, or right of the menus when it is narrow.
+    let n = spaces().len() as f32;
+    let w = 78.0 * n;
+    let c = Rect::from_center_size(r.center(), vec2(w, 26.0));
+    let c = c.translate(vec2((end + 8.0 - c.left()).max(0.0), 0.0));
+    ui.scope_builder(UiBuilder::new().max_rect(c).layout(Layout::left_to_right(Align::Center)), |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (k, n, id) in spaces().iter().copied() {
+            let on = a.ui.workspace == k;
+            let t = RichText::new(n).color(if on { Color32::WHITE } else { DIM });
+            let b = ui.add_sized([76.0, 24.0], Button::new(t).fill(if on { RAISE2 } else { Color32::TRANSPARENT }));
+            b.widget_info(|| WidgetInfo::selected(Role::Button, true, on, n));
+            if b.on_hover_text(a.hint(&format!("{n} workspace"), id)).clicked() {
+                a.workspace(k);
+            }
+        }
+    });
+    let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
+    ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
+        super::perf::readout(a, ui);
+        super::jobs::show(a, ui);
+        update(a, ui);
+    });
+}
+/// Says that there is a newer version, without getting in the way.
+fn update(a: &mut App, ui: &mut Ui) {
+    let Some(o) = a.offered().cloned() else { return };
+    if a.work.list.iter().any(|t| t.kind == "update") {
+        return;
+    }
+    let ready = a.update_ready(&o);
+    let long = if ready { format!("Install version {}", o.version) } else { format!("Version {} is available", o.version) };
+    let t = if ui.available_width() > 190.0 { &long } else { "Update" };
+    if ui.available_width() < 56.0 {
+        return;
+    }
+    let b = Button::new(RichText::new(t).color(MARK).size(12.0)).fill(RAISE);
+    if ui.add(b).on_hover_text(if ready { "Close the app and install it" } else { "See what's new" }).clicked() {
+        a.ui.dialog = Some(Dialog::Update(o));
+    }
+}
+/// A button that is also a progress bar.
+pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    ui.painter().rect_filled(r, 3.0, BG);
+    ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * p.clamp(0.0, 1.0)), 3.0, Color32::from_rgb(0x5c, 0x4e, 0x22));
+    let g = WidgetText::from(RichText::new(t).size(12.0)).into_galley(ui, Some(egui::TextWrapMode::Truncate), width - 14.0, Font::Body);
+    ui.painter().galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, INK);
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, t));
+    resp
+}
+// ---- tools --------------------------------------------------------------------------------
+const TOOLS: [(Tool, &str, &str, &str); 8] = [
+    (Tool::Select, "select", "Select", "select"),
+    (Tool::Forward, "trackfwd", "Select forward", "trackfwd"),
+    (Tool::Razor, "razor", "Razor", "razor"),
+    (Tool::Ripple, "ripple", "Ripple trim", "ripple"),
+    (Tool::Roll, "roll", "Roll trim", "roll"),
+    (Tool::Slip, "slip", "Slip", "slip"),
+    (Tool::Slide, "slide", "Slide", "slide"),
+    (Tool::Hand, "hand", "Hand", "hand"),
+];
+fn gap(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
+    ui.painter().vline(r.center().x, r.y_range(), Stroke::new(1.0, Color32::from_gray(0x45)));
+}
+pub fn small(ui: &mut Ui, on: bool, t: &str, hint: String) -> bool {
+    let b = Button::new(RichText::new(t).size(12.0)).min_size(vec2(24.0, 20.0));
+    ui.add_enabled(on, b).on_hover_text(hint).clicked()
+}
+fn tool_bar(a: &mut App, ui: &mut Ui) {
+    let r = ui.max_rect().shrink2(vec2(8.0, 2.0));
+    let wraps = ui.max_rect().height() > 40.0;
+    let row = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| {
+        if wraps {
+            ui.horizontal_wrapped(f)
+        } else {
+            ui.with_layout(Layout::left_to_right(Align::Center), f)
+        };
+    };
+    ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+        row(ui, &mut |ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
+            let graphic = suite::graphics();
+            for (t, icon, name, id) in TOOLS.into_iter().filter(|t| !graphic || matches!(t.0, Tool::Select | Tool::Hand)) {
+                let h = a.hint(name, id);
+                if ib(ui, icon, h, a.ui.tool == t && a.ui.draw.tool.is_none()) {
+                    (a.ui.tool, a.ui.draw.tool) = (t, None);
+                }
+            }
+            gap(ui);
+            if graphic {
+                return design_tools(a, ui);
+            }
+            for (icon, name, id) in [
+                ("split", "Split at playhead", "split"),
+                ("trash", "Delete", "delete"),
+                ("text", "Add title", "title"),
+                ("marker", "Add marker", "marker"),
+            ] {
+                let h = a.hint(name, id);
+                if ib(ui, icon, h, false) {
+                    (command(id).run)(a);
+                }
+            }
+            let h = a.hint("Keyframe rows under the clips", "keyRows");
+            if ib(ui, "diamond", h, !a.ui.lanes.is_empty()) {
+                a.toggle_lanes();
+            }
+            let h = a.hint("Keyframe graph", "graph");
+            if ib(ui, "graph", h, a.seen(Panel::Graph)) {
+                (command("graph").run)(a);
+            }
+            gap(ui);
+            let h = a.hint("Snapping", "snap");
+            if ib(ui, "magnet", h, a.ui.snap) {
+                a.ui.snap ^= true;
+            }
+            if ib(ui, "link", "Select linked picture and sound together", a.ui.link_sel) {
+                a.ui.link_sel ^= true;
+            }
+            if ib(ui, "cams", "Multicam angles", a.seen(Panel::Angles)) {
+                a.toggle_panel(Panel::Angles, Workspace::Edit);
+            }
+            if ib(ui, "mic", "Record a voice-over from the playhead", a.recorder.voice.is_some()) {
+                if a.recorder.voice.is_some() { a.stop_recording() } else { a.start_voice_over() }
+            }
+            gap(ui);
+            if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {
+                a.undo();
+            }
+            if small(ui, !a.doc.future.is_empty(), "Redo", a.hint("Redo", "redo")) {
+                a.redo();
+            }
+            zoom_tools(a, ui, wraps);
+        });
+    });
+}
+/// Drawing, and layers that are made with one click.
+fn design_tools(a: &mut App, ui: &mut Ui) {
+    for (d, icon, name, id) in super::draw::Draw::ALL {
+        let h = a.hint(name, id);
+        if ib(ui, icon, h, a.ui.draw.tool == Some(d)) {
+            a.draw(d);
+        }
+    }
+    gap(ui);
+    for (icon, name, id) in [
+        ("drop", "Add solid color", "addSolid"),
+        ("target", "Add null, for others to follow", "addNull"),
+        ("compare", "Add adjustment layer", "addAdjust"),
+        ("marker", "Add marker", "marker"),
+    ] {
+        let h = a.hint(name, id);
+        if ib(ui, icon, h, false) {
+            (command(id).run)(a);
+        }
+    }
+    gap(ui);
+    let h = a.hint("Keyframe graph", "graph");
+    if ib(ui, "graph", h, a.seen(Panel::Graph)) {
+        (command("graph").run)(a);
+    }
+    let h = a.hint("Snapping", "snap");
+    if ib(ui, "magnet", h, a.ui.snap) {
+        a.ui.snap ^= true;
+    }
+    gap(ui);
+    if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {
+        a.undo();
+    }
+    if small(ui, !a.doc.future.is_empty(), "Redo", a.hint("Redo", "redo")) {
+        a.redo();
+    }
+    let wraps = ui.layout().main_wrap();
+    zoom_tools(a, ui, wraps);
+}
+fn zoom_tools(a: &mut App, ui: &mut Ui, wraps: bool) {
+    let mut zoom = |ui: &mut Ui, l: [&str; 3]| {
+        for t in l {
+            match t {
+                "+" if small(ui, true, "+", a.hint("Zoom in", "zin")) => a.zoom_by(1.4, None),
+                "Fit"
+                    if small(
+                        ui,
+                        true,
+                        "Fit",
+                        a.hint(if suite::graphics() { "Show the whole composition" } else { "Show the whole sequence" }, "zfit"),
+                    ) =>
+                {
+                    a.fit()
+                }
+                "−" if small(ui, true, "−", a.hint("Zoom out", "zout")) => a.zoom_by(1.0 / 1.4, None),
+                _ => {}
+            }
+        }
+    };
+    if wraps {
+        gap(ui);
+        zoom(ui, ["−", "Fit", "+"]);
+    } else {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| zoom(ui, ["+", "Fit", "−"]));
+    }
+}
+
+/// "Add Gaussian blur" becomes "add Gaussian blur". Names keep their capitals.
+fn lower(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect())
+}
+
+/// The menus for clips and sequences.
+fn film_menus(a: &mut App, ui: &mut Ui) {
+    let has = !a.ui.sel.is_empty();
     ui.menu_button("Clip", |ui| {
         for id in ["split", "splitAll", "trimIn", "trimOut"] {
             cmd(a, ui, id, "", true, false);
@@ -328,230 +706,4 @@ fn menus(a: &mut App, ui: &mut Ui) {
         ui.separator();
         cmd(a, ui, "goto", "Go to timecode…", true, false);
     });
-    ui.menu_button("View", |ui| {
-        for (w, n, id) in SPACES {
-            cmd(a, ui, id, &format!("{n} workspace"), true, a.ui.workspace == w);
-        }
-        ui.separator();
-        if item(ui, "Multicam angles", "", true, a.seen(Panel::Angles)) {
-            a.toggle_panel(Panel::Angles, Workspace::Edit);
-        }
-        if item(ui, "Render previews when idle", "", true, a.prefs.auto_previews) {
-            a.prefs.auto_previews ^= true;
-            a.prefs.save();
-        }
-        if item(ui, "Use proxies", "", true, a.prefs.use_proxies) {
-            a.prefs.use_proxies ^= true;
-            a.prefs.save();
-            a.update_proxies();
-        }
-        if item(ui, "Performance…", "", true, a.perf.open) {
-            a.perf.open ^= true;
-        }
-        if item(ui, "Safe margins", "", true, a.ui.safe) {
-            a.ui.safe ^= true;
-        }
-        cmd(a, ui, "snap", "", true, a.ui.snap);
-        ui.separator();
-        for id in ["zin", "zout", "zfit"] {
-            cmd(a, ui, id, "", true, false);
-        }
-        ui.separator();
-        cmd(a, ui, "full", "", true, false);
-    });
-    ui.menu_button("Window", |ui| super::windows::menu(a, ui));
-    ui.menu_button("Help", |ui| {
-        cmd(a, ui, "help", "Guide", true, false);
-        if plain(ui, "Getting started", true) {
-            a.open_guide("first-video");
-        }
-        if plain(ui, "Troubleshooting", true) {
-            a.open_guide("troubleshooting");
-        }
-        ui.separator();
-        if plain(ui, "Keyboard shortcuts…", true) {
-            a.ui.dialog = Some(Dialog::Shortcuts { find: String::new(), wait: None });
-        }
-        if plain(ui, "What's new", true) {
-            a.ui.dialog = Some(Dialog::News { seen: true });
-        }
-        if plain(ui, "Check for updates", true) {
-            a.check_for_updates();
-        }
-        if plain(ui, &format!("About {}", suite::name()), true) {
-            a.ui.dialog = Some(Dialog::About);
-        }
-    });
-}
-fn top_bar(a: &mut App, ui: &mut Ui) {
-    let r = ui.max_rect();
-    let mut end = 0.0;
-    ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(8.0, 4.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 1.0;
-        ui.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.spacing_mut().button_padding.x = 7.0;
-            menus(a, ui);
-            end = ui.cursor().left();
-        });
-        ui.add_space(12.0);
-        let name = format!("{}{}", a.doc.p.name, if a.doc.dirty { " (unsaved)" } else { "" });
-        ui.scope(|ui| {
-            ui.set_max_width((r.width() * 0.5 - 150.0 - ui.cursor().left() + r.left()).max(40.0));
-            line(ui, dim(name));
-        });
-    });
-    // The workspaces stay in the middle of the window, or right of the menus when it is narrow.
-    let w = 390.0;
-    let c = Rect::from_center_size(r.center(), vec2(w, 26.0));
-    let c = c.translate(vec2((end + 8.0 - c.left()).max(0.0), 0.0));
-    ui.scope_builder(UiBuilder::new().max_rect(c).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (k, n, id) in SPACES {
-            let on = a.ui.workspace == k;
-            let t = RichText::new(n).color(if on { Color32::WHITE } else { DIM });
-            let b = ui.add_sized([w / 5.0 - 2.0, 24.0], Button::new(t).fill(if on { RAISE2 } else { Color32::TRANSPARENT }));
-            b.widget_info(|| WidgetInfo::selected(Role::Button, true, on, n));
-            if b.on_hover_text(a.hint(&format!("{n} workspace"), id)).clicked() {
-                a.workspace(k);
-            }
-        }
-    });
-    let right = Rect::from_min_max(pos2(c.right() + 10.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
-    ui.scope_builder(UiBuilder::new().max_rect(right).layout(Layout::right_to_left(Align::Center)), |ui| {
-        super::perf::readout(a, ui);
-        super::jobs::show(a, ui);
-        update(a, ui);
-    });
-}
-/// Says that there is a newer version, without getting in the way.
-fn update(a: &mut App, ui: &mut Ui) {
-    let Some(o) = a.offered().cloned() else { return };
-    if a.work.list.iter().any(|t| t.kind == "update") {
-        return;
-    }
-    let ready = a.update_ready(&o);
-    let long = if ready { format!("Install version {}", o.version) } else { format!("Version {} is available", o.version) };
-    let t = if ui.available_width() > 190.0 { &long } else { "Update" };
-    if ui.available_width() < 56.0 {
-        return;
-    }
-    let b = Button::new(RichText::new(t).color(MARK).size(12.0)).fill(RAISE);
-    if ui.add(b).on_hover_text(if ready { "Close the app and install it" } else { "See what's new" }).clicked() {
-        a.ui.dialog = Some(Dialog::Update(o));
-    }
-}
-/// A button that is also a progress bar.
-pub fn bar(ui: &mut Ui, t: &str, p: f32, width: f32) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
-    ui.painter().rect_filled(r, 3.0, BG);
-    ui.painter().rect_filled(r.with_max_x(r.left() + r.width() * p.clamp(0.0, 1.0)), 3.0, Color32::from_rgb(0x5c, 0x4e, 0x22));
-    let g = WidgetText::from(RichText::new(t).size(12.0)).into_galley(ui, Some(egui::TextWrapMode::Truncate), width - 14.0, Font::Body);
-    ui.painter().galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, INK);
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, t));
-    resp
-}
-// ---- tools --------------------------------------------------------------------------------
-const TOOLS: [(Tool, &str, &str, &str); 8] = [
-    (Tool::Select, "select", "Select", "select"),
-    (Tool::Forward, "trackfwd", "Select forward", "trackfwd"),
-    (Tool::Razor, "razor", "Razor", "razor"),
-    (Tool::Ripple, "ripple", "Ripple trim", "ripple"),
-    (Tool::Roll, "roll", "Roll trim", "roll"),
-    (Tool::Slip, "slip", "Slip", "slip"),
-    (Tool::Slide, "slide", "Slide", "slide"),
-    (Tool::Hand, "hand", "Hand", "hand"),
-];
-fn gap(ui: &mut Ui) {
-    let (r, _) = ui.allocate_exact_size(vec2(9.0, 18.0), Sense::hover());
-    ui.painter().vline(r.center().x, r.y_range(), Stroke::new(1.0, Color32::from_gray(0x45)));
-}
-pub fn small(ui: &mut Ui, on: bool, t: &str, hint: String) -> bool {
-    let b = Button::new(RichText::new(t).size(12.0)).min_size(vec2(24.0, 20.0));
-    ui.add_enabled(on, b).on_hover_text(hint).clicked()
-}
-fn tool_bar(a: &mut App, ui: &mut Ui) {
-    let r = ui.max_rect().shrink2(vec2(8.0, 2.0));
-    let wraps = ui.max_rect().height() > 40.0;
-    let row = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| {
-        if wraps {
-            ui.horizontal_wrapped(f)
-        } else {
-            ui.with_layout(Layout::left_to_right(Align::Center), f)
-        };
-    };
-    ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-        row(ui, &mut |ui| {
-            ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
-            for (t, icon, name, id) in TOOLS {
-                let h = a.hint(name, id);
-                if ib(ui, icon, h, a.ui.tool == t) {
-                    a.ui.tool = t;
-                }
-            }
-            gap(ui);
-            for (icon, name, id) in [
-                ("split", "Split at playhead", "split"),
-                ("trash", "Delete", "delete"),
-                ("text", "Add title", "title"),
-                ("marker", "Add marker", "marker"),
-            ] {
-                let h = a.hint(name, id);
-                if ib(ui, icon, h, false) {
-                    (command(id).run)(a);
-                }
-            }
-            let h = a.hint("Keyframe rows under the clips", "keyRows");
-            if ib(ui, "diamond", h, !a.ui.lanes.is_empty()) {
-                a.toggle_lanes();
-            }
-            let h = a.hint("Keyframe graph", "graph");
-            if ib(ui, "graph", h, a.seen(Panel::Graph)) {
-                (command("graph").run)(a);
-            }
-            gap(ui);
-            let h = a.hint("Snapping", "snap");
-            if ib(ui, "magnet", h, a.ui.snap) {
-                a.ui.snap ^= true;
-            }
-            if ib(ui, "link", "Select linked picture and sound together", a.ui.link_sel) {
-                a.ui.link_sel ^= true;
-            }
-            if ib(ui, "cams", "Multicam angles", a.seen(Panel::Angles)) {
-                a.toggle_panel(Panel::Angles, Workspace::Edit);
-            }
-            if ib(ui, "mic", "Record a voice-over from the playhead", a.recorder.voice.is_some()) {
-                if a.recorder.voice.is_some() { a.stop_recording() } else { a.start_voice_over() }
-            }
-            gap(ui);
-            if small(ui, !a.doc.past.is_empty(), "Undo", a.hint("Undo", "undo")) {
-                a.undo();
-            }
-            if small(ui, !a.doc.future.is_empty(), "Redo", a.hint("Redo", "redo")) {
-                a.redo();
-            }
-            let mut zoom = |ui: &mut Ui, l: [&str; 3]| {
-                for t in l {
-                    match t {
-                        "+" if small(ui, true, "+", a.hint("Zoom in", "zin")) => a.zoom_by(1.4, None),
-                        "Fit" if small(ui, true, "Fit", a.hint("Show the whole sequence", "zfit")) => a.fit(),
-                        "−" if small(ui, true, "−", a.hint("Zoom out", "zout")) => a.zoom_by(1.0 / 1.4, None),
-                        _ => {}
-                    }
-                }
-            };
-            if wraps {
-                gap(ui);
-                zoom(ui, ["−", "Fit", "+"]);
-            } else {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| zoom(ui, ["+", "Fit", "−"]));
-            }
-        });
-    });
-}
-
-/// "Add Gaussian blur" becomes "add Gaussian blur". Names keep their capitals.
-fn lower(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or(String::new(), |f| f.to_lowercase().chain(c).collect())
 }

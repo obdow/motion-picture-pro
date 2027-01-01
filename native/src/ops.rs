@@ -491,7 +491,51 @@ impl Sequence {
         self.tidy();
     }
     /// Slides the clip, which gets time from the neighbors it touches.
+    /// Layers never stand in each other's way. Those with pictures may begin before the graphic does.
+    fn move_layers(&mut self, ids: &Ids, dt: i64, copy: bool) -> Vec<Id> {
+        let own = |t: &Track| !t.locked && t.clips.iter().any(|c| ids.contains(&c.id));
+        let l: Vec<&Arc<Track>> = self.tracks.iter().filter(|t| own(t)).collect();
+        let sound = l.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).map(|c| -c.start).max();
+        let dt = dt.max(sound.unwrap_or(i64::MIN));
+        // At least one frame stays inside.
+        let dt = dt.max(l.iter().flat_map(|t| &t.clips).map(|c| 1 - c.end()).max().unwrap_or(0));
+        let (mut out, mut names, mut links) = (vec![], HashMap::new(), HashMap::new());
+        let mut i = 0;
+        while i < self.tracks.len() {
+            if !own(&self.tracks[i]) {
+                i += 1;
+                continue;
+            }
+            if !copy {
+                for c in Arc::make_mut(&mut self.tracks[i]).clips.iter_mut().filter(|c| ids.contains(&c.id)) {
+                    Arc::make_mut(c).start += dt;
+                    out.push(c.id.clone());
+                }
+                i += 1;
+                continue;
+            }
+            let mut t = (*self.tracks[i]).clone();
+            (t.id, t.solo) = (uid(), false);
+            t.clips.retain(|c| ids.contains(&c.id));
+            for c in &mut t.clips {
+                let mut n = c.copy();
+                n.start += dt;
+                n.link_id = n.link_id.map(|l| links.entry(l).or_insert_with(uid).clone());
+                names.insert(c.id.clone(), n.id.clone());
+                out.push(n.id.clone());
+                *c = Arc::new(n);
+            }
+            self.tracks.insert(i + 1, Arc::new(t));
+            i += 2;
+        }
+        self.regroup(&names);
+        self.normalize_tracks();
+        out
+    }
     pub fn move_clips(&mut self, ids: &Ids, dt: i64, dv: i64, da: i64, copy: bool) -> Vec<Id> {
+        if self.graphic {
+            return self.move_layers(ids, dt, copy);
+        }
         let fps = self.fps.val();
         let kind = |k: TrackKind, s: &Sequence| -> Vec<usize> { (0..s.tracks.len()).filter(|&i| s.tracks[i].kind == k).collect() };
         let items: Vec<(usize, Arc<Clip>)> = self
