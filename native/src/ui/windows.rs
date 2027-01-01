@@ -379,7 +379,7 @@ fn window(a: &mut App, ctx: &Context, r: &RenderState, w: Win) {
         a.win.open.insert(id, Open { b, want: Some(at), max, age: 0 });
     }
     let names = on.iter().filter(|p| **p != Panel::Meter || on.len() == 1).map(|p| p.name()).collect::<Vec<_>>().join(", ");
-    let b = a.win.open[&id].b.clone().with_min_inner_size(least).with_title(format!("{names} - Motion Picture Pro"));
+    let b = a.win.open[&id].b.clone().with_min_inner_size(least).with_title(format!("{names} - {}", suite::name()));
     let blocked = a.ui.dialog.is_some();
     let close = ctx.show_viewport_immediate(view_of(id), b, |ui, _| {
         let c = ui.ctx().clone();
@@ -474,7 +474,7 @@ fn video(a: &mut App, ctx: &Context, r: &RenderState) {
     let since = *a.win.video.get_or_insert_with(Instant::now);
     // On another screen the keys stay with the main window.
     let b = ViewportBuilder::default()
-        .with_title("Video - Motion Picture Pro")
+        .with_title(format!("Video - {}", suite::name()))
         .with_icon(logo())
         .with_decorations(false)
         .with_active(own == Some(i))

@@ -85,6 +85,10 @@ impl Project {
         let f = if m.fps.val() > 0.0 { m.fps.val() } else { 30.0 };
         c.source_time(local, fps).clamp(0.0, (self.length(m) - 0.5 / f).max(0.0))
     }
+    /// The layer that another one shows through at a frame.
+    pub fn window<'a>(&self, s: &'a Sequence, c: &Clip, f: i64) -> Option<&'a Arc<Clip>> {
+        s.clip(&c.window.as_ref()?.layer).filter(|x| f >= x.start && f < x.end())
+    }
     pub fn matte_at<'a>(&self, c: &Clip, m: &'a Media, t: f64) -> Option<&'a MatteFile> {
         c.matte.as_ref().filter(|x| x.on)?;
         m.mattes.as_ref()?.iter().find(|q| t >= q.a - 0.02 && t <= q.b + 0.02)
@@ -120,6 +124,15 @@ impl Project {
                     continue;
                 }
                 self.clip_needs(s, &c, local, &key, c.effects.len(), out, depth);
+                // The layers that it shows through, which may be hidden themselves.
+                let (mut w, mut n) = (self.window(s, &c, f), 0);
+                while let Some(x) = w.filter(|_| n < 8) {
+                    let key = format!("{prefix}{}", x.id);
+                    if !out.iter().any(|o| o.key == key) {
+                        self.clip_needs(s, x, (f - x.start) as f64, &key, x.effects.len(), out, depth);
+                    }
+                    (w, n) = (self.window(s, x, f), n + 1);
+                }
             }
         }
     }
@@ -189,6 +202,10 @@ impl Sequence {
     pub fn visible(&self, only: Which) -> Vec<&Arc<Track>> {
         let v = self.tracks.iter().filter(|t| t.kind == TrackKind::Video);
         match only {
+            // In a graphic, the eye of a layer and its solo button work like those of sound.
+            Which::All if self.graphic && self.tracks.iter().any(|t| t.solo && t.kind == TrackKind::Video) => {
+                v.filter(|t| t.solo).collect()
+            }
             Which::All => v.filter(|t| !t.muted).collect(),
             Which::Angle(n) => v.skip(n).take(1).collect(),
             Which::Below(n) => v.filter(|t| !t.muted).take(n).collect(),

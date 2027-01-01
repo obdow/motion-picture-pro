@@ -375,8 +375,7 @@ impl App {
     }
     /// What is shown first: a file that was opened, a rescue, the news or the start page.
     fn begin(&mut self, files: Vec<String>) {
-        let (open, media): (Vec<String>, Vec<String>) =
-            files.into_iter().partition(|f| matches!(crate::library::ext(f).as_str(), "mppro" | "rwproj"));
+        let (open, media): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| crate::suite::opens(f));
         let quiet = self.probe.is_some();
         if let Some(f) = open.into_iter().next() {
             self.open_file(f, None);
@@ -658,7 +657,7 @@ impl App {
         });
     }
     fn watch_window(&mut self) {
-        let t = format!("{}{} - Motion Picture Pro", self.doc.p.name, if self.doc.dirty { " (unsaved)" } else { "" });
+        let t = format!("{}{} - {}", self.doc.p.name, if self.doc.dirty { " (unsaved)" } else { "" }, crate::suite::name());
         if t != self.title {
             self.ctx.send_viewport_cmd(ViewportCommand::Title(t.clone()));
             self.title = t;
@@ -1001,7 +1000,7 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
     setup.device_descriptor = Arc::new(crate::gpu::device_descriptor);
     let p = Prefs::load();
     let mut v = egui::ViewportBuilder::default()
-        .with_title("Motion Picture Pro")
+        .with_title(crate::suite::name())
         .with_icon(logo())
         .with_min_inner_size([980.0, 600.0])
         .with_inner_size([1440.0, 860.0]);
@@ -1017,6 +1016,6 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         ..Default::default()
     };
     crate::films::for_window();
-    eframe::run_native("Motion Picture Pro", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
+    eframe::run_native(crate::suite::name(), o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
         .map_err(|e| e.to_string())
 }

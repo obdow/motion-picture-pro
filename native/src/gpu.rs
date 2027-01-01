@@ -25,7 +25,7 @@ pub struct Src {
 pub fn device_descriptor(a: &Adapter) -> DeviceDescriptor<'static> {
     let l = a.limits();
     DeviceDescriptor {
-        label: Some("Motion Picture Pro"),
+        label: Some("Motion suite"),
         required_features: a.features() & Features::TEXTURE_FORMAT_16BIT_NORM,
         required_limits: Limits {
             max_texture_dimension_2d: l.max_texture_dimension_2d,

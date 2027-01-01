@@ -144,7 +144,7 @@ pub fn draw(a: &mut App, ctx: &Context) -> Option<Dialog> {
                     }
                 });
             }
-            row(ui, "This window", |ui| toggle(ui, c.hide, "Hide Motion Picture Pro while recording").inspect(|v| c.hide = *v));
+            row(ui, "This window", |ui| toggle(ui, c.hide, &format!("Hide {} while recording", suite::name())).inspect(|v| c.hide = *v));
             row(ui, "Countdown", |ui| number(ui, c.count as f64, span(0.0, 600.0).unit(" s"), 62.0, "Countdown").inspect(|v| c.count = *v as u32));
             ui.add_space(4.0);
             if link(ui, if c.more { "Fewer options" } else { "More options" }).clicked() {

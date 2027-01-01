@@ -69,6 +69,9 @@ impl Clip {
             v.extend(m.expand.as_mut());
             v.extend(m.radius.as_mut());
         }
+        if self.vector.as_ref().is_some_and(|q| q.moves()) {
+            v.extend(Arc::make_mut(self.vector.as_mut().unwrap()).parts.iter_mut().flat_map(|p| p.set.values_mut()));
+        }
         v
     }
     fn map_times(&mut self, f: impl Fn(f64) -> f64) {
@@ -77,6 +80,9 @@ impl Clip {
         }
         for s in self.masks.iter_mut().filter_map(|m| m.shapes.as_mut()).flatten() {
             s.t = f(s.t);
+        }
+        if let Some(v) = self.vector.as_mut().filter(|v| v.parts.iter().any(|p| p.shapes.is_some())) {
+            Arc::make_mut(v).parts.iter_mut().filter_map(|p| p.shapes.as_mut()).flatten().for_each(|s| s.t = f(s.t));
         }
     }
     /// Moves every keyframe by d frames.
@@ -549,6 +555,17 @@ impl Sequence {
     pub fn place(&mut self, p: Pair, mode: Place, video: Option<&str>, audio: Option<&str>) -> Vec<Id> {
         let Some((at, len)) = p.v.as_ref().or(p.a.as_ref()).map(|c| (c.start, c.dur)) else { return vec![] };
         let fps = self.fps.val();
+        if self.graphic {
+            // Every new layer goes on top. Nothing is ever in its way.
+            let mut out = vec![];
+            for (kind, c) in [(TrackKind::Video, p.v), (TrackKind::Audio, p.a)] {
+                let Some(c) = c else { continue };
+                let t = self.add_track(kind);
+                out.push(c.id.clone());
+                self.track_mut(&t).unwrap().clips.push(Arc::new(c));
+            }
+            return out;
+        }
         if mode == Place::Insert {
             self.insert_gap(at, len);
         }
@@ -872,7 +889,9 @@ impl Project {
         let image = m.kind == MediaKind::Image;
         let dur = if image { (5.0 * fps).round() as i64 } else { (((b - a) * fps).round() as i64).max(1) };
         let nested = matches!(m.kind, MediaKind::Sequence | MediaKind::Multicam);
-        let (vis, aud) = (m.kind != MediaKind::Audio, m.has_audio || nested);
+        // A graphic without sound leaves nothing behind on the sound tracks.
+        let silent = m.sequence_id.as_ref().and_then(|q| self.sequences.get(q)).is_some_and(|q| q.graphic && !self.sounds(q, 0));
+        let (vis, aud) = (m.kind != MediaKind::Audio, (m.has_audio || nested) && !silent);
         let link = (vis && aud).then(uid);
         let make = || Clip {
             media_id: Some(m.id.clone()),
@@ -884,6 +903,17 @@ impl Project {
         };
         Pair { v: vis.then(make), a: aud.then(make) }
     }
+    /// Is there any sound in it?
+    fn sounds(&self, s: &Sequence, depth: u32) -> bool {
+        let of = |c: &Clip| {
+            let Some(m) = self.media_of(c) else { return false };
+            match m.sequence_id.as_ref().and_then(|q| self.sequences.get(q)) {
+                Some(q) => depth < 8 && self.sounds(q, depth + 1),
+                None => m.has_audio,
+            }
+        };
+        s.tracks.iter().filter(|t| t.kind == TrackKind::Audio).flat_map(|t| &t.clips).any(|c| of(c))
+    }
     /// Moves clips into a sequence of their own and leaves one clip in their place.
     pub fn nest(&mut self, ids: &Ids, name: &str) -> Option<Id> {
         let s = self.seq().clone();
@@ -893,6 +923,15 @@ impl Project {
         let b = items.iter().map(|c| c.end()).max()?;
         let of = |k| s.tracks.iter().find(|t| t.kind == k && own(t)).map(|t| t.id.clone());
         let (vt, at) = (of(TrackKind::Video), of(TrackKind::Audio));
+        // A composition inside of another one is as long as that one, so the layers keep their times.
+        let (a, b) = if s.graphic { (0, s.duration()) } else { (a, b) };
+        // The new layer takes the place of the highest one that goes.
+        let under = s.tracks.iter().rposition(|t| t.kind == TrackKind::Video && own(t)).and_then(|i| {
+            s.tracks[..i].iter().rev().find(|t| t.kind == TrackKind::Video && !own(t)).and_then(|t| Some(t.clips.first()?.id.clone()))
+        });
+        if s.graphic {
+            self.seq_mut().release(ids, a);
+        }
         let mut q = Sequence {
             id: uid(),
             name: name.into(),
@@ -928,7 +967,10 @@ impl Project {
         pair.a = pair.a.filter(|_| at.is_some());
         let s = self.seq_mut();
         s.remove(ids, false);
-        s.place(pair, Place::Overwrite, vt.as_deref(), at.as_deref());
+        let new = s.place(pair, Place::Overwrite, vt.as_deref(), at.as_deref());
+        if s.graphic {
+            s.restack(&new.into_iter().collect(), under.as_ref());
+        }
         Some(id)
     }
     /// Would putting sequence `child` into `target` make a loop?

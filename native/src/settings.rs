@@ -1,7 +1,7 @@
 //! What an exported file can look like, and the presets.
 use crate::model::{Fps, names};
 use crate::pack::{Planes, Shape};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 names!(Vc {
     H264 = "h264", Hevc = "hevc", Av1 = "av1", ProRes = "prores", ProRes4444 = "prores4444", ProResXq = "proresxq", Dnxhr = "dnxhr",

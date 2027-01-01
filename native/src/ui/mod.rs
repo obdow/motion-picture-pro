@@ -31,6 +31,7 @@ pub mod pre {
     pub use crate::app::*;
     pub use crate::model::*;
     pub use crate::ops::{Edge, Place};
+    pub use crate::suite;
     pub use crate::time::{length, timecode};
     pub use eframe::egui::{
         self, Align, Align2, Button, Color32, ComboBox, Context, CursorIcon, FontId, Frame, Key as Press, Label, Layout, Margin, Mesh,

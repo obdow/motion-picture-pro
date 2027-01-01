@@ -268,7 +268,7 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
             let o = boxed(ctx, "Recover your last session?", 420.0, false, f, |ui| {
                 para(
                     ui,
-                    format!("Motion Picture Pro closed unexpectedly. An autosave of {} from {} is available.", s.name, prefs::date(s.at)),
+                    format!("{} closed unexpectedly. An autosave of {} from {} is available.", suite::name(), s.name, prefs::date(s.at)),
                 )
             });
             if o.ok {
@@ -284,7 +284,10 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::Autosaves(l) => {
             let mut open = None;
             let o = boxed(ctx, "Open an autosave", 420.0, false, shut(), |ui| {
-                note(ui, "Motion Picture Pro keeps the last 20 versions of every project. Opening one does not change your saved file.");
+                note(
+                    ui,
+                    format!("{} keeps the last 20 versions of every project. Opening one does not change your saved file.", suite::name()),
+                );
                 if l.is_empty() {
                     empty(ui, "There are no autosaves yet");
                 }
@@ -817,7 +820,7 @@ fn draw(a: &mut App, ctx: &Context, d: Dialog) -> Option<Dialog> {
         Dialog::Record => return super::record::draw(a, ctx),
         Dialog::VoiceOver => return super::record::voice(a, ctx),
         Dialog::About => {
-            let o = boxed(ctx, "Motion Picture Pro", 420.0, false, shut(), |ui| {
+            let o = boxed(ctx, suite::name(), 420.0, false, shut(), |ui| {
                 ui.horizontal_top(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
                     egui::Image::new(&logo_texture(ui.ctx())).paint_at(ui, r);
@@ -929,7 +932,7 @@ fn welcome(a: &mut App, ctx: &Context) -> Option<Dialog> {
                 }
                 for f in recent.iter() {
                     let n = short(f);
-                    let n = n.strip_suffix(".mppro").or(n.strip_suffix(".rwproj")).unwrap_or(n);
+                    let n = suite::bare(n);
                     fonts_for(ui.ctx(), n);
                     let b = Button::new(n).fill(Color32::TRANSPARENT).truncate().min_size(vec2(236.0, 24.0));
                     if ui.add(b).on_hover_text(f).clicked() {

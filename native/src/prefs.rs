@@ -25,6 +25,10 @@ pub fn data() -> &'static Path {
         d
     })
 }
+/// Each program of the suite has settings of its own.
+fn settings() -> &'static str {
+    if crate::suite::graphics() { "graphics.json" } else { "settings.json" }
+}
 pub fn home(folder: &str) -> PathBuf {
     env("USERPROFILE").or_else(|| env("HOME")).unwrap_or_else(std::env::temp_dir).join(folder)
 }
@@ -125,14 +129,14 @@ impl Default for Prefs {
 impl Prefs {
     pub fn load() -> Self {
         let read = |f: PathBuf| serde_json::from_str::<Prefs>(&std::fs::read_to_string(f).ok()?).ok();
-        let now = read(data().join("settings.json")).map(|mut p| {
+        let now = read(data().join(settings())).map(|mut p| {
             p.desk.check();
             p.desk.close_source();
             p
         });
         now.unwrap_or_else(|| {
             // The first start takes over what was set in version 1.
-            let old = if env("MPP_DATA").is_some() { None } else { read(version1().join("settings.json")) };
+            let old = if env("MPP_DATA").is_some() || crate::suite::graphics() { None } else { read(version1().join("settings.json")) };
             let old = old.unwrap_or_default();
             Prefs {
                 recent: old.recent,
@@ -146,7 +150,7 @@ impl Prefs {
     }
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {
-            _ = write_safely(&data().join("settings.json"), s.as_bytes());
+            _ = write_safely(&data().join(settings()), s.as_bytes());
         }
     }
     /// The folder for files that can be made again.
@@ -206,7 +210,7 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 fn auto_dir() -> PathBuf {
-    let d = data().join("autosave");
+    let d = data().join(if crate::suite::graphics() { "graphics-autosave" } else { "autosave" });
     _ = std::fs::create_dir_all(&d);
     d
 }
@@ -216,7 +220,7 @@ pub fn autosaves() -> Vec<Saved> {
         .flatten()
         .filter_map(|e| {
             let f = e.file_name().into_string().ok()?;
-            let (id, t) = f.strip_suffix(".mppro")?.split_once("__")?;
+            let (id, t) = f.strip_suffix(crate::suite::me().ext())?.strip_suffix('.')?.split_once("__")?;
             Some(Saved { file: e.path().to_string_lossy().into(), name: String::new(), id: id.into(), at: t.parse().ok()? })
         })
         .collect();
@@ -226,7 +230,7 @@ pub fn autosaves() -> Vec<Saved> {
 /// Keeps the last 20 versions of each project.
 pub fn autosave(id: &str, name: &str, json: &str) -> Result<(), String> {
     let at = now_ms();
-    let f = auto_dir().join(format!("{id}__{at}.mppro"));
+    let f = auto_dir().join(format!("{id}__{at}.{}", crate::suite::me().ext()));
     write_safely(&f, json.as_bytes())?;
     for old in autosaves().iter().filter(|s| s.id == id).skip(20) {
         _ = std::fs::remove_file(&old.file);

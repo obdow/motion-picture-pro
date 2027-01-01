@@ -63,7 +63,7 @@ macro_rules! names {
             fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(self.name()) }
         }
         impl<'de> Deserialize<'de> for $t {
-            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
                 Ok(Option::<String>::deserialize(d)?.map_or_else(Self::default, |s| Self::of(&s)))
             }
         }
@@ -280,6 +280,12 @@ pub struct Media {
     pub mtime: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sequence_id: Option<Id>,
+    /// For a graphic from a file: which composition in that file it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comp: Option<Id>,
+    /// The graphic that brought this file along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Id>,
     pub input_transform: InputTransform,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_lut: Option<Id>,
@@ -966,7 +972,20 @@ pub struct Erase {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Vec<Id>>,
 }
-names!(ClipKind { Media = "media", Text = "text", Solid = "solid", Adjustment = "adjustment", Shape = "shape", Caption = "caption" });
+names!(
+    ClipKind {
+        Media = "media", Text = "text", Solid = "solid", Adjustment = "adjustment", Shape = "shape", Caption = "caption", Vector = "vector",
+        Null = "null"
+    }
+);
+names!(Through { Alpha = "alpha", NotAlpha = "notAlpha", Luma = "luma", NotLuma = "notLuma" });
+/// A layer shows through another one: where that is opaque or bright, or where it is not.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Window {
+    pub layer: Id,
+    #[serde(default)]
+    pub how: Through,
+}
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Clip {
@@ -1002,6 +1021,14 @@ pub struct Clip {
     pub text: Option<TextProps>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<ShapeProps>,
+    /// Drawn shapes, which a graphic is made of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vector: Option<Arc<crate::vector::Vector>>,
+    /// The layer that this one follows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     pub audio: ClipAudio,
@@ -1037,6 +1064,9 @@ impl Default for Clip {
             masks: vec![],
             text: None,
             shape: None,
+            vector: None,
+            parent: None,
+            window: None,
             color: None,
             audio: ClipAudio::default(),
             angle: None,
@@ -1155,6 +1185,15 @@ pub struct Sequence {
     /// Works in Rec. 2020 with the HLG curve, so highlights above standard white survive.
     #[serde(skip_serializing_if = "no", deserialize_with = "or_default")]
     pub hdr: bool,
+    /// A graphic: every track holds one clip, which is called a layer.
+    #[serde(skip_serializing_if = "no", deserialize_with = "or_default")]
+    pub graphic: bool,
+    /// How long it is, when that does not depend on the clips.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "some_frames")]
+    pub length: Option<i64>,
+    /// The file in the media panel that brought this along. It is not shown by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Id>,
 }
 impl Default for Sequence {
     fn default() -> Self {
@@ -1173,6 +1212,9 @@ impl Default for Sequence {
             master_fx: vec![],
             multicam: false,
             hdr: false,
+            graphic: false,
+            length: None,
+            owner: None,
         }
     }
 }
@@ -1200,7 +1242,15 @@ impl Sequence {
             ..Default::default()
         }
     }
+    /// An empty graphic, `secs` seconds long.
+    pub fn composition(name: &str, width: u32, height: u32, fps: Fps, secs: f64) -> Self {
+        let length = Some(((secs * fps.val()).round() as i64).max(1));
+        Sequence { graphic: true, length, ..Self::new(name, width, height, fps, 0, 0) }
+    }
     pub fn duration(&self) -> i64 {
+        if let Some(l) = self.length {
+            return l.max(1);
+        }
         self.tracks.iter().flat_map(|t| &t.clips).map(|c| c.end()).max().unwrap_or(0)
     }
     pub fn clips(&self) -> impl Iterator<Item = &Arc<Clip>> {
@@ -1284,12 +1334,16 @@ impl Default for Project {
         }
     }
 }
-pub const APP: &str = "motion-picture-pro";
 impl Project {
     pub fn new(name: &str) -> Self {
-        let s = Sequence::new("Sequence 1", 1920, 1080, Fps::default(), 3, 3);
+        if crate::suite::graphics() {
+            return Self::with(name, Sequence::composition("Composition 1", 1920, 1080, Fps::default(), 10.0));
+        }
+        Self::with(name, Sequence::new("Sequence 1", 1920, 1080, Fps::default(), 3, 3))
+    }
+    pub fn with(name: &str, s: Sequence) -> Self {
         Project {
-            app: APP.into(),
+            app: crate::suite::me().file().into(),
             id: uid(),
             name: name.into(),
             seq_order: vec![s.id.clone()],
@@ -1316,15 +1370,21 @@ impl Project {
     }
     /// Reads a project file of any version.
     pub fn from_json(s: &str) -> Result<Self, String> {
-        let bad = "This file is not a Motion Picture Pro project, or it is damaged.";
+        let me = crate::suite::me();
+        Self::read(s, me)
+    }
+    /// Reads a project of one of the programs.
+    pub fn read(s: &str, me: crate::suite::Program) -> Result<Self, String> {
+        let bad = format!("This file is not a {}, or it is damaged.", me.work());
         let mut p: Project = serde_json::from_str(s.trim_start_matches('\u{feff}')).map_err(|e| format!("{bad} ({e})"))?;
-        if !matches!(p.app.as_str(), APP | "reelwright") || p.sequences.is_empty() {
-            return Err(bad.into());
+        let old = me == crate::suite::Program::Picture && p.app == "reelwright";
+        if p.app != me.file() && !old || p.sequences.is_empty() {
+            return Err(bad);
         }
         if p.version > 1 {
-            return Err("This project was made with a newer version of Motion Picture Pro.".into());
+            return Err(format!("This project was made with a newer version of {}.", me.name()));
         }
-        p.app = APP.into();
+        p.app = me.file().into();
         for (id, m) in &mut p.media {
             if m.id != *id {
                 Arc::make_mut(m).id = id.clone();
@@ -1348,13 +1408,16 @@ impl Project {
                 }
             }
         }
-        p.seq_order.retain(|x| p.sequences.contains_key(x));
-        for id in p.sequences.keys() {
+        p.seq_order.retain(|x| p.sequences.get(x).is_some_and(|s| s.owner.is_none()));
+        for id in p.sequences.iter().filter(|s| s.1.owner.is_none()).map(|s| s.0) {
             if !p.seq_order.contains(id) {
                 p.seq_order.push(id.clone());
             }
         }
-        if !p.sequences.contains_key(&p.active) {
+        if p.seq_order.is_empty() {
+            return Err(bad);
+        }
+        if !p.seq_order.contains(&p.active) {
             p.active = p.seq_order[0].clone();
         }
         Ok(p)
@@ -1367,6 +1430,6 @@ impl Project {
             #[serde(rename = "savedWith")]
             with: &'a str,
         }
-        serde_json::to_string(&Out { p: self, with: "Motion Picture Pro" }).expect("a project can always be written")
+        serde_json::to_string(&Out { p: self, with: crate::suite::name() }).expect("a project can always be written")
     }
 }

@@ -6,6 +6,7 @@ use crate::looks;
 use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
+use crate::suite;
 use crate::ui::desk::Panel;
 use crate::ui::kit::Path as Setting;
 use crate::ui::nodes::Join;
@@ -968,19 +969,19 @@ impl App {
         if let Some(f) = self.doc.path.clone().filter(|_| !other) {
             return self.save_to(f, then);
         }
-        let name = format!("{}.mppro", self.doc.p.name);
+        let name = format!("{}.{}", self.doc.p.name, suite::me().ext());
         self.work.aside(
             move || {
                 let d = rfd::FileDialog::new()
                     .set_title("Save project")
                     .set_file_name(name)
-                    .add_filter("Motion Picture Pro project", &["mppro"]);
+                    .add_filter(suite::me().work(), &[suite::me().ext()]);
                 d.ask_save().map(|p| p.to_string_lossy().into_owned())
             },
             |a, f| {
                 if let Some(f) = f {
                     let name = short(&f);
-                    let name = name.strip_suffix(".mppro").or(name.strip_suffix(".rwproj")).unwrap_or(name).to_string();
+                    let name = suite::bare(name).to_string();
                     Arc::make_mut(&mut a.doc.p).name = name;
                     a.save_to(f, then);
                 }
@@ -1018,7 +1019,7 @@ impl App {
         self.guard(|a| {
             a.work.aside(
                 || {
-                    let d = rfd::FileDialog::new().set_title("Open project").add_filter("Motion Picture Pro project", &["mppro", "rwproj"]);
+                    let d = rfd::FileDialog::new().set_title("Open project").add_filter(suite::me().work(), suite::me().opens());
                     d.ask_file().map(|p| p.to_string_lossy().into_owned())
                 },
                 |a, f| {

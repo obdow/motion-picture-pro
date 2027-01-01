@@ -25,7 +25,7 @@ pub const MEDIA: &[&str] = &[
     "m4a", "flac", "ogg", "opus", "wma", "aiff", "aif", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "avif", "psd",
     "exr", "dpx", "tga",
 ];
-const NOT_MEDIA: &[&str] = &["srt", "vtt", "cube", "mppro", "rwproj", "txt", "json", "xml", "fcpxml", "db", "ini", "ds_store"];
+const NOT_MEDIA: &[&str] = &["srt", "vtt", "cube", "rwproj", "txt", "json", "xml", "fcpxml", "db", "ini", "ds_store"];
 pub fn ext(p: &str) -> String {
     Path::new(p).extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase())
 }

@@ -35,6 +35,7 @@ impl Doc {
     pub fn edit<R>(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Project) -> R) -> R {
         let mut next = self.p.clone();
         let r = f(Arc::make_mut(&mut next));
+        Arc::make_mut(&mut next).settle();
         if same(&next, &self.p) {
             return r;
         }
@@ -81,6 +82,7 @@ impl Doc {
     }
     pub fn commit(&mut self) {
         if let Some((label, b)) = self.base.take() {
+            Arc::make_mut(&mut self.p).settle();
             if !same(&b, &self.p) {
                 self.push(&label, b);
             }

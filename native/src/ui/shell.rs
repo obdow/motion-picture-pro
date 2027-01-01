@@ -88,7 +88,7 @@ fn drops(a: &mut App, ui: &Ui) {
     if l.is_empty() {
         return;
     }
-    let project = l.iter().find(|f| matches!(crate::library::ext(f).as_str(), "mppro" | "rwproj")).cloned();
+    let project = l.iter().find(|f| suite::opens(f)).cloned();
     if let Some(f) = project {
         a.guard(|a| a.open_file(f, None));
     } else if !super::timeline::dropped(a, ui, &l) {
@@ -378,7 +378,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
         if plain(ui, "Check for updates", true) {
             a.check_for_updates();
         }
-        if plain(ui, "About Motion Picture Pro", true) {
+        if plain(ui, &format!("About {}", suite::name()), true) {
             a.ui.dialog = Some(Dialog::About);
         }
     });

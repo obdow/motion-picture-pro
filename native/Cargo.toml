@@ -7,9 +7,17 @@ license = "GPL-3.0-or-later"
 description = "Motion Picture Pro, rewritten in Rust"
 publish = false
 
+[lib]
+name = "studio"
+path = "src/lib.rs"
+
 [[bin]]
 name = "motion-picture-pro"
 path = "src/main.rs"
+
+[[bin]]
+name = "motion-graphics-pro"
+path = "src/graphics.rs"
 
 [dependencies]
 png = "0.18"

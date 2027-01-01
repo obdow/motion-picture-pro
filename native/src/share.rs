@@ -226,7 +226,7 @@ fn collect(mut p: Project, dir: &Path, t: &Task) -> Res<(String, usize, u64)> {
             f.clone_from(n);
         }
     });
-    let out = dir.join(format!("{}.mppro", clean(&p.name))).to_string_lossy().into_owned();
+    let out = dir.join(format!("{}.{}", clean(&p.name), crate::suite::me().ext())).to_string_lossy().into_owned();
     crate::prefs::write_safely(Path::new(&out), p.to_json().as_bytes())?;
     Ok((out, l.len(), total))
 }

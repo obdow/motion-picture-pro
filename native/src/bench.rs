@@ -112,7 +112,7 @@ fn draw(progs: &Arc<Programs>, p: &Project) -> Res<f64> {
 pub fn measure(gpu: &Gpu, path: &str, dir: &std::path::Path, say: &mut dyn FnMut(String)) -> Res<()> {
     let m = media::probe(path)?;
     let i = &gpu.info;
-    say(format!("Motion Picture Pro {}", env!("CARGO_PKG_VERSION")));
+    say(format!("{} {}", crate::suite::name(), env!("CARGO_PKG_VERSION")));
     say(format!("Graphics: {} ({:?}, {:?}) {} {}", i.name, i.backend, i.device_type, i.driver, i.driver_info));
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
     say(format!("Processor: {}", crate::perf::cpu_name()));

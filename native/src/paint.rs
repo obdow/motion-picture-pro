@@ -1,8 +1,8 @@
 //! Titles, captions, shapes and masks, drawn like in version 1: into a picture that the graphics chip then uses.
 use crate::fonts::{FONTS, Face, Shaped, shape};
 use crate::model::{
-    Align, Bar, CaptionAnim, CaptionStyle, Highlight, Mask, MaskKind, MaskMode, MaskPoint, Param, ShapeKind, ShapeProps, TextAnim,
-    TextLoop, TextProps, TextStyle, Unit, VAlign,
+    Align, Bar, CaptionAnim, CaptionStyle, Highlight, Mask, MaskKind, MaskMode, MaskPoint, Param, ShapeKey, ShapeKind, ShapeProps,
+    TextAnim, TextLoop, TextProps, TextStyle, Unit, VAlign,
 };
 use crate::rich::Part;
 use std::f64::consts::PI;
@@ -1172,9 +1172,12 @@ pub fn shape_clip(px: &mut PixmapMut, p: &ShapeProps, sw: f64, sh: f64, k: f64) 
 // ---- masks -------------------------------------------------------------------------
 /// The outline of a free shape at a frame, between its animated versions.
 pub fn outline_at(m: &Mask, f: f64) -> Vec<MaskPoint> {
-    let k = match &m.shapes {
+    outline(&m.points, m.shapes.as_ref(), f)
+}
+pub fn outline(points: &[MaskPoint], shapes: Option<&Vec<ShapeKey>>, f: f64) -> Vec<MaskPoint> {
+    let k = match shapes {
         Some(k) if !k.is_empty() => k,
-        _ => return m.points.clone(),
+        _ => return points.to_vec(),
     };
     let z = k.last().unwrap();
     if f <= k[0].t {
