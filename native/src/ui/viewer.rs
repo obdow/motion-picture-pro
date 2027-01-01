@@ -69,6 +69,13 @@ impl Place2 {
     fn sink(&self, q: [f64; 2]) -> [f64; 2] {
         self.g.as_ref().map_or(q, |g| ap(&inv3(*g), q[0], q[1]))
     }
+    /// How far its position has to move, so that the middle of what it shows comes to this place.
+    pub fn way_to(&self, q: [f64; 2]) -> [f64; 2] {
+        let p = self.corners();
+        let mid = [0, 1].map(|i| p.iter().map(|c| c[i]).sum::<f64>() / 4.0);
+        let (a, b) = (self.sink(mid), self.sink(q));
+        [b[0] - a[0], b[1] - a[1]]
+    }
     /// Would a click here mean this clip? Shape layers are only where they show something.
     pub fn touch(&self, a: &App, q: [f64; 2], near: f64) -> bool {
         match self.c.kind {

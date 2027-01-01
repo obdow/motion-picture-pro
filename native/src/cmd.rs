@@ -556,7 +556,8 @@ impl App {
     pub fn nest(&mut self) {
         let ids = self.sel();
         if !ids.is_empty() {
-            let name = format!("Nest {}", self.doc.p.seq_order.len());
+            let n = self.doc.p.seq_order.len();
+            let name = if suite::graphics() { format!("Composition {}", n + 1) } else { format!("Nest {n}") };
             self.doc.edit("Nest clips", false, |p| _ = p.nest(&ids, &name));
             self.set_sel([]);
         }

@@ -219,10 +219,17 @@ impl App {
     /// Puts the selected layers into the middle of the picture.
     pub fn center(&mut self) {
         let (ids, f) = (self.ui.sel.clone(), self.playhead());
+        let (w, h) = (self.seq().width as f64, self.seq().height as f64);
+        let by: std::collections::HashMap<Id, [f64; 2]> = ids
+            .iter()
+            .filter_map(|i| self.seq().clip(i))
+            .map(|c| (c.id.clone(), super::viewer::Place2::of(self, c).way_to([w / 2.0, h / 2.0])))
+            .collect();
         self.patch("Center in frame", &ids, false, |c| {
-            let t = (f - c.start) as f64;
-            c.tf.x.put(t, 0.0);
-            c.tf.y.put(t, 0.0);
+            let (t, Some(d)) = ((f - c.start) as f64, by.get(&c.id)) else { return };
+            let (x, y) = (c.tf.x.at(t) + d[0], c.tf.y.at(t) + d[1]);
+            c.tf.x.put(t, x);
+            c.tf.y.put(t, y);
         });
     }
     /// Moves layers in time, so that they begin or end at the playhead. Trimming cuts them there instead.

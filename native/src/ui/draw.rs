@@ -319,7 +319,12 @@ pub fn tools(a: &mut App, ui: &mut Ui, r: Rect, k: f64, resp: &Response) -> bool
             } else {
                 let mut c = Clip {
                     name: "Text".into(),
-                    text: Some(TextProps { text: "Text".into(), ..Default::default() }),
+                    text: Some(TextProps {
+                        text: "Text".into(),
+                        point: true,
+                        style: TextStyle { align: crate::model::Align::Left, ..Default::default() },
+                        ..Default::default()
+                    }),
                     ..Clip::new(ClipKind::Text, 0, 1)
                 };
                 (c.tf.x, c.tf.y) = ((q[0] - s.width as f64 / 2.0).into(), (q[1] - s.height as f64 / 2.0).into());

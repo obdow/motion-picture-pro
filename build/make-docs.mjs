@@ -44,6 +44,17 @@ const COMMANDS = facts('shortcut groups', 5, text('native/src/cmd.rs'), /^ {4}"(
       keys: JSON.parse(keys),
     })),
 );
+// Motion Graphics Pro has most commands of the editor, some with other shortcuts, and some of its own.
+const RUST = (name) => text('native/src/cmd.rs').split(`const ${name}: `)[1].split('];')[0].replace(/\\\\/g, '\\'),
+  OTHER = new Map(
+    facts('shortcuts of Motion Graphics Pro', 30, RUST('GRAPHICS'), /\("(\w+)", &\[([^\]]*(?:"[^"]*\][^"]*")?[^\]]*)\]\)/g).map(([, id, l]) => [
+      id,
+      [...l.matchAll(/"([^"]+)"/g)].map((m) => m[1]),
+    ]),
+  ),
+  FILM = facts('commands for films only', 20, RUST('FILM'), /"(\w+)"/g).map((m) => m[1]),
+  OWN = ['Drawing', 'Layers'],
+  GRAPHICS = COMMANDS.filter((c) => !FILM.includes(c.id) && c.group !== 'Graphics').map((c) => ({ ...c, keys: OTHER.get(c.id) || c.keys }));
 const PRESETS = facts(
   'presets',
   15,
@@ -79,16 +90,17 @@ const KEY = { Left: '←', Right: '→', Up: '↑', Down: '↓' },
       .split(/\+(?=.)/)
       .map((x) => `<kbd>${esc(KEY[x] || x).replace(/[\\`*_|]/g, (c) => `&#${c.charCodeAt(0)};`)}</kbd>`)
       .join('<i>+</i>');
-const cmd = (id) => {
-  const c = A.COMMANDS.find((x) => x.id === id);
-  if (!c) {
-    bad(`unknown shortcut {k:${id}}`);
+const cmd = (id, l) => {
+  const c = l.find((x) => x.id === id);
+  if (!c?.keys.length) {
+    bad(`unknown shortcut ${id}`);
     return '?';
   }
   return `<span class="k">${kbd(c.keys[0])}</span>`;
 };
 const label = (s, where) => {
-  if (!SRC.includes(s)) bad(`${where}: nothing in the app is called "${s}"`);
+  // The code names the program that is running.
+  if (!SRC.includes(s) && !SRC.includes(s.replace('Motion Picture Pro', '{}'))) bad(`${where}: nothing in the app is called "${s}"`);
   return esc(s);
 };
 const have = new Set(fs.readdirSync(P('docs/images'))),
@@ -133,16 +145,19 @@ const gallery = (list, kind, pre) =>
           .join('')}</div>\n`,
     )
     .join('');
+const keys = (l) =>
+  [...new Set(l.map((c) => c.group))]
+    .map(
+      (g) =>
+        `\n## ${g}\n\n<div class="keys">${l
+          .filter((c) => c.group === g)
+          .map((c) => `<div><span>${esc(c.label)}</span><span class="k">${c.keys.map(kbd).join(' or ')}</span></div>`)
+          .join('')}</div>\n`,
+    )
+    .join('');
 const GEN = {
-  shortcuts: () =>
-    [...new Set(A.COMMANDS.map((c) => c.group))]
-      .map(
-        (g) =>
-          `\n## ${g}\n\n<div class="keys">${A.COMMANDS.filter((c) => c.group === g)
-            .map((c) => `<div><span>${esc(c.label)}</span><span class="k">${c.keys.map(kbd).join(' or ')}</span></div>`)
-            .join('')}</div>\n`,
-      )
-      .join(''),
+  shortcuts: () => keys(COMMANDS.filter((c) => !OWN.includes(c.group))),
+  graphicskeys: () => keys(GRAPHICS.filter((c) => c.keys.length)),
   effectcount: () => String(A.EFFECTS.length),
   effects: () => gallery(A.EFFECTS, 'effects', 'fx-'),
   transitions: () => gallery(A.TRANSITIONS, 'transitions', 'tr-'),
@@ -202,7 +217,8 @@ for (const id of ids) {
   const code = [];
   md = md.replace(/```[\s\S]*?```|`[^`\n]+`/g, (m) => `\u0001${code.push(m) - 1}\u0002`);
   md = md
-    .replace(/\{k:(\w+)\}/g, (_, k) => cmd(k))
+    .replace(/\{k:(\w+)\}/g, (_, k) => cmd(k, COMMANDS))
+    .replace(/\{g:(\w+)\}/g, (_, k) => cmd(k, GRAPHICS))
     .replace(/\{u:([^}]+)\}/g, (_, s) => `<b class="u">${label(s, id)}</b>`)
     .replace(
       /\{m:([^}]+)\}/g,
@@ -244,7 +260,7 @@ for (const id of ids) {
     .replace(/<pre>/g, '<div class="code"><button type="button" class="copy">Copy</button><pre>')
     .replace(/<\/pre>/g, '</pre></div>');
   for (const m of html.matchAll(/href="#([^"]+)"/g)) links.push([id, m[1]]);
-  if (/\{[kum]:|\{\{|shot:/.test(html.replace(/<code[\s\S]*?<\/code>/g, ''))) bad(`${id}: something was not filled in`);
+  if (/\{[kumg]:|\{\{|shot:/.test(html.replace(/<code[\s\S]*?<\/code>/g, ''))) bad(`${id}: something was not filled in`);
   const sum = (/<p>([\s\S]*?)<\/p>/.exec(html)?.[1] || '').replace(/<[^>]+>/g, '');
   pages[id] = { title, html, h2, sum: (/^.+?[.!?](?=\s|$)/s.exec(sum)?.[0] || sum).replace(/…\.$/, '…') };
 }

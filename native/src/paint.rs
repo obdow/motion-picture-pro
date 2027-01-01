@@ -636,8 +636,11 @@ fn title_place(t: &TextProps, l: &Layout, sw: f32, sh: f32, k: f32) -> (impl Fn(
         VAlign::Bottom => sh * k * 0.92 - l.h,
         VAlign::Middle => sh * k / 2.0 - l.h / 2.0,
     } + t.pos_y as f32 * k;
-    let align = s.align;
+    let (align, point) = (s.align, t.point);
+    let mid = sw * k / 2.0 + t.pos_x as f32 * k;
     let at = move |w: f32| match align {
+        Align::Left if point => mid,
+        Align::Right if point => mid - w,
         Align::Left => bx,
         Align::Right => bx + bw - w,
         Align::Center => bx + (bw - w) / 2.0,

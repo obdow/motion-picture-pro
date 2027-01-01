@@ -359,7 +359,7 @@ fn menus(a: &mut App, ui: &mut Ui) {
     ui.menu_button("Help", |ui| {
         cmd(a, ui, "help", "Guide", true, false);
         if plain(ui, "Getting started", true) {
-            a.open_guide("first-video");
+            a.open_guide(if suite::graphics() { "graphics" } else { "first-video" });
         }
         if plain(ui, "Troubleshooting", true) {
             a.open_guide("troubleshooting");

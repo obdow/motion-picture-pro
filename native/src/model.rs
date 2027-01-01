@@ -790,6 +790,9 @@ pub struct TextProps {
     pub stagger: f64,
     pub pos_x: f64,
     pub pos_y: f64,
+    /// The text begins at the position of its layer, or ends or is centered there. Otherwise a box around the middle places it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub point: bool,
     /// A movement that repeats itself, and how many frames one round takes.
     pub anim_loop: TextLoop,
     pub loop_dur: f64,
@@ -807,6 +810,7 @@ impl Default for TextProps {
             anim_unit: Unit::All,
             anim_dur: 12.0,
             stagger: 2.0,
+            point: false,
             pos_x: 0.0,
             pos_y: 0.0,
             anim_loop: TextLoop::None,
