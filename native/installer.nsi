@@ -1,5 +1,5 @@
 ; Installs Motion Picture Pro and Motion Graphics Pro for one user, without administrator rights. package.sh runs this.
-; It replaces version 1, which has the same name, and the first betas of version 2, which were called "Motion Picture Pro".
+; It replaces version 1, which has the same name, and the first betas of version 2, which were called "Motion Picture Pro 2".
 ; Projects, settings and caches are never touched.
 Unicode true
 !include MUI2.nsh
