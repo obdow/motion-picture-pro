@@ -65,6 +65,28 @@ impl Program {
         }
     }
 }
+/// What the editor calls a clip or a sequence is a layer or a composition in Motion Graphics Pro.
+pub fn words(s: &str) -> String {
+    if !graphics() {
+        return s.into();
+    }
+    let mut out = String::new();
+    for w in s.split_inclusive(|c: char| !c.is_alphanumeric()) {
+        let bare = w.trim_end_matches(|c: char| !c.is_alphanumeric());
+        out.push_str(match bare {
+            "clip" => "layer",
+            "clips" => "layers",
+            "Clip" => "Layer",
+            "Clips" => "Layers",
+            "sequence" => "composition",
+            "sequences" => "compositions",
+            "Sequence" => "Composition",
+            _ => bare,
+        });
+        out.push_str(&w[bare.len()..]);
+    }
+    out
+}
 /// Is this file a project of the program that is running?
 pub fn opens(file: &str) -> bool {
     me().opens().contains(&crate::library::ext(file).as_str())

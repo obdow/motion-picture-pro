@@ -3,6 +3,7 @@ use super::pre::*;
 use super::shell::{item, plain};
 use crate::looks::{self, LOOKS};
 use crate::plugs;
+use crate::suite::{graphics, words};
 use crate::work::Ask as _;
 use crate::work::Task;
 
@@ -93,7 +94,7 @@ pub fn bin(a: &mut App, ui: &mut Ui) {
                 })
             });
         }
-        if ib(ui, "rec", "Record screen, webcam or game", false) {
+        if !graphics() && ib(ui, "rec", "Record screen, webcam or game", false) {
             a.open_recorder();
         }
         let list = a.ui.list;
@@ -123,7 +124,7 @@ pub fn bin(a: &mut App, ui: &mut Ui) {
                 if plain(ui, "Open", true) {
                     a.open_seq(id);
                 }
-                if plain(ui, "Sequence settings…", true) {
+                if plain(ui, &words("Sequence settings…"), true) {
                     a.open_seq(id);
                     a.open_sequence(Some(id.clone()));
                 }
@@ -143,7 +144,7 @@ pub fn bin(a: &mut App, ui: &mut Ui) {
                 }
             });
         }
-        if entry(ui, false, "plus", "New sequence", "", false).clicked() {
+        if entry(ui, false, "plus", &words("New sequence"), "", false).clicked() {
             a.open_sequence(None);
         }
         if find.is_empty() {
@@ -154,7 +155,7 @@ pub fn bin(a: &mut App, ui: &mut Ui) {
         let mut l: Vec<Arc<Media>> = p.media.values().filter(here).cloned().collect();
         l.sort_by(|a, b| natural(&a.name, &b.name));
         if l.is_empty() {
-            empty(ui, if find.is_empty() { "Drag video, audio or images here,\nor press Import" } else { "No clips match that search" });
+            empty(ui, if find.is_empty() { "Drag video, audio or images here,\nor press Import" } else { "Nothing matches that search" });
         }
         let tasks: Vec<Arc<Task>> = a.work.list.clone();
         let task = |m: &Media| tasks.iter().find(|t| t.media.as_ref() == Some(&m.id)).map(|t| t.progress());
@@ -342,10 +343,16 @@ fn menu(a: &mut App, ui: &mut Ui, m: &Arc<Media>, ids: Vec<Id>) {
         let f = a.playhead();
         a.add_clips(ids.clone(), f, None, None, Place::Top);
     }
-    if plain(ui, "New sequence from clip", m.width > 0.0 && m.sequence_id.is_none()) {
+    if plain(ui, if graphics() { "New composition from this" } else { "New sequence from clip" }, m.width > 0.0 && m.sequence_id.is_none())
+    {
         let name = m.name.rsplit_once('.').map_or(m.name.as_str(), |x| x.0);
         let fps = if m.kind == MediaKind::Video { m.fps.snap() } else { Fps::default() };
-        a.new_seq(Sequence::new(name, m.width as u32, m.height as u32, fps, 2, 2));
+        a.new_seq(if graphics() {
+            let secs = if m.duration > 0.0 { m.duration } else { 10.0 };
+            Sequence::composition(name, m.width as u32, m.height as u32, fps, secs)
+        } else {
+            Sequence::new(name, m.width as u32, m.height as u32, fps, 2, 2)
+        });
         a.add_clips(vec![m.id.clone()], 0, None, None, Place::Top);
     }
     let l: Vec<Id> =
@@ -493,8 +500,8 @@ pub fn effects(a: &mut App, ui: &mut Ui) {
             heading(ui, g);
             for e in l {
                 let heavy = if e.heavy { "\nHeavy: takes a lot of the graphics chip." } else { "" };
-                let hint = format!("{}{heavy}\n\nDrag onto a clip, or double-click to add to the selected clip", e.about);
-                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, "Add to selected clip") {
+                let hint = words(&format!("{}{heavy}\n\nDrag onto a clip, or double-click to add to the selected clip", e.about));
+                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, &words("Add to selected clip")) {
                     a.add_effect(&e.kind, None);
                 }
             }
@@ -522,8 +529,8 @@ pub fn effects(a: &mut App, ui: &mut Ui) {
                 } else {
                     ""
                 };
-                let hint = format!("{about}{own}\n\nDrag onto a clip, or double-click to add to the selected clip");
-                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, "Add to selected clip") {
+                let hint = words(&format!("{about}{own}\n\nDrag onto a clip, or double-click to add to the selected clip"));
+                if effect_line(a, ui, &e.name, Dnd::Effect(e.kind.clone()), &hint, &words("Add to selected clip")) {
                     a.add_effect(&e.kind, None);
                 }
             }

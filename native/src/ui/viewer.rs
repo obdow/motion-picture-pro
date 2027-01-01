@@ -864,7 +864,7 @@ fn fit(r: Rect, shape: f32) -> Rect {
     Rect::from_min_size(q.min.round(), q.size().round())
 }
 fn hint(ui: &Ui, r: Rect, t: &str) {
-    let g = ui.painter().layout(t.into(), FontId::proportional(13.0), DIM, r.width() - 24.0);
+    let g = ui.painter().layout(crate::suite::words(t), FontId::proportional(13.0), DIM, r.width() - 24.0);
     ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
 }
 /// In the title of the program monitor: its quality, and what the handles do.

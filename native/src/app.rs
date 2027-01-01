@@ -166,6 +166,8 @@ pub struct Ui {
     pub draw: crate::ui::draw::State,
     /// Transparent places show a pattern.
     pub grid: bool,
+    /// The composition that fits into the timeline already.
+    pub fitted: Option<Id>,
     /// How large the picture is in its monitor, and how far it was pushed aside.
     pub look: (f32, egui::Vec2),
     /// What is open in the list of layers.
@@ -241,6 +243,7 @@ impl Default for Ui {
             layers: Default::default(),
             draw: Default::default(),
             grid: false,
+            fitted: None,
             look: (1.0, egui::Vec2::ZERO),
             keys: vec![],
             lanes: HashSet::new(),
@@ -396,7 +399,7 @@ impl App {
             self.import(media, |a, ids| a.add_clips(ids, 0, None, None, crate::ops::Place::Top));
         } else if let Some(s) = prefs::crashed().filter(|_| !quiet) {
             self.ui.dialog = Some(Dialog::Recover(s));
-        } else if self.prefs.seen != VERSION && !quiet {
+        } else if self.prefs.seen != VERSION && !quiet && !crate::suite::graphics() {
             self.ui.dialog = Some(Dialog::News { seen: false });
         } else if !quiet {
             self.ui.dialog = Some(Dialog::Welcome);
@@ -405,13 +408,13 @@ impl App {
 
     // ---- messages ------------------------------------------------------------------
     pub fn say(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Info, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Info, Instant::now()));
     }
     pub fn done(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Good, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Good, Instant::now()));
     }
     pub fn error(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Bad, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Bad, Instant::now()));
     }
     /// A task that did not work out. Canceling is not a failure.
     pub fn failed(&mut self, label: &str, e: &str) {
@@ -421,11 +424,15 @@ impl App {
         }
     }
     pub fn confirm(&mut self, title: &str, body: &str, ok: &str, then: impl FnOnce(&mut App) + Send + 'static) {
-        self.ui.dialog =
-            Some(Dialog::Confirm { title: title.into(), body: body.into(), ok: ok.into(), then: Box::new(move |a, ()| then(a)) });
+        self.ui.dialog = Some(Dialog::Confirm {
+            title: crate::suite::words(title),
+            body: crate::suite::words(body),
+            ok: ok.into(),
+            then: Box::new(move |a, ()| then(a)),
+        });
     }
     pub fn rename(&mut self, title: &str, value: &str, then: impl FnOnce(&mut App, String) + Send + 'static) {
-        self.ui.dialog = Some(Dialog::Rename { title: title.into(), value: value.into(), then: Box::new(then) });
+        self.ui.dialog = Some(Dialog::Rename { title: crate::suite::words(title), value: value.into(), then: Box::new(then) });
     }
 
     // ---- opening things ------------------------------------------------------------

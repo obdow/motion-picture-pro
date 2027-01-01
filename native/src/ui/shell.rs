@@ -152,7 +152,7 @@ pub fn plain(ui: &mut Ui, label: &str, on: bool) -> bool {
 pub fn cmd(a: &mut App, ui: &mut Ui, id: &str, label: &str, on: bool, checked: bool) {
     let c = command(id);
     let k = a.keys_of(id).first().cloned().unwrap_or_default();
-    if item(ui, if label.is_empty() { c.label } else { label }, &k, on, checked) {
+    if item(ui, &suite::words(if label.is_empty() { c.label } else { label }), &k, on, checked) {
         (c.run)(a);
     }
 }
@@ -579,16 +579,7 @@ fn zoom_tools(a: &mut App, ui: &mut Ui, wraps: bool) {
         for t in l {
             match t {
                 "+" if small(ui, true, "+", a.hint("Zoom in", "zin")) => a.zoom_by(1.4, None),
-                "Fit"
-                    if small(
-                        ui,
-                        true,
-                        "Fit",
-                        a.hint(if suite::graphics() { "Show the whole composition" } else { "Show the whole sequence" }, "zfit"),
-                    ) =>
-                {
-                    a.fit()
-                }
+                "Fit" if small(ui, true, "Fit", a.hint(&suite::words("Show the whole sequence"), "zfit")) => a.fit(),
                 "−" if small(ui, true, "−", a.hint("Zoom out", "zout")) => a.zoom_by(1.0 / 1.4, None),
                 _ => {}
             }

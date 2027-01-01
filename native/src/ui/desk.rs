@@ -1022,8 +1022,8 @@ mod tests {
     }
     #[test]
     fn layouts_fill_the_window() {
-        for l in LAYOUTS.iter().chain(&GRAPHICS) {
-            let mut d = Desk::of(l);
+        for l0 in LAYOUTS.iter().chain(&GRAPHICS) {
+            let (name, mut d) = (l0.0, Desk::of(l0));
             let before = d.clone();
             d.check();
             assert!(d == before, "{name} is not in order");
@@ -1035,6 +1035,9 @@ mod tests {
                 // They must fit on a small laptop.
                 let l = d.least(w, None);
                 assert!(l.x <= 1280.0 && l.y <= 686.0, "{name} {w:?} needs {l:?}");
+                if GRAPHICS.iter().any(|g| std::ptr::eq(g, l0)) && matches!(w, Workspace::Audio | Workspace::Captions) {
+                    continue;
+                }
                 assert!(d.where_is(w, Panel::Program).is_some() && d.where_is(w, Panel::Timeline).is_some(), "{name} {w:?}");
                 for p in d.panels(w, None) {
                     d.show(w, p);

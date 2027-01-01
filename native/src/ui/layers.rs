@@ -403,7 +403,7 @@ pub fn heads(a: &mut App, ui: &mut Ui, r: Rect, rows: &[(Arc<Track>, f32, f32)],
             if !whole.intersects(r) {
                 continue;
             }
-            row(a, ui, base.with(&c.id), &s, t, &c, b, rows.len() - n, sel.contains(&c.id));
+            row(a, ui, base.with(&c.id), &s, t, &c, b, n + 1, sel.contains(&c.id));
             for (i, l) in list.iter().enumerate() {
                 let q = Rect::from_min_size(
                     pos2(b.left(), b.bottom() + i as f32 * super::timeline::LANE),

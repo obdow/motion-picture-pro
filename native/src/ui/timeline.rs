@@ -1713,6 +1713,10 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let r = Rect::from_min_max(pos2(all.left() + head, all.top()), pos2(all.right() - 1.0, all.bottom() - low));
     ui.data_mut(|d| d.insert_temp(state_id(), r));
     a.ui.lane = r.width();
+    if graphic && a.ui.fitted.as_ref() != Some(&a.doc.p.active) {
+        a.ui.fitted = Some(a.doc.p.active.clone());
+        a.fit();
+    }
     let rows = self::rows(a);
     let most = (rows.total - r.height() + RULER).max(0.0) as f64;
     a.ui.scroll_y = a.ui.scroll_y.clamp(0.0, most);
