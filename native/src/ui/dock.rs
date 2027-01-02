@@ -1,5 +1,5 @@
 //! Shows the panels of a window as `desk.rs` arranges them, and lets them be moved.
-use super::desk::{Desk, GAP, Key, LAYOUTS, Named, Panel, Side, Spot, Target};
+use super::desk::{Desk, GAP, Key, Named, Panel, Side, Spot, Target, layouts};
 use super::pre::*;
 use super::shell::{item, pane, plain};
 use super::windows::{carried_to, let_go};
@@ -129,7 +129,7 @@ impl App {
         if name.is_empty() {
             return;
         }
-        if LAYOUTS.iter().any(|l| l.0 == name) {
+        if layouts().iter().any(|l| l.0 == name) {
             return self.error(format!("{name} comes with the app. Choose another name for your layout."));
         }
         self.prefs.layouts.retain(|l| l.name != name);
@@ -164,7 +164,7 @@ impl App {
             },
             |a, r| match r {
                 Some(Some(l)) => {
-                    let made = LAYOUTS.iter().any(|x| x.0 == l.name);
+                    let made = layouts().iter().any(|x| x.0 == l.name);
                     let mut name: String = l.name.trim().chars().take(60).collect();
                     if made || name.is_empty() {
                         name += " (own)";
@@ -607,7 +607,7 @@ pub fn window_menu(a: &mut App, ui: &mut Ui) {
         }
     });
     ui.menu_button("     In a window of its own", |ui| {
-        for p in Panel::ALL {
+        for p in Panel::ALL.iter().filter(|p| p.fits()) {
             let at = a.prefs.desk.where_is(w, *p);
             let out = at.flatten();
             if item(ui, p.name(), "", true, out.is_some()) {
@@ -635,8 +635,8 @@ pub fn window_menu(a: &mut App, ui: &mut Ui) {
     let (now, own) = (a.prefs.layout.clone(), a.prefs.layouts.iter().map(|l| l.name.clone()).collect::<Vec<_>>());
     let list = |ui: &mut Ui, mark: bool| {
         let mut out = None;
-        for (i, n) in LAYOUTS.iter().map(|l| l.0.to_string()).chain(own.iter().cloned()).enumerate() {
-            if i == LAYOUTS.len() {
+        for (i, n) in layouts().iter().map(|l| l.0.to_string()).chain(own.iter().cloned()).enumerate() {
+            if i == layouts().len() {
                 ui.separator();
             }
             if item(ui, &n, "", true, mark && n == now) {

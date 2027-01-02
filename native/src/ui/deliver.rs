@@ -232,14 +232,14 @@ fn picture(ui: &mut Ui, q: &Sequence, s: &mut Settings, enc: &[String]) {
             }
         };
     }
-    let mut l = vec![(0, format!("Sequence ({} × {})", q.width, q.height))];
+    let mut l = vec![(0, format!("{} ({} × {})", crate::suite::words("Sequence"), q.width, q.height))];
     for h in [4320, 2880, 2160, 1440, 1080, 720, 480, 360] {
         let (x, y) = Settings { height: h, ..s.clone() }.size(q.width, q.height);
         l.push((h, format!("{x} × {y}")));
     }
     pick!("Size", height, l);
     let num = |v: f64| format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string();
-    let mut l = vec![(None, format!("Sequence ({})", num(q.fps.val())))];
+    let mut l = vec![(None, format!("{} ({})", crate::suite::words("Sequence"), num(q.fps.val())))];
     l.extend(RATES.iter().map(|r| (Some(Fps { num: r.0 as _, den: r.1 as _ }), r.2.to_string())));
     pick!("Frame rate", fps, l);
     if !s.compresses() {

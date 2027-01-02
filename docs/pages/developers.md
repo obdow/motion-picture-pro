@@ -9,13 +9,14 @@ The Windows version is built on Linux, for example in WSL. You need Rust, `gcc-m
 npm ci
 . native/env.sh linux            # fetch FFmpeg and point the build at it
 cd native && cargo test          # unit tests and edit fuzzing
-cargo run -- some-video.mp4      # the app itself also runs on Linux, for testing
+cargo run --bin motion-picture-pro -- some-video.mp4    # the app itself also runs on Linux, for testing
+cargo run --bin motion-graphics-pro
 bash package.sh                  # Windows app and installer, in native/dist
 ```
 
 The compiler version is fixed in `rust-toolchain.toml`. Some versions make Windows programs that crash at the start, and `check-exe.py` looks for that.
 
-The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--probe` and `--measure`. `src/main.rs` describes them. Every change is tried on real Windows by GitHub. When the version in `Cargo.toml` goes up, GitHub also prepares a draft release.
+The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--probe` and `--measure`. `src/lib.rs` describes them. Every change is tried on real Windows by GitHub. When the version in `Cargo.toml` goes up, GitHub also prepares a draft release.
 
 ## Where things are
 
@@ -24,6 +25,9 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `model.rs`, `time.rs`, `ops.rs`, `doc.rs` | Project, edit operations, undo |
 | `media.rs`, `feed.rs`, `derive.rs`, `library.rs` | Import, decoding, proxies |
 | `motion.rs` | Steady footage, and frames in between for slow motion |
+| `suite.rs`, `main.rs`, `graphics.rs` | The two programs. They share everything else |
+| `graphic.rs`, `vector.rs`, `svg.rs` | Layers, compositions, shapes, and reading SVG files |
+| `link.rs` | Graphics in the editor: reading them, noticing changes, and the clipboard that both programs share |
 | `plan.rs`, `compose.rs`, `paint.rs`, `looks.rs`, `shaders.wgsl` | What each frame shows, and drawing it |
 | `nodes.rs` | How the nodes of a grade are joined |
 | `player.rs`, `mixer.rs`, `dsp.rs`, `levels.rs` | Playback, sound and its meters |
@@ -35,6 +39,7 @@ The program tests itself with `--selftest`, `--formats`, `--ai`, `--record`, `--
 | `app.rs`, `cmd.rs`, `work.rs` | The app, commands and background jobs |
 | `update.rs` | Looking for newer versions, and fetching the installer |
 | `ui/` | Interface |
+| `ui/layers.rs`, `ui/draw.rs` | The list of layers, and drawing in the picture |
 | `ui/desk.rs`, `ui/dock.rs`, `ui/windows.rs` | Where each panel is, drawing and dragging them, and the other windows |
 | `anim.rs`, `rich.rs` | Keyframes and movements, and titles whose letters have their own style |
 | `assets/effects.json` | The effects added in version 2 |
@@ -66,6 +71,8 @@ An `.mppro` file is JSON.
 | `luts`, `colorPresets` | LUTs and saved looks |
 
 A value that can be animated is either a number or `{ "k": [{ "t": 0, "v": 100, "e": "ease" }] }`.
+
+A graphic (`.mgpro`) has the same format, and `motion-graphics-pro` as its `app`. Its sequences have `graphic: true` and a fixed `length`, each layer has a track of its own, and clips can have `vector`, `parent` and `window`.
 
 If you change the format, keep new fields optional so older projects still open.
 

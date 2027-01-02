@@ -6,11 +6,13 @@ pub mod deliver;
 pub mod desk;
 pub mod dialogs;
 pub mod dock;
+pub mod draw;
 pub mod effects;
 pub mod icons;
 pub mod inspector;
 pub mod jobs;
 pub mod kit;
+pub mod layers;
 pub mod library;
 pub mod masks;
 pub mod nodes;
@@ -31,6 +33,7 @@ pub mod pre {
     pub use crate::app::*;
     pub use crate::model::*;
     pub use crate::ops::{Edge, Place};
+    pub use crate::suite;
     pub use crate::time::{length, timecode};
     pub use eframe::egui::{
         self, Align, Align2, Button, Color32, ComboBox, Context, CursorIcon, FontId, Frame, Key as Press, Label, Layout, Margin, Mesh,

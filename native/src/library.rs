@@ -23,9 +23,9 @@ pub struct Status {
 pub const MEDIA: &[&str] = &[
     "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "ts", "mxf", "wmv", "flv", "mpg", "mpeg", "3gp", "ogv", "mp3", "wav", "aac",
     "m4a", "flac", "ogg", "opus", "wma", "aiff", "aif", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "avif", "psd",
-    "exr", "dpx", "tga",
+    "exr", "dpx", "tga", "svg", "mgpro",
 ];
-const NOT_MEDIA: &[&str] = &["srt", "vtt", "cube", "mppro", "rwproj", "txt", "json", "xml", "fcpxml", "db", "ini", "ds_store"];
+const NOT_MEDIA: &[&str] = &["srt", "vtt", "cube", "rwproj", "txt", "json", "xml", "fcpxml", "db", "ini", "ds_store"];
 pub fn ext(p: &str) -> String {
     Path::new(p).extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase())
 }
@@ -86,8 +86,12 @@ impl App {
         );
     }
     pub fn import(&mut self, files: Vec<String>, then: impl FnOnce(&mut App, Vec<Id>) + Send + 'static) {
-        let have: HashMap<String, Id> =
-            self.doc.p.media.values().filter(|m| !m.path.is_empty()).map(|m| (m.path.clone(), m.id.clone())).collect();
+        let mut have: HashMap<String, Vec<Id>> = HashMap::new();
+        for m in self.doc.p.media.values().filter(|m| !m.path.is_empty() && m.owner.is_none()) {
+            have.entry(m.path.clone()).or_default().push(m.id.clone());
+        }
+        // Inside of itself, a composition would never end.
+        let own = self.doc.path.clone();
         let bin = self.ui.bin.clone();
         self.busy += 1;
         self.work.aside(
@@ -96,6 +100,7 @@ impl App {
                 // Several at once: a slow drive answers better that way, and a folder of photos goes quickly.
                 let next = std::sync::atomic::AtomicUsize::new(0);
                 let out = Mutex::new(vec![]);
+                let part = std::sync::atomic::AtomicBool::new(false);
                 std::thread::scope(|s| {
                     for _ in 0..4.min(l.len()) {
                         s.spawn(|| {
@@ -104,9 +109,19 @@ impl App {
                                 let Some(f) = l.get(i) else { break };
                                 let r = match have.get(f) {
                                     Some(id) => Ok(Err(id.clone())),
-                                    None => {
-                                        media::probe(f).map(|m| Ok(Media { bin: bin.clone(), ..m })).map_err(|e| (short(f).to_string(), e))
+                                    None if own.as_ref() == Some(f) => {
+                                        Err((short(f).to_string(), "A file cannot be used inside of itself".into()))
                                     }
+                                    None if crate::link::is_graphic(f) => match crate::link::open(f, &bin) {
+                                        Ok((l, less)) => {
+                                            part.fetch_or(less, Relaxed);
+                                            Ok(Ok(l.into_iter().map(|(m, g)| (m, Some(g))).collect()))
+                                        }
+                                        Err(e) => Err((short(f).to_string(), e)),
+                                    },
+                                    None => media::probe(f)
+                                        .map(|m| Ok(vec![(Media { bin: bin.clone(), ..m }, None)]))
+                                        .map_err(|e| (short(f).to_string(), e)),
                                 };
                                 out.lock().unwrap().push((i, r));
                             }
@@ -115,25 +130,36 @@ impl App {
                 });
                 let mut l = out.into_inner().unwrap();
                 l.sort_by_key(|x| x.0);
-                l
+                (l, part.into_inner())
             },
-            move |a, l| {
+            move |a, (l, part)| {
+                if part {
+                    a.say("Some of the drawing was left out: only shapes, text and simple gradients can be taken over");
+                }
                 a.busy -= 1;
-                let (mut ids, mut added, mut bad) = (vec![], vec![], vec![]);
+                let (mut ids, mut added, mut bad, mut grafts) = (vec![], vec![], vec![], vec![]);
                 for (_, r) in l {
                     match r {
-                        Ok(Ok(m)) => {
-                            ids.push(m.id.clone());
-                            added.push(Arc::new(m));
+                        Ok(Ok(l)) => {
+                            for (m, g) in l {
+                                ids.push(m.id.clone());
+                                grafts.extend(g.map(|g| (m.id.clone(), g)));
+                                added.push(Arc::new(m));
+                            }
                         }
-                        Ok(Err(id)) => ids.push(id),
+                        Ok(Err(l)) => ids.extend(l),
                         Err(e) => bad.push(e),
                     }
                 }
                 if !added.is_empty() {
                     let label =
                         if added.len() == 1 { format!("Import {}", added[0].name) } else { format!("Import {} files", added.len()) };
-                    a.doc.edit(&label, false, |p| added.iter().for_each(|m| _ = p.media.insert(m.id.clone(), m.clone())));
+                    let new: Vec<Id> = grafts.iter().map(|g| g.0.clone()).collect();
+                    a.doc.edit(&label, false, |p| {
+                        added.iter().for_each(|m| _ = p.media.insert(m.id.clone(), m.clone()));
+                        grafts.into_iter().for_each(|(id, g)| p.take_graphic(&id, g));
+                    });
+                    new.iter().for_each(|i| a.ready_graphic(i));
                     a.ui.sel_media = if added.len() == 1 { [added[0].id.clone()].into() } else { HashSet::new() };
                     added.iter().for_each(|m| a.prepare(m));
                 }
@@ -233,6 +259,8 @@ impl App {
             |a, l| {
                 let (mut missing, mut lost) = (false, 0);
                 for (ok, gone, m) in &l {
+                    // A graphic plays without its file, because all of it is in the project too.
+                    let ok = &(*ok || m.comp.is_some() && m.owner.is_none());
                     a.status.entry(m.id.clone()).or_default().offline = !ok;
                     missing |= !ok;
                     if *ok {
@@ -286,6 +314,9 @@ impl App {
         self.error("Some selections must be made again, because the cache was cleared");
     }
     pub fn relink(&mut self, id: Id, path: String) {
+        if crate::link::is_graphic(&path) {
+            return self.relink_graphic(id, path);
+        }
         self.work.aside(
             move || media::probe(&path),
             move |a, r| match r {

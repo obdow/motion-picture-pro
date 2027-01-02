@@ -53,6 +53,8 @@ pub struct SeqForm {
     pub fps: Fps,
     pub bg: String,
     pub hdr: bool,
+    /// Seconds, for compositions.
+    pub secs: Option<f64>,
 }
 pub enum Dialog {
     Welcome,
@@ -161,6 +163,15 @@ pub struct Ui {
     /// Width of the timeline without the track names.
     pub lane: f32,
     pub curves: crate::ui::curves::Curves,
+    pub draw: crate::ui::draw::State,
+    /// Transparent places show a pattern.
+    pub grid: bool,
+    /// The composition that fits into the timeline already.
+    pub fitted: Option<Id>,
+    /// How large the picture is in its monitor, and how far it was pushed aside.
+    pub look: (f32, egui::Vec2),
+    /// What is open in the list of layers.
+    pub layers: crate::ui::layers::State,
     /// The timeline scrolls to this clip.
     pub reveal: Option<Id>,
     /// Keyframes that are selected in the timeline or in the graph.
@@ -229,6 +240,11 @@ impl Default for Ui {
             list: false,
             lane: 800.0,
             curves: Default::default(),
+            layers: Default::default(),
+            draw: Default::default(),
+            grid: false,
+            fitted: None,
+            look: (1.0, egui::Vec2::ZERO),
             keys: vec![],
             lanes: HashSet::new(),
             behind: 0,
@@ -291,6 +307,10 @@ pub struct App {
     pub copied: Option<Copied>,
     /// Keyframes that were copied. Whatever was copied last is pasted.
     pub copied_keys: Vec<crate::anim::Copied>,
+    /// What this program put on the clipboard of the suite.
+    pub offered: Option<Id>,
+    pub links: crate::link::Watch,
+    pub seat: Option<crate::link::Seat>,
     pub ctx: egui::Context,
     pub progs: Arc<Programs>,
     /// How many things are happening that need a moment, such as reading files.
@@ -322,7 +342,7 @@ impl App {
         let r = cc.wgpu_render_state.as_ref().expect("no graphics");
         let gpu = crate::gpu::Gpu::new(r.device.clone(), r.queue.clone(), r.adapter.get_info());
         let progs = Programs::new(gpu);
-        let doc = Doc::new(Project::new("Untitled"));
+        let doc = Doc::new(Project::start("Untitled"));
         let prefs = Prefs::load();
         let news = ctx.clone();
         crate::plugs::on_news(move || news.request_repaint());
@@ -347,6 +367,9 @@ impl App {
             scenes: HashMap::new(),
             copied: None,
             copied_keys: vec![],
+            offered: None,
+            links: Default::default(),
+            seat: None,
             progs: progs.clone(),
             busy: 0,
             saving: false,
@@ -375,8 +398,7 @@ impl App {
     }
     /// What is shown first: a file that was opened, a rescue, the news or the start page.
     fn begin(&mut self, files: Vec<String>) {
-        let (open, media): (Vec<String>, Vec<String>) =
-            files.into_iter().partition(|f| matches!(crate::library::ext(f).as_str(), "mppro" | "rwproj"));
+        let (open, media): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| crate::suite::opens(f));
         let quiet = self.probe.is_some();
         if let Some(f) = open.into_iter().next() {
             self.open_file(f, None);
@@ -384,7 +406,7 @@ impl App {
             self.import(media, |a, ids| a.add_clips(ids, 0, None, None, crate::ops::Place::Top));
         } else if let Some(s) = prefs::crashed().filter(|_| !quiet) {
             self.ui.dialog = Some(Dialog::Recover(s));
-        } else if self.prefs.seen != VERSION && !quiet {
+        } else if self.prefs.seen != VERSION && !quiet && !crate::suite::graphics() {
             self.ui.dialog = Some(Dialog::News { seen: false });
         } else if !quiet {
             self.ui.dialog = Some(Dialog::Welcome);
@@ -393,13 +415,13 @@ impl App {
 
     // ---- messages ------------------------------------------------------------------
     pub fn say(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Info, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Info, Instant::now()));
     }
     pub fn done(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Good, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Good, Instant::now()));
     }
     pub fn error(&mut self, s: impl Into<String>) {
-        self.toast = Some((s.into(), Mood::Bad, Instant::now()));
+        self.toast = Some((crate::suite::words(&s.into()), Mood::Bad, Instant::now()));
     }
     /// A task that did not work out. Canceling is not a failure.
     pub fn failed(&mut self, label: &str, e: &str) {
@@ -409,11 +431,15 @@ impl App {
         }
     }
     pub fn confirm(&mut self, title: &str, body: &str, ok: &str, then: impl FnOnce(&mut App) + Send + 'static) {
-        self.ui.dialog =
-            Some(Dialog::Confirm { title: title.into(), body: body.into(), ok: ok.into(), then: Box::new(move |a, ()| then(a)) });
+        self.ui.dialog = Some(Dialog::Confirm {
+            title: crate::suite::words(title),
+            body: crate::suite::words(body),
+            ok: ok.into(),
+            then: Box::new(move |a, ()| then(a)),
+        });
     }
     pub fn rename(&mut self, title: &str, value: &str, then: impl FnOnce(&mut App, String) + Send + 'static) {
-        self.ui.dialog = Some(Dialog::Rename { title: title.into(), value: value.into(), then: Box::new(then) });
+        self.ui.dialog = Some(Dialog::Rename { title: crate::suite::words(title), value: value.into(), then: Box::new(then) });
     }
 
     // ---- opening things ------------------------------------------------------------
@@ -471,11 +497,17 @@ impl App {
     }
     pub fn open_sequence(&mut self, id: Option<Id>) {
         let o = id.as_ref().and_then(|i| self.doc.p.sequences.get(i));
+        let graphic = o.map_or(crate::suite::graphics(), |s| s.graphic);
+        // A new composition is like the one that is open.
+        let like = Some(self.seq()).filter(|_| graphic && o.is_none());
+        let (word, n) = (if graphic { "Composition" } else { "Sequence" }, self.doc.p.seq_order.len() + 1);
+        let of = o.or(like);
         self.ui.dialog = Some(Dialog::Sequence(SeqForm {
-            name: o.map_or_else(|| format!("Sequence {}", self.doc.p.seq_order.len() + 1), |s| s.name.clone()),
-            w: o.map_or(1920.0, |s| s.width as f64),
-            h: o.map_or(1080.0, |s| s.height as f64),
-            fps: o.map_or(Fps::default(), |s| s.fps),
+            name: o.map_or_else(|| format!("{word} {n}"), |s| s.name.clone()),
+            secs: graphic.then(|| of.map_or(10.0, |s| s.duration() as f64 / s.fps.val())),
+            w: of.map_or(1920.0, |s| s.width as f64),
+            h: of.map_or(1080.0, |s| s.height as f64),
+            fps: of.map_or(Fps::default(), |s| s.fps),
             bg: o.map_or("#000000".into(), |s| s.bg.clone()),
             hdr: o.is_some_and(|s| s.hdr),
             id,
@@ -501,7 +533,7 @@ impl App {
     fn show_monitors(&mut self) {
         let feed = FeedOpts { hw: !self.prefs.no_hw, proxies: self.proxies.clone() };
         let p = self.doc.p.clone();
-        let mut opts = Opts { turn: crate::films::TURN.load(Relaxed), ..Default::default() };
+        let mut opts = Opts { turn: crate::films::TURN.load(Relaxed), grid: self.ui.grid, ..Default::default() };
         if self.ui.compare {
             opts.no_fx = self.first(Some(TrackKind::Video)).or_else(|| self.video_here()).map(|c| c.id.clone());
         }
@@ -658,7 +690,7 @@ impl App {
         });
     }
     fn watch_window(&mut self) {
-        let t = format!("{}{} - Motion Picture Pro", self.doc.p.name, if self.doc.dirty { " (unsaved)" } else { "" });
+        let t = format!("{}{} - {}", self.doc.p.name, if self.doc.dirty { " (unsaved)" } else { "" }, crate::suite::name());
         if t != self.title {
             self.ctx.send_viewport_cmd(ViewportCommand::Title(t.clone()));
             self.title = t;
@@ -716,6 +748,7 @@ impl eframe::App for App {
         self.watch_plugins();
         self.watch_updates();
         self.watch_films();
+        self.watch_graphics();
         self.thumbs.update(ctx);
         self.show_monitors();
         self.show_angles();
@@ -815,7 +848,13 @@ pub fn mouse(ctx: &egui::Context) -> Option<egui::Pos2> {
 }
 /// The app's own picture, 256 pixels wide.
 pub fn logo() -> egui::IconData {
-    let mut r = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/icon.png"))).read_info().expect("the icon is a picture");
+    let mut r = png::Decoder::new(std::io::Cursor::new(if crate::suite::graphics() {
+        &include_bytes!("../assets/graphics.png")[..]
+    } else {
+        &include_bytes!("../assets/icon.png")[..]
+    }))
+    .read_info()
+    .expect("the icon is a picture");
     let mut rgba = vec![0; r.output_buffer_size().expect("the icon is small")];
     let i = r.next_frame(&mut rgba).expect("the icon is a picture");
     egui::IconData { rgba, width: i.width, height: i.height }
@@ -836,6 +875,55 @@ pub struct Probe {
     pub drawn: u64,
 }
 impl App {
+    fn try_link(&mut self, p: &mut Probe, secs: f64) {
+        let f = std::env::temp_dir().join(format!("motion-picture-pro-link-{}.mgpro", std::process::id()));
+        let name = f.to_string_lossy().into_owned();
+        let write = |red: f64| _ = std::fs::write(&f, crate::link::sample(red).to_json());
+        let red = |a: &App| {
+            let m = a.doc.p.media.values().find(|m| m.path == name)?;
+            let s = a.doc.p.sequences.get(m.sequence_id.as_ref()?)?;
+            s.clips().filter_map(|c| c.vector.as_ref()).map(|v| v.parts[0].at("r", 0.0)).find(|r| *r == 200.0 || *r == 100.0)
+        };
+        let done = match p.step {
+            11 => {
+                p.busy = 0.0;
+                write(200.0);
+                self.import(vec![name.clone()], |a, l| a.add_clips(l, 0, None, None, crate::ops::Place::Top));
+                true
+            }
+            12 if red(self) == Some(200.0) && secs > 1.0 => {
+                write(100.0);
+                true
+            }
+            13 if p.busy == 0.0 && red(self) == Some(100.0) => {
+                p.lines.push(format!("OK: a changed graphic is shown again after {secs:.1} s"));
+                self.undo();
+                let there = red(self);
+                self.redo();
+                p.lines.push(format!(
+                    "{}: undo and redo keep the newest graphic",
+                    if there.is_none_or(|r| r == 100.0) && red(self) == Some(100.0) { "OK" } else { "FAILED" }
+                ));
+                self.edit_graphic(&name);
+                (p.busy, p.since) = (1.0, None);
+                return;
+            }
+            13 if p.busy == 1.0 && crate::link::call(&name) => {
+                p.lines.push(format!("OK: Motion Graphics Pro opened it after {secs:.1} s"));
+                true
+            }
+            _ => false,
+        };
+        if done {
+            (p.step, p.since) = (if p.step == 13 { 20 } else { p.step + 1 }, None);
+        } else if secs > if p.busy == 1.0 { 60.0 } else { 15.0 } {
+            p.lines.push(format!("FAILED: the graphic, at step {}, {:?}", p.step, self.toast.as_ref().map(|t| &t.0)));
+            (p.step, p.since) = (20, None);
+        }
+        if p.step == 20 {
+            _ = std::fs::remove_file(&f);
+        }
+    }
     fn run_probe(&mut self) {
         let Some(mut p) = self.probe.take() else { return };
         self.ctx.request_repaint_after_secs(match p.step {
@@ -957,7 +1045,7 @@ impl App {
             }
             // Every layout in every workspace, one after the other.
             10 if secs > 0.12 => {
-                let (all, l) = (p.drawn as usize, &crate::ui::desk::LAYOUTS);
+                let (all, l) = (p.drawn as usize, crate::ui::desk::layouts());
                 if (1..=l.len() * 5).contains(&all) {
                     let missing = self.missing_panels();
                     if !missing.is_empty() {
@@ -968,20 +1056,26 @@ impl App {
                     if all % 5 == 0 {
                         self.choose_layout(l[all / 5].0);
                     }
-                    self.workspace(crate::ui::shell::SPACES[all % 5].0);
+                    self.workspace(crate::ui::shell::spaces()[all % crate::ui::shell::spaces().len()].0);
                     (p.step, p.since, p.drawn) = (10, None, p.drawn + 1);
                     self.probe = Some(p);
                     return self.ctx.request_repaint_after(std::time::Duration::from_millis(30));
                 }
                 self.choose_layout("Standard");
                 p.lines.push(format!("Showed {} layouts in every workspace", l.len()));
+                (p.step, p.since) = (if crate::suite::graphics() { 20 } else { 11 }, None);
+            }
+            // A graphic that changes while it is used here, and the program that it is made with.
+            11..14 => self.try_link(&mut p, secs),
+            20 => {
+                crate::suite::stop_last();
                 if !p.lines.iter().any(|l| l.starts_with("FAILED")) {
                     p.lines.push("ALL PASSED".into());
                 }
                 _ = std::fs::write(&p.out, p.lines.join("\n"));
                 self.closing = true;
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
-                p.step = 11;
+                p.step = 21;
             }
             _ => {}
         }
@@ -1001,7 +1095,7 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
     setup.device_descriptor = Arc::new(crate::gpu::device_descriptor);
     let p = Prefs::load();
     let mut v = egui::ViewportBuilder::default()
-        .with_title("Motion Picture Pro")
+        .with_title(crate::suite::name())
         .with_icon(logo())
         .with_min_inner_size([980.0, 600.0])
         .with_inner_size([1440.0, 860.0]);
@@ -1017,6 +1111,6 @@ pub fn run(files: Vec<String>, started: Instant, probe: Option<Probe>) -> Result
         ..Default::default()
     };
     crate::films::for_window();
-    eframe::run_native("Motion Picture Pro", o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
+    eframe::run_native(crate::suite::name(), o, Box::new(move |cc| Ok(Box::new(App::new(cc, files, started, probe)))))
         .map_err(|e| e.to_string())
 }

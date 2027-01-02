@@ -1,7 +1,7 @@
 //! The monitors, with the handles in the picture.
 use super::pre::*;
 use super::shell::{plain, small};
-use crate::compose::{M3, clip_matrix, content_size, inv3};
+use crate::compose::{M3, content_size, inv3};
 use crate::paint::{mask_path, mask_transform, outline_at, title_box};
 use crate::work::Ask as _;
 use eframe::egui_wgpu::RenderState;
@@ -14,6 +14,14 @@ pub fn ap(m: &M3, x: f64, y: f64) -> [f64; 2] {
 /// The part of a clip that shows something, from 0 to 1. For titles and shapes that is less than the whole frame.
 fn bounds(c: &Clip, s: &Sequence, f: f64) -> [f64; 4] {
     let (w, h) = (s.width as f64, s.height as f64);
+    if c.kind == ClipKind::Vector {
+        let b = c.vector.as_ref().and_then(|v| v.bounds(f)).unwrap_or(kurbo::Rect::new(-20.0, -20.0, 20.0, 20.0));
+        return [0.5 + b.x0 / w, 0.5 + b.y0 / h, 0.5 + b.x1 / w, 0.5 + b.y1 / h];
+    }
+    if c.kind == ClipKind::Null {
+        let n = w.min(h) * 0.05;
+        return [0.5 - n / w, 0.5 - n / h, 0.5 + n / w, 0.5 + n / h];
+    }
     if let Some(t) = c.text.as_ref().filter(|_| c.kind == ClipKind::Text) {
         let [x, y, bw, bh] = title_box(t, w, h);
         let p = 10.0;
@@ -32,6 +40,8 @@ pub struct Place2 {
     pub m: M3,
     pub f: f64,
     pub b: [f64; 4],
+    /// What the layers do that this one follows.
+    pub g: Option<M3>,
 }
 impl Place2 {
     pub fn of(a: &App, c: &Arc<Clip>) -> Self {
@@ -39,13 +49,41 @@ impl Place2 {
         let (w, h) = (s.width as f64, s.height as f64);
         let f = (a.playhead() - c.start) as f64;
         let (cw, ch) = content_size(c, a.doc.p.media_of(c).map(|m| &**m), &a.doc.p, w, h);
-        Place2 { c: c.clone(), m: clip_matrix(c, f, cw, ch, w, h), f, b: bounds(c, s, f) }
+        Place2 {
+            c: c.clone(),
+            m: crate::graphic::stand(s, c, f, cw, ch),
+            f,
+            b: bounds(c, s, f),
+            g: c.parent.as_ref().map(|_| crate::graphic::ground(s, c, f)),
+        }
     }
     fn corners(&self) -> [[f64; 2]; 4] {
         let b = self.b;
         [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])].map(|(x, y)| ap(&self.m, x, y))
     }
-    fn has(&self, x: f64, y: f64) -> bool {
+    /// From the place of its own position to the picture.
+    fn lift(&self, q: [f64; 2]) -> [f64; 2] {
+        self.g.as_ref().map_or(q, |g| ap(g, q[0], q[1]))
+    }
+    /// The same backwards.
+    fn sink(&self, q: [f64; 2]) -> [f64; 2] {
+        self.g.as_ref().map_or(q, |g| ap(&inv3(*g), q[0], q[1]))
+    }
+    /// How far its position has to move, so that the middle of what it shows comes to this place.
+    pub fn way_to(&self, q: [f64; 2]) -> [f64; 2] {
+        let p = self.corners();
+        let mid = [0, 1].map(|i| p.iter().map(|c| c[i]).sum::<f64>() / 4.0);
+        let (a, b) = (self.sink(mid), self.sink(q));
+        [b[0] - a[0], b[1] - a[1]]
+    }
+    /// Would a click here mean this clip? Shape layers are only where they show something.
+    pub fn touch(&self, a: &App, q: [f64; 2], near: f64) -> bool {
+        match self.c.kind {
+            ClipKind::Vector => super::draw::part_at(a, self, q, near).is_some(),
+            _ => self.has(q[0], q[1]),
+        }
+    }
+    pub fn has(&self, x: f64, y: f64) -> bool {
         let p = self.corners();
         let mut inside = false;
         for i in 0..4 {
@@ -146,6 +184,10 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
         }
         return;
     }
+    if super::draw::tools(a, ui, r, k, &resp) || super::draw::part(a, ui, r, k, &resp) {
+        ui.data_mut(|d| d.remove::<Hold>(id));
+        return;
+    }
     let f = a.playhead();
     let layers = a.ui.overlay == Overlay::Mask;
     let (fx_id, in_fx) = (a.ui.sel_fx.clone(), a.ui.tab == Tab::Effects && a.ui.overlay == Overlay::Transform);
@@ -219,7 +261,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                 grips.push((Grip::Rotate, turn, 5.5, true));
                 let b = l.b;
                 let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-                if l.c.kind == ClipKind::Media {
+                if l.c.kind == ClipKind::Media || s.graphic {
                     for (i, j, x, y, n) in [(1, 2, b[2], cy, 1), (3, 0, b[0], cy, 1), (0, 1, cx, b[1], 2), (2, 3, cx, b[3], 2)] {
                         grips.push((Grip::Scale(x, y, n), mid(i, j), 3.5, false));
                     }
@@ -307,7 +349,7 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
         let l = place.as_ref()?;
         let b = back(q);
         hit.or_else(|| match a.ui.overlay {
-            Overlay::Transform if fx.is_none() && l.has(b[0], b[1]) => Some(Grip::Move),
+            Overlay::Transform if fx.is_none() && l.has(b[0], b[1]) && !covered(a, l, b, 5.0 / k) => Some(Grip::Move),
             Overlay::Mask if !grips.is_empty() => {
                 let m = l.c.masks.iter().find(|m| Some(&m.id) == a.ui.sel_mask.as_ref())?;
                 let o = flat(&mask_path(m, l.f, 1000.0, 1000.0)?);
@@ -365,8 +407,15 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
                 let hit = |t: &&Arc<Track>| t.kind == TrackKind::Video && !t.muted && !t.locked;
                 let l = s.tracks.iter().rev().filter(hit).filter_map(|t| t.clip_at(f));
                 let l = l.filter(|c| c.enabled && !matches!(c.kind, ClipKind::Adjustment | ClipKind::Solid));
-                match l.cloned().find(|c| Place2::of(a, c).has(b[0], b[1])) {
-                    Some(c) => a.pick([c.id.clone()]),
+                match l.cloned().find(|c| Place2::of(a, c).touch(a, b, 5.0 / k)) {
+                    Some(c) => {
+                        a.pick([c.id.clone()]);
+                        if s.graphic {
+                            // It can be moved at once.
+                            a.doc.begin("Move in frame");
+                            hold = Some(Hold { grip: Grip::Move, from: q, place: Arc::new(Place2::of(a, &c)) });
+                        }
+                    }
                     None => a.set_sel([]),
                 }
             }
@@ -390,6 +439,10 @@ fn handles(a: &mut App, ui: &mut Ui, r: Rect, k: f64) {
             let here = f == a.playhead();
             a.ui.typing.iter_mut().filter(|_| here).for_each(|t| t.at = mouse);
             ui.ctx().request_repaint();
+        } else if let (ClipKind::Vector, Overlay::Transform, Some(q)) = (l.c.kind, a.ui.overlay, mouse) {
+            let p = super::draw::part_at(a, &l, back(q), 5.0 / k);
+            a.choose_part(&l.c, p);
+            a.ui.tab = Tab::Text;
         } else if let Some(q) = mouse.filter(|_| a.ui.overlay == Overlay::Mask) {
             add_point(a, &l, back(q));
         }
@@ -417,6 +470,14 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
     let l = &h.place;
     let (c0, f) = (&l.c, l.f);
     let (dx, dy) = ((q.x - h.from.x) as f64 / k, (q.y - h.from.y) as f64 / k);
+    // Positions count inside the layer that this one follows.
+    let (mx, my) = if l.g.is_some() {
+        let o = [(h.from.x - r.left()) as f64 / k, (h.from.y - r.top()) as f64 / k];
+        let (u, v) = (l.sink(o), l.sink([o[0] + dx, o[1] + dy]));
+        (v[0] - u[0], v[1] - u[1])
+    } else {
+        (dx, dy)
+    };
     let tenth = |v: f64| (v * 10.0).round() / 10.0;
     let id = c0.id.clone();
     let mask = a.ui.sel_mask.clone();
@@ -438,11 +499,11 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
     match h.grip {
         Grip::Move => {
             let (x0, y0) = (c0.tf.x.at(f), c0.tf.y.at(f));
-            let (mut x, mut y) = (x0 + dx, y0 + dy);
+            let (mut x, mut y) = (x0 + mx, y0 + my);
             if m.shift {
-                if dx.abs() > dy.abs() { y = y0 } else { x = x0 }
+                if mx.abs() > my.abs() { y = y0 } else { x = x0 }
             }
-            if !m.command {
+            if !m.command && l.g.is_none() {
                 for (v, g) in [(&mut x, 0), (&mut y, 1)] {
                     if v.abs() * k < 6.0 {
                         (*v, guide[g]) = (0.0, true);
@@ -456,16 +517,16 @@ fn pull(a: &mut App, h: &Hold, q: Pos2, k: f64, r: Rect, m: egui::Modifiers, gui
         }
         Grip::Stop(t) => {
             let p0 = c0.tf.pos(t);
-            let (mut x, mut y) = (p0[0] + dx, p0[1] + dy);
+            let (mut x, mut y) = (p0[0] + mx, p0[1] + my);
             if m.shift {
-                if dx.abs() > dy.abs() { y = p0[1] } else { x = p0[0] }
+                if mx.abs() > my.abs() { y = p0[1] } else { x = p0[0] }
             }
             set(&mut |c| c.tf.move_stop(t, [tenth(x), tenth(y)]));
         }
         Grip::Way(t, after) => {
             let mut h = c0.tf.handles(t);
             let i = after as usize;
-            let v = [tenth(h[i][0] + dx), tenth(h[i][1] + dy)];
+            let v = [tenth(h[i][0] + mx), tenth(h[i][1] + my)];
             let (old, far) = (h[1 - i][0].hypot(h[1 - i][1]), v[0].hypot(v[1]).max(1e-6));
             h[i] = v;
             // Both handles stay in line, unless Alt is held.
@@ -595,7 +656,7 @@ fn trail(a: &App, p: &Painter, l: &Place2, on: &dyn Fn([f64; 2]) -> Pos2) -> Gri
     }
     let at = |t: f64| {
         let (o, q) = (middle(a, c, t), c.tf.pos(t));
-        on([o[0] + q[0], o[1] + q[1]])
+        on(l.lift([o[0] + q[0], o[1] + q[1]]))
     };
     let (t0, t1) = (stops[0], stops[stops.len() - 1]);
     let n = (t1 - t0).round().clamp(1.0, 3000.0);
@@ -619,7 +680,7 @@ fn trail(a: &App, p: &Painter, l: &Place2, on: &dyn Fn([f64; 2]) -> Pos2) -> Gri
         for (h, after) in c.tf.handles(t).into_iter().zip([false, true]) {
             if (h[0] != 0.0 || h[1] != 0.0) && (chosen || a.ui.keys.is_empty()) {
                 let (o, v) = (middle(a, c, t), c.tf.pos(t));
-                let e = on([o[0] + v[0] + h[0], o[1] + v[1] + h[1]]);
+                let e = on(l.lift([o[0] + v[0] + h[0], o[1] + v[1] + h[1]]));
                 p.line_segment([q, e], Stroke::new(1.0, Color32::from_white_alpha(150)));
                 out.push((Grip::Way(t, after), e, 3.5, true));
             }
@@ -636,7 +697,8 @@ fn on_trail(a: &App, l: &Place2, q: [f64; 2], near: f64) -> Option<f64> {
     let (t0, t1) = (*s.first()?, *s.last()?);
     let far = |t: f64| {
         let (o, p) = (middle(a, &l.c, t), l.c.tf.pos(t));
-        (o[0] + p[0] - q[0]).hypot(o[1] + p[1] - q[1])
+        let p = l.lift([o[0] + p[0], o[1] + p[1]]);
+        (p[0] - q[0]).hypot(p[1] - q[1])
     };
     // Between two frames the clip can move far.
     let t = (0..=((t1 - t0) * 4.0) as usize).map(|i| t0 + i as f64 / 4.0).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
@@ -705,8 +767,8 @@ fn draw_path(a: &mut App, ui: &mut Ui, r: Rect, k: f64, resp: &Response, c: &Arc
         let (f, n) = ((a.playhead() - c.start) as f64, c.dur as f64);
         let t0 = if n - f < a.fps() * 0.2 { 0.0 } else { f };
         let line: Vec<[f64; 2]> = std::mem::take(&mut l);
-        let (t, o) = (&line, middle(a, c, t0));
-        let line: Vec<[f64; 2]> = t.iter().map(|q| [q[0] - o[0], q[1] - o[1]]).collect();
+        let (t, o, here) = (&line, middle(a, c, t0), Place2::of(a, c));
+        let line: Vec<[f64; 2]> = t.iter().map(|q| here.sink(*q)).map(|q| [q[0] - o[0], q[1] - o[1]]).collect();
         let long: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         a.ui.overlay = Overlay::Transform;
         if long * k > 12.0 {
@@ -809,7 +871,7 @@ fn fit(r: Rect, shape: f32) -> Rect {
     Rect::from_min_size(q.min.round(), q.size().round())
 }
 fn hint(ui: &Ui, r: Rect, t: &str) {
-    let g = ui.painter().layout(t.into(), FontId::proportional(13.0), DIM, r.width() - 24.0);
+    let g = ui.painter().layout(crate::suite::words(t), FontId::proportional(13.0), DIM, r.width() - 24.0);
     ui.painter().galley(r.center() - g.size() / 2.0, g, DIM);
 }
 /// In the title of the program monitor: its quality, and what the handles do.
@@ -830,18 +892,60 @@ pub fn program_choices(a: &mut App, ui: &mut Ui) {
         a.ui.overlay = v;
     }
 }
+/// The place of the picture when somebody looks closer. The wheel zooms, the middle button or the hand moves it.
+fn closer(a: &mut App, ui: &Ui, mid: Rect, b: Rect) -> Rect {
+    let at = |l: (f32, Vec2)| Rect::from_center_size(b.center() + l.1, b.size() * l.0);
+    let (p, wheel, drag) = ui.input(|i| {
+        let hand = i.pointer.middle_down() || i.pointer.primary_down() && a.ui.tool == Tool::Hand;
+        (i.pointer.latest_pos(), i.smooth_scroll_delta().y, if hand { i.pointer.delta() } else { Vec2::ZERO })
+    });
+    let over = p.filter(|p| mid.contains(*p) && ui.ui_contains_pointer());
+    if let Some(p) = over {
+        if wheel != 0.0 {
+            let (old, k) = (at(a.ui.look), a.ui.look.0);
+            let new = (k * (wheel / 240.0).exp()).clamp(0.1, 32.0);
+            // What is under the mouse stays there.
+            a.ui.look.1 += (p - old.center()) * (1.0 - new / k);
+            a.ui.look.0 = new;
+        }
+        a.ui.look.1 += drag;
+        if a.ui.tool == Tool::Hand {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
+    }
+    // Some of it always stays visible.
+    let free = (b.size() * a.ui.look.0 + mid.size()) / 2.0 - Vec2::splat(40.0);
+    a.ui.look.1 = a.ui.look.1.clamp(-free, free);
+    at(a.ui.look)
+}
+/// Is there another layer above this one here? Then a click means that one.
+fn covered(a: &App, l: &Place2, q: [f64; 2], near: f64) -> bool {
+    let s = a.seq();
+    if !s.graphic || l.touch(a, q, near) {
+        return false;
+    }
+    let f = a.playhead();
+    let v = s.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.muted && !t.locked).filter_map(|t| t.clip_at(f));
+    v.filter(|c| c.id != l.c.id && c.enabled && !matches!(c.kind, ClipKind::Adjustment | ClipKind::Solid))
+        .any(|c| Place2::of(a, c).touch(a, q, near))
+}
 pub fn program(a: &mut App, ui: &mut Ui, r: &RenderState) {
     let [mid, low] = parts(ui);
     let s = a.seq().clone();
     let (w, h) = (s.width as f32, s.height as f32);
-    let b = fit(mid, w / h);
+    let b = if s.graphic { closer(a, ui, mid, fit(mid, w / h)) } else { fit(mid, w / h) };
     let ppp = ui.ctx().pixels_per_point();
     a.ui.monitor = [b.width() * ppp, b.height() * ppp];
-    ui.painter().rect_filled(b, 0.0, Color32::BLACK);
+    let p = ui.painter().with_clip_rect(mid.intersect(ui.clip_rect()));
+    p.rect_filled(b, 0.0, Color32::BLACK);
     if let Some(t) = a.program.picture(r) {
-        ui.painter().image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
+        p.image(t, b, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
     }
-    if s.clips().next().is_none() {
+    if s.graphic {
+        if s.clips().next().is_none() && a.ui.draw.tool.is_none() {
+            hint(ui, mid, "Pick a tool above the layers and draw here, or drop pictures and videos here");
+        }
+    } else if s.clips().next().is_none() {
         hint(ui, b, "Drop clips here or on the timeline to start editing");
     }
     pane_clip(ui, mid, |ui| handles(a, ui, b, (b.width() / w) as f64));

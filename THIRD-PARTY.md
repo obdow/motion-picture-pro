@@ -25,6 +25,8 @@ Motion Picture Pro is licensed under GPL-3.0-or-later. It ships with, or is buil
 | wgpu, naga | Drawing on the graphics chip | MIT or Apache-2.0 |
 | rusty_ffmpeg | Connects to FFmpeg | MIT |
 | cpal, rtrb | Sound in and out | Apache-2.0, MIT |
+| usvg (resvg) | Reads SVG files | MIT or Apache-2.0 |
+| arboard | The clipboard | MIT or Apache-2.0 |
 | tiny-skia, kurbo, png, image, half | Shapes and pictures | BSD-3-Clause, MIT or Apache-2.0 |
 | fontdb, harfrust, skrifa, unicode-bidi and similar | Text in all languages | MIT, Apache-2.0 |
 | ort, libloading | Connect to ONNX Runtime and sherpa-onnx | MIT or Apache-2.0, ISC |

@@ -3,6 +3,7 @@
 use crate::films;
 use crate::glsl::{self, Kind};
 use crate::gpu::{Gpu, SCREEN, Src, WORK};
+use crate::graphic;
 use crate::looks;
 use crate::media::{self, Color, Frame, Layout, Res};
 use crate::model::*;
@@ -30,7 +31,7 @@ pub fn inv3(m: M3) -> M3 {
 fn shift(x: f64, y: f64) -> M3 {
     [1.0, 0.0, x, 0.0, 1.0, y, 0.0, 0.0, 1.0]
 }
-fn zoom(x: f64, y: f64) -> M3 {
+pub fn zoom(x: f64, y: f64) -> M3 {
     [x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 1.0]
 }
 const SAME: M3 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -300,6 +301,8 @@ pub struct Opts {
     pub mask_view: Option<(Id, Option<Id>, bool)>,
     /// Another number means that plug-ins have come or gone.
     pub turn: u64,
+    /// Shows transparent places as a pattern.
+    pub grid: bool,
 }
 struct Planes {
     frame: Option<Arc<Frame>>,
@@ -1207,7 +1210,7 @@ impl Compositor {
         if c.kind == ClipKind::Media {
             let m = p.media_of(c)?.clone();
             let (cw, ch) = content_size(c, Some(&m), p, sw, sh);
-            let k = c.tf.scale.at(f) / 100.0;
+            let k = c.tf.scale.at(f) / 100.0 * graphic::grown(s, c, f);
             let need = ((cw * k * c.tf.scale_x.at(f) / 100.0).abs()).max((ch * k * c.tf.scale_y.at(f) / 100.0).abs()) * rs;
             let (pic, mut second) = (None::<Pic>, None::<(Pic, f64)>);
             let mut pic = pic;
@@ -1297,7 +1300,13 @@ impl Compositor {
                 self.cut_out(&mut l, q, &flip, &a);
             }
         } else {
-            let k = rs * (c.tf.scale.at(f) / 100.0).clamp(1.0, 2.0);
+            let big = c.tf.scale.at(f) / 100.0 * graphic::grown(s, c, f);
+            let k = rs * if s.graphic { big.clamp(1.0, 4.0) } else { big.clamp(1.0, 2.0) };
+            if c.kind == ClipKind::Vector {
+                let mut l = self.shapes(c, f, [sw, sh], k, key)?;
+                self.process(p, &mut l, c, f, &fx, fps, key, opt, get, true, &mut past);
+                return Some(l);
+            }
             let (w, h) = (((sw * k).round() as u32).clamp(1, 8192), ((sh * k).round() as u32).clamp(1, 8192));
             let edge = [0.0, 0.0, 1.0, 1.0];
             let px = h as f64 / 1080.0;
@@ -1340,6 +1349,41 @@ impl Compositor {
         }
         self.process(p, &mut l, c, f, &fx, fps, key, opt, get, true, &mut past);
         Some(l)
+    }
+    /// The shapes of a layer. The picture is larger than the frame when they are, because another layer may bring them back into it.
+    fn shapes(&mut self, c: &Clip, f: f64, [sw, sh]: [f64; 2], k: f64, key: &str) -> Option<Layer> {
+        let v = c.vector.as_ref()?;
+        let b = v.bounds(f).unwrap_or_default();
+        // In steps, so that the size stays the same for a while.
+        let wide = |lo: f64, hi: f64, n: f64| {
+            let out = ((-lo).max(hi) / n - 0.5).max(0.0);
+            (1.0 + 2.0 * (out * 4.0).ceil() / 4.0).min(5.0)
+        };
+        let (gw, gh) = (wide(b.x0, b.x1, sw), wide(b.y0, b.y1, sh));
+        let k = k.min(8192.0 / (sw * gw)).min(8192.0 / (sh * gh));
+        let (w, h) = (((sw * gw * k).round() as u32).max(1), ((sh * gh * k).round() as u32).max(1));
+        let when = if v.moves() { f.to_string() } else { String::new() };
+        let drawing = self.draw(key, format!("{when} {w} {h} {v:?}"), w, h, |x| {
+            crate::vector::draw(x, v, f, k, (w as f64 / 2.0, h as f64 / 2.0));
+        });
+        let rt = self.new_pic(w, h);
+        let (x, y) = ((1.0 - 1.0 / gw) / 2.0, (1.0 - 1.0 / gh) / 2.0);
+        let crop = [&c.tf.crop_l, &c.tf.crop_t, &c.tf.crop_r, &c.tf.crop_b].map(|x| x.at(f) / 100.0);
+        self.pass(
+            "SOURCE",
+            &rt,
+            &[("u_tex", Some(&drawing.view))],
+            &[
+                ("u_uv", V::M(&[SAME])),
+                ("u_box", V::L(&[0.0, 0.0, 1.0, 1.0])),
+                ("u_crop", V::L(&crop)),
+                ("u_size", V::L(&[w as f64, h as f64])),
+                ("u_hdr", V::I(self.hdr as i32)),
+                ("u_gm", V::M(&[SAME])),
+                ("u_flip", V::L(&[c.tf.flip_h as u8 as f64, c.tf.flip_v as u8 as f64])),
+            ],
+        );
+        Some(Layer { pic: rt, edge: [x, y, 1.0 - x, 1.0 - y], cw: sw, ch: sh, px: h as f64 / gh / 1080.0 })
     }
     /// Takes the background away, or blurs it.
     fn cut_out(&mut self, l: &mut Layer, m: &Matte, flip: &[f64; 2], matte: &Pic) {
@@ -1489,14 +1533,13 @@ impl Compositor {
     fn place(&mut self, acc: &Pic, s: &Sequence, l: &Layer, c: &Clip, f: f64, hq: bool) -> Pic {
         let rs = acc.w as f64 / s.width as f64;
         let t = &c.tf;
-        let moves = [&t.x, &t.y, &t.scale, &t.rotation, &t.scale_x, &t.scale_y].iter().any(|p| p.animated());
-        let n = if t.motion_blur > 0.0 && moves { 9 } else { 1 };
+        let n = if t.motion_blur > 0.0 && graphic::moves(s, c) { 9 } else { 1 };
         let [bx, by, bz, bw] = l.edge;
         let full = [1.0 / (bz - bx), 0.0, -bx / (bz - bx), 0.0, 1.0 / (bw - by), -by / (bw - by), 0.0, 0.0, 1.0];
         let inv: Vec<M3> = (0..n)
             .map(|i| {
                 let f = if n > 1 { f + (i as f64 / 8.0 - 0.5) * t.motion_blur / 100.0 } else { f };
-                let m = clip_matrix(c, f, l.cw, l.ch, s.width as f64, s.height as f64);
+                let m = graphic::stand(s, c, f, l.cw, l.ch);
                 inv3(mul(mul(zoom(rs, rs), m), full))
             })
             .collect();
@@ -1581,6 +1624,25 @@ impl Compositor {
                 &[("u_hasMask", V::I(m.is_some() as i32)), ("u_opacity", V::F((c.tf.opacity.at(r.local) / 100.0).clamp(0.0, 1.0)))],
             );
             return o;
+        }
+        if let Some(w) = c.window.as_ref().filter(|_| depth <= 8) {
+            // Both are drawn alone first.
+            let z = self.blank(acc.w, acc.h);
+            let own = Arc::new(Clip { window: None, blend: Blend::Normal, ..c.clone() });
+            let top = self.put(z.clone(), p, s, &Ref { clip: own, local: r.local }, false, get, prefix, opt, depth + 1, below);
+            let f = c.start + r.local as i64;
+            let hole = match p.window(s, c, f).cloned() {
+                Some(x) => {
+                    let r = Ref { local: (f - x.start) as f64, clip: x };
+                    self.put(z, p, s, &r, false, get, prefix, opt, depth + 1, below)
+                }
+                None => z,
+            };
+            let o = self.new_pic(acc.w, acc.h);
+            let how = Through::ALL.iter().position(|h| *h == w.how).unwrap_or(0) as i32;
+            self.pass("THROUGH", &o, &[("u_tex", Some(&top.view)), ("u_mask", Some(&hole.view))], &[("u_how", V::I(how))]);
+            let blend = if blend { c.blend } else { Blend::Normal };
+            return self.over(&acc, &o, &[Self::whole(&acc)], blend, 1.0, &[0.0, 0.0, 1.0, 1.0], false);
         }
         let Some(l) = self.layer(p, s, r, acc.w, get, &key, opt, depth) else { return acc };
         let mut acc = acc;

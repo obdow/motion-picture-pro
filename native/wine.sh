@@ -3,6 +3,7 @@
 #   bash native/package.sh app
 #   xvfb-run bash native/wine.sh --selftest .test/m/camA.mp4
 # Give paths from the root of the repository. Needs: wine64, and a Vulkan driver, for example mesa-vulkan-drivers.
+# PROGRAM="Motion Graphics Pro" runs the other program.
 # This is much closer to Windows than the Linux version, and still not Windows.
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,4 +31,4 @@ more=()
 [ -n "$MPP_PICTURES" ] && more+=("MPP_PICTURES=Z:$(realpath "$MPP_PICTURES")")
 # With an empty environment, because variables of the Linux build confuse Wine.
 env -i HOME="$w" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" PATH=/usr/bin:/bin:/usr/lib/wine WINEPREFIX="$w/prefix" WINEDEBUG="${WINEDEBUG:--all}" \
-  WINEDLLOVERRIDES="d3dcompiler_47=n" WGPU_BACKEND=dx12 MPP_DATA="Z:$w/data" "${more[@]}" wine64 "$root/native/dist/app/Motion Picture Pro.exe" "${args[@]}"
+  WINEDLLOVERRIDES="d3dcompiler_47=n" WGPU_BACKEND=dx12 MPP_DATA="Z:$w/data" "${more[@]}" wine64 "$root/native/dist/app/${PROGRAM:-Motion Picture Pro}.exe" "${args[@]}"

@@ -1245,7 +1245,7 @@ impl App {
             self.ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Minimized(true));
         }
         if old.is_none() {
-            log(true, &format!("Motion Picture Pro {}, {c:?}", env!("CARGO_PKG_VERSION")));
+            log(true, &format!("{} {}, {c:?}", crate::suite::name(), env!("CARGO_PKG_VERSION")));
             if let Some(s) = &screen {
                 log(false, &format!("{} {:?}, {} Hz", if s.window { "Window" } else { "Screen" }, s.at, s.hz));
             }

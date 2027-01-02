@@ -1,15 +1,23 @@
 [package]
 name = "motion-picture-pro"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 build = "build.rs"
 license = "GPL-3.0-or-later"
 description = "Motion Picture Pro, rewritten in Rust"
 publish = false
 
+[lib]
+name = "studio"
+path = "src/lib.rs"
+
 [[bin]]
 name = "motion-picture-pro"
 path = "src/main.rs"
+
+[[bin]]
+name = "motion-graphics-pro"
+path = "src/graphics.rs"
 
 [dependencies]
 png = "0.18"
@@ -18,7 +26,7 @@ memmap2 = "0.9"
 bytemuck = { version = "1.25", features = ["derive"] }
 cpal = "0.18"
 crossbeam-channel = "0.5"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "x11"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu", "x11"] }
 pollster = "1.0"
 rfd = "0.18"
 rtrb = "0.3"
@@ -43,10 +51,11 @@ bzip2 = "0.6"
 tar = { version = "0.4", default-features = false }
 roxmltree = "0.21"
 vst3 = "0.3.0"
+usvg = { version = "0.51", default-features = false, features = ["text", "fontdb"] }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu"] }
 windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Com", "Win32_System_Memory", "Win32_Security", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Foundation", "Win32_System_Power", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse"] }
 
 

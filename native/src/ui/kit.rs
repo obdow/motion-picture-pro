@@ -184,7 +184,7 @@ pub fn dim(s: impl Into<String>) -> RichText {
     RichText::new(s).color(DIM)
 }
 pub fn note(ui: &mut Ui, s: impl Into<String>) -> Response {
-    ui.add(Label::new(RichText::new(s).color(DIM).size(12.0)).wrap())
+    ui.add(Label::new(RichText::new(crate::suite::words(&s.into())).color(DIM).size(12.0)).wrap())
 }
 pub fn bold(s: impl Into<String>) -> RichText {
     RichText::new(s).strong().color(Color32::WHITE)
@@ -201,7 +201,7 @@ pub fn line(ui: &mut Ui, s: impl Into<WidgetText>) -> Response {
 }
 pub fn empty(ui: &mut Ui, s: &str) {
     ui.add_space(26.0);
-    ui.vertical_centered(|ui| ui.add(Label::new(dim(s)).wrap()));
+    ui.vertical_centered(|ui| ui.add(Label::new(dim(crate::suite::words(s))).wrap()));
 }
 pub fn hr(ui: &mut Ui) {
     let r = ui.available_rect_before_wrap();

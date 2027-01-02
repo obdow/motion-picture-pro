@@ -80,7 +80,10 @@ fn friendly(e: String) -> String {
     if l.contains("no space left") {
         "The disk is full. Free up space or choose another drive.".into()
     } else if l.contains("permission denied") {
-        "Windows would not let Motion Picture Pro write there. Choose another folder, or close the file if it is open elsewhere.".into()
+        format!(
+            "Windows would not let {} write there. Choose another folder, or close the file if it is open elsewhere.",
+            crate::suite::name()
+        )
     } else {
         e
     }

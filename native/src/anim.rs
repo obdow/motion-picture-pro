@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 // ---- settings that can move ----------------------------------------------------------
 /// One setting of a clip that can have keyframes.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Spot {
     /// Number of a setting in `TF`.
     Tf(u8),
@@ -19,6 +19,8 @@ pub enum Spot {
     Mask(Id, u8),
     /// A sound effect and its setting.
     Sound(Id, String),
+    /// A shape of a shape layer and its setting.
+    Part(String, String),
 }
 /// Name, unit, and the smallest and largest value.
 type About = (&'static str, &'static str, f64, f64);
@@ -109,6 +111,7 @@ impl Spot {
                 _ => return None,
             },
             Spot::Sound(id, k) => c.audio.fx.iter().find(|f| f.id == *id)?.params.get(k)?,
+            Spot::Part(id, k) => c.vector.as_ref()?.part(id)?.get(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter().find(|m| m.id == *id)?;
                 match i {
@@ -131,6 +134,7 @@ impl Spot {
                 _ => return None,
             },
             Spot::Sound(id, k) => c.audio.fx.iter_mut().find(|f| f.id == *id)?.params.get_mut(k)?,
+            Spot::Part(id, k) => Arc::make_mut(c.vector.as_mut()?).part_mut(id)?.get_mut(k)?,
             Spot::Mask(id, i) => {
                 let m = c.masks.iter_mut().find(|m| m.id == *id)?;
                 match i {
@@ -166,6 +170,12 @@ impl Spot {
                 }
             }
             Spot::Mask(_, i) => of("Mask: ", MASK[*i as usize]),
+            Spot::Part(id, k) => {
+                let Some(s) = crate::vector::setting(k) else { return (k.clone(), String::new(), -FAR, FAR) };
+                // With several shapes, their names tell the settings apart.
+                let v = c.vector.as_ref().filter(|v| v.parts.len() > 1).and_then(|v| v.part(id));
+                (v.map_or(s.label.into(), |p| format!("{}: {}", p.name, s.label)), s.unit.into(), s.min, s.max)
+            }
             Spot::Effect(id, k) => {
                 let e = c.effects.iter().find(|e| e.id == *id).and_then(|e| looks::effect(&e.kind));
                 match e.and_then(|e| Some((e, e.param(k)?))) {
@@ -199,12 +209,15 @@ impl Spot {
     pub fn of(c: &Clip, f: &dyn Fn(&mut Clip) -> Option<&mut Param>) -> Option<Spot> {
         let mut c = c.clone();
         let p: *const Param = f(&mut c)?;
-        all(&c).into_iter().find(|s| s.get(&c).is_some_and(|q| std::ptr::eq(q, p)))
+        every(&c).into_iter().find(|s| s.get(&c).is_some_and(|q| std::ptr::eq(q, p)))
     }
 }
 /// Every setting of a clip that could have keyframes.
 pub fn all(c: &Clip) -> Vec<Spot> {
     let mut l: Vec<Spot> = (0..TF.len() as u8).map(Spot::Tf).collect();
+    for p in c.vector.iter().flat_map(|v| &v.parts) {
+        l.extend(crate::vector::SETTINGS.iter().filter(|s| p.uses(s.k)).map(|s| Spot::Part(p.id.clone(), s.k.into())));
+    }
     for e in &c.effects {
         l.extend(e.params.iter().filter(|p| matches!(p.1, Value::P(_))).map(|p| Spot::Effect(e.id.clone(), p.0.clone())));
     }
@@ -219,6 +232,11 @@ pub fn all(c: &Clip) -> Vec<Spot> {
         l.extend(f.params.keys().map(|k| Spot::Sound(f.id.clone(), k.clone())));
     }
     l
+}
+/// The same with the settings of shapes that are of no use at the moment.
+fn every(c: &Clip) -> Vec<Spot> {
+    let parts = c.vector.iter().flat_map(|v| &v.parts);
+    all(c).into_iter().chain(parts.flat_map(|p| p.set.keys().map(|k| Spot::Part(p.id.clone(), k.clone())))).collect()
 }
 /// The settings that have keyframes, in the order of the panels.
 pub fn moving(c: &Clip) -> Vec<Spot> {
@@ -512,7 +530,7 @@ pub fn set_rate(k: &mut [Key], i: usize, after: bool, x: Option<f64>, rate: f64)
 
 // ---- copying ---------------------------------------------------------------------------
 /// Keyframes of one setting. Their times count from the first one that was copied.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Copied {
     spot: Spot,
     /// The effect or mask that it belongs to, to find a similar one in another clip.

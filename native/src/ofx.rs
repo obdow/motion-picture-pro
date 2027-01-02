@@ -1387,7 +1387,7 @@ fn host() -> &'static Host {
         let p: &'static Props = Box::leak(Box::default());
         let v: Vec<i32> = env!("CARGO_PKG_VERSION").split(['.', '-']).filter_map(|v| v.parse().ok()).take(3).collect();
         p.texts("OfxPropType", &["OfxTypeImageEffectHost"]).texts("OfxPropName", &["org.motionpicturepro.MotionPicturePro"]);
-        p.texts("OfxPropLabel", &["Motion Picture Pro"]).ints("OfxPropAPIVersion", &[1, 4]).ints("OfxPropVersion", &v);
+        p.texts("OfxPropLabel", &[crate::suite::name()]).ints("OfxPropAPIVersion", &[1, 4]).ints("OfxPropVersion", &v);
         p.texts("OfxPropVersionLabel", &[env!("CARGO_PKG_VERSION")]).texts("OfxImageEffectPropSupportedContexts", &CONTEXTS);
         p.texts("OfxImageEffectPropSupportedComponents", &PARTS.map(|p| p.1));
         p.texts("OfxImageEffectPropSupportedPixelDepths", &Depth::ALL.map(|d| d.1));

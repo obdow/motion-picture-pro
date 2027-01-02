@@ -28,7 +28,7 @@ pub fn model(id: &str) -> Option<PathBuf> {
     l.into_iter().flatten().map(|d| d.join(id)).find(has)
 }
 pub fn need(id: &str) -> Res<String> {
-    let d = model(id).ok_or("A model file is missing from this installation. Reinstall Motion Picture Pro to restore it.")?;
+    let d = model(id).ok_or("A model file is missing from this installation. Install the app again to restore it.")?;
     Ok(d.to_string_lossy().into_owned())
 }
 pub fn library(folder: &str, windows: &str, linux: &str) -> PathBuf {

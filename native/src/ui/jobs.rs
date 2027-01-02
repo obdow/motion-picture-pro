@@ -53,7 +53,7 @@ fn row(t: &Arc<Task>) -> Row {
         id: t.id.clone(),
         export: false,
         title: t.label.clone(),
-        about: about(t.kind).into(),
+        about: crate::suite::words(about(t.kind)),
         running,
         held: t.held.load(Relaxed),
         part: t.progress(),

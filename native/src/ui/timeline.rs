@@ -13,7 +13,7 @@ const RULER: f32 = 26.0;
 const HEAD: f32 = 156.0;
 const GAP: f32 = 2.0;
 /// Height of a row of keyframes.
-const LANE: f32 = 18.0;
+pub const LANE: f32 = 18.0;
 const VC: Color32 = Color32::from_rgb(0x3f, 0x6b, 0x78);
 const AC: Color32 = Color32::from_rgb(0x45, 0x6b, 0x4a);
 const TC: Color32 = Color32::from_rgb(0x6d, 0x54, 0x87);
@@ -40,7 +40,23 @@ struct Rows {
     total: f32,
     split: f32,
 }
+/// The settings in every row of keyframes below a clip.
+fn lanes_of(a: &App, c: &Clip) -> Vec<Vec<Spot>> {
+    if a.seq().graphic {
+        return super::layers::lines(a, c).into_iter().map(|l| l.spots).collect();
+    }
+    anim::moving(c).into_iter().map(|s| vec![s]).collect()
+}
 /// Rows for the current workspace: Color keeps only pictures, Audio only sound.
+/// What a clip is called on the timeline. Titles show their words.
+pub fn title_of(c: &Clip) -> String {
+    match &c.text {
+        Some(t) if !t.text.trim().is_empty() && (!crate::suite::graphics() || matches!(c.name.as_str(), "" | "Text" | "Title")) => {
+            t.text.replace('\n', " ")
+        }
+        _ => c.name.clone(),
+    }
+}
 fn rows(app: &App) -> Rows {
     let (s, w, open) = (app.seq(), app.ui.workspace, &app.ui.lanes);
     let of = |k| s.tracks.iter().filter(move |t| t.kind == k).cloned();
@@ -55,6 +71,15 @@ fn rows(app: &App) -> Rows {
         (v, c) = (vec![], vec![]);
     }
     let (mut y, mut list) = (0.0, vec![]);
+    if s.graphic {
+        for t in v.into_iter().chain(a) {
+            let lanes = t.clips.first().map_or(0, |c| super::layers::lines(app, c).len());
+            let r = Row { t, y, h: super::layers::ROW, lanes };
+            y += r.full();
+            list.push(r);
+        }
+        return Rows { list, total: y + 60.0, split: y };
+    }
     let mut put = |t: Arc<Track>, y: &mut f32| {
         let h = t.height as f32;
         // One empty row shows that they are open.
@@ -101,8 +126,8 @@ struct Hit {
     zone: Option<Zone>,
     /// A transition, and which end of it.
     trans: Option<(Transition, Option<Edge>)>,
-    /// A row of keyframes: which one, its setting, and the keyframe under the mouse.
-    lane: Option<(usize, Option<Spot>, Option<Dot>)>,
+    /// A row of keyframes: which one, its settings, and the keyframes under the mouse.
+    lane: Option<(usize, Vec<Spot>, Vec<Dot>)>,
 }
 /// Where the timeline is on screen, and which part of it is shown.
 #[derive(Clone, Copy)]
@@ -123,6 +148,11 @@ impl View {
         self.r.top() + RULER - self.sy
     }
 }
+/// The keyframes of these settings at one moment.
+fn dots_at(c: &Clip, l: &[Spot], t: f64) -> Vec<Dot> {
+    let has = |s: &&Spot| s.get(c).and_then(|p| p.keys().iter().find(|k| anim::same(k.t, t)));
+    l.iter().filter_map(|s| has(&s).map(|k| Dot { clip: c.id.clone(), spot: s.clone(), t: k.t })).collect()
+}
 fn hit(a: &App, v: &View, rows: &Rows, p: Pos2) -> Hit {
     let mut h = Hit { f: v.f(p.x), ..Default::default() };
     if p.y < v.r.top() + RULER {
@@ -137,18 +167,18 @@ fn hit(a: &App, v: &View, rows: &Rows, p: Pos2) -> Hit {
         // Keyframes at the very edge of a clip can also be grabbed from beside it.
         let l = || row.t.clips.iter().map(|c| (c, (v.x(c.start as f64), v.x(c.end() as f64))));
         let near = |c: &Clip| {
-            let s = anim::moving(c).into_iter().nth(i)?;
-            let d = |k: &Key| (v.x(c.start as f64 + k.t) - p.x).abs();
-            let k = s.get(c)?.keys().iter().filter(|k| d(k) < 7.0).min_by(|a, b| d(a).total_cmp(&d(b)))?;
-            Some((Dot { clip: c.id.clone(), spot: s, t: k.t }, d(k)))
+            let l = lanes_of(a, c).into_iter().nth(i)?;
+            let d = |t: &f64| (v.x(c.start as f64 + t) - p.x).abs();
+            let t = super::layers::times(c, &l).into_iter().filter(|k| d(k) < 7.0).min_by(|a, b| d(a).total_cmp(&d(b)))?;
+            Some((l, t, d(&t)))
         };
         let at = l().filter(|(_, x)| (x.0 - 7.0..x.1 + 7.0).contains(&p.x)).filter_map(|(c, _)| near(c).map(|n| (c, n)));
-        if let Some((c, (dot, _))) = at.min_by(|a, b| a.1.1.total_cmp(&b.1.1)) {
+        if let Some((c, (l, t, _))) = at.min_by(|a, b| a.1.2.total_cmp(&b.1.2)) {
             h.clip = Some(c.clone());
-            h.lane = Some((i, Some(dot.spot.clone()), Some(dot)));
+            h.lane = Some((i, l.clone(), dots_at(c, &l, t)));
         } else {
             h.clip = l().find(|(_, x)| (x.0..x.1).contains(&p.x)).map(|x| x.0.clone());
-            h.lane = Some((i, h.clip.as_ref().and_then(|c| anim::moving(c).into_iter().nth(i)), None));
+            h.lane = Some((i, h.clip.as_ref().and_then(|c| lanes_of(a, c).into_iter().nth(i)).unwrap_or_default(), vec![]));
         }
         return h;
     }
@@ -362,8 +392,8 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
     if row.is_some_and(|r| r.t.locked) && !m.shift {
         return a.set_sel([]);
     }
-    if let Some((_, _, dot)) = h.lane {
-        return press_lane(a, st, v, h.clip, dot, p, m);
+    if let Some((_, _, dots)) = h.lane {
+        return press_lane(a, st, v, h.clip, dots, p, m);
     }
     if let Some((t, end)) = &h.trans
         && tool == Tool::Select
@@ -489,7 +519,7 @@ fn press(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, middle: bo
     st.drag = begin(Mode::Move { c, ids, kind, track, copy: m.alt, was: was && !alone, keys: m.shift || m.command }, l);
 }
 /// A click into a row of keyframes.
-fn press_lane(a: &mut App, st: &mut State, v: &View, c: Option<Arc<Clip>>, dot: Option<Dot>, p: Pos2, m: egui::Modifiers) {
+fn press_lane(a: &mut App, st: &mut State, v: &View, c: Option<Arc<Clip>>, dots: Vec<Dot>, p: Pos2, m: egui::Modifiers) {
     let base = a.seq().clone();
     let begin = |mode: Mode, points: Vec<i64>| {
         let (points, base) = (Arc::new(points), base.clone());
@@ -500,7 +530,7 @@ fn press_lane(a: &mut App, st: &mut State, v: &View, c: Option<Arc<Clip>>, dot: 
         a.pick([c.id.clone()]);
     }
     let more = m.shift || m.command;
-    let Some(dot) = dot else {
+    let Some(dot) = dots.first().cloned() else {
         a.ui.keys = if more { old } else { vec![] };
         let add = a.ui.keys.clone();
         st.drag = begin(Mode::KeyBand { from: (v.f(p.x), p.y - v.top()), add }, vec![]);
@@ -508,10 +538,10 @@ fn press_lane(a: &mut App, st: &mut State, v: &View, c: Option<Arc<Clip>>, dot: 
     };
     let was = old.contains(&dot);
     a.ui.keys = match (was, more) {
-        (true, true) => return a.ui.keys = old.into_iter().filter(|d| *d != dot).collect(),
+        (true, true) => return a.ui.keys = old.into_iter().filter(|d| !dots.contains(d)).collect(),
         (true, false) => old,
-        (false, true) => old.into_iter().chain([dot.clone()]).collect(),
-        (false, false) => vec![dot.clone()],
+        (false, true) => old.into_iter().chain(dots.clone()).collect(),
+        (false, false) => dots.clone(),
     };
     let mut dots = a.ui.keys.clone();
     dots.sort_by_key(|d| *d != dot);
@@ -571,7 +601,7 @@ fn drag(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, m: egui::Mo
             let mut l = add.clone();
             for r in rows.list.iter().filter(|r| r.lanes > 0 && !r.t.locked) {
                 for c in &r.t.clips {
-                    for (i, s) in anim::moving(c).into_iter().enumerate() {
+                    for (i, s) in lanes_of(a, c).into_iter().enumerate().flat_map(|(i, l)| l.into_iter().map(move |s| (i, s))) {
                         let y = v.top() + r.y + r.h + (i as f32 + 0.5) * LANE;
                         let ks = s.get(c).into_iter().flat_map(|p| p.keys()).filter(|k| b.contains(pos2(v.x(c.start as f64 + k.t), y)));
                         l.extend(ks.map(|k| Dot { clip: c.id.clone(), spot: s.clone(), t: k.t }).filter(|d| !add.contains(d)));
@@ -674,7 +704,8 @@ fn drag(a: &mut App, st: &mut State, v: &View, rows: &Rows, p: Pos2, m: egui::Mo
             let to = same.iter().find(|r| y < r.y + r.full() + GAP).or(same.last()).map_or(track, |r| &r.t.id);
             let all: Vec<&Id> = d.base.tracks.iter().filter(|t| t.kind == *kind).map(|t| &t.id).collect();
             let i = |id: &Id| all.iter().position(|x| *x == id).unwrap_or(0) as i64;
-            let dt = i(to) - i(track);
+            // Layers change their order in the list, not here.
+            let dt = if d.base.graphic { 0 } else { i(to) - i(track) };
             let (dv, da) = (if *kind == TrackKind::Video { dt } else { 0 }, if *kind == TrackKind::Audio { dt } else { 0 });
             d.copies = a.doc.live(|p| p.seq_mut().move_clips(ids, n, dv, da, *copy));
             st.tip = Some((p, timecode((c.start + n).max(0), fps)));
@@ -688,7 +719,12 @@ fn release(a: &mut App, st: &mut State) {
     match d.mode {
         Mode::Marker(k) if !d.moved => a.seek(k.t),
         Mode::Move { copy: true, .. } if d.moved => a.set_sel(d.copies),
-        Mode::Keys { dots, was: true, keys: false, .. } if !d.moved => a.ui.keys = vec![dots[0].clone()],
+        Mode::Keys { dots, was: true, keys: false, .. } if !d.moved => {
+            // The others in the same row stay with it.
+            let c = a.seq().clip(&dots[0].clip).cloned();
+            let row = c.and_then(|c| Some(dots_at(&c, lanes_of(a, &c).iter().find(|l| l.contains(&dots[0].spot))?, dots[0].t)));
+            a.ui.keys = row.unwrap_or(vec![dots[0].clone()]);
+        }
         Mode::Move { c, was: true, keys: false, .. } if !d.moved => a.pick([c.id.clone()]),
         _ => {}
     }
@@ -696,7 +732,7 @@ fn release(a: &mut App, st: &mut State) {
 }
 
 // ---- drawing ------------------------------------------------------------------------------
-fn color_of(p: &Project, c: &Clip, t: &Track) -> Color32 {
+pub fn color_of(p: &Project, c: &Clip, t: &Track) -> Color32 {
     if let Some(l) = &c.label {
         return hex(l);
     }
@@ -881,10 +917,7 @@ fn clip(a: &mut App, ui: &Ui, p: &Painter, v: &View, c: &Clip, row: &Row, fade: 
             p.rect_filled(Rect::from_min_size(pos2(x, r.top() + 4.5), Vec2::splat(6.0)), 0.0, MARK);
             x += 11.0;
         }
-        let name = match &c.text {
-            Some(t) if !t.text.trim().is_empty() => t.text.replace('\n', " "),
-            _ => c.name.clone(),
-        };
+        let name = title_of(c);
         fonts_for(ui.ctx(), &name);
         let t = if signs.is_empty() { name } else { format!("[{}] {name}", signs.join(", ")) };
         let t: String = t.chars().take(((r.right() - x) / 4.0).max(1.0) as usize + 2).collect();
@@ -947,10 +980,20 @@ pub fn sign(p: &Painter, at: Pos2, s: f32, w: Option<Way>, c: Color32, on: bool)
 fn lanes(a: &App, p: &Painter, v: &View, c: &Clip, row: &Row, on: bool) {
     let (x0, x1) = (v.x(c.start as f64), v.x(c.end() as f64));
     let seen = (x0.max(v.r.left()), x1.min(v.r.right()));
-    let list = anim::moving(c);
+    let (list, graphic) = (lanes_of(a, c), a.seq().graphic);
     let y0 = v.top() + row.y + row.h;
     let field = Rect::from_min_max(pos2(x0.max(seen.0 - 4.0), y0), pos2(x1.min(seen.1 + 4.0), y0 + row.lanes as f32 * LANE - 1.0));
-    p.rect_filled(field, 0.0, Color32::from_gray(if on { 0x30 } else { 0x2a }));
+    p.rect_filled(
+        field,
+        0.0,
+        Color32::from_gray(if graphic {
+            0x24
+        } else if on {
+            0x30
+        } else {
+            0x2a
+        }),
+    );
     let inside = p.with_clip_rect(field.intersect(p.clip_rect()));
     let font = FontId::proportional(10.5);
     if list.is_empty() {
@@ -959,14 +1002,22 @@ fn lanes(a: &App, p: &Painter, v: &View, c: &Clip, row: &Row, on: bool) {
     }
     for (i, s) in list.iter().enumerate() {
         let y = y0 + (i as f32 + 0.5) * LANE;
-        let k = s.get(c).map_or(&[][..], |p| p.keys());
+        let k: Vec<Key> = match &s[..] {
+            [s] => s.get(c).map_or(vec![], |p| p.keys().to_vec()),
+            l => {
+                let at = |t: f64| l.iter().filter_map(|s| s.get(c)?.keys().iter().find(|k| anim::same(k.t, t)).copied()).next();
+                super::layers::times(c, l).into_iter().filter_map(at).collect()
+            }
+        };
+        let k = &k[..];
         p.hline(field.x_range(), y + LANE / 2.0 - 0.5, Stroke::new(1.0, Color32::from_gray(0x22)));
         let x = |k: &Key| v.x(c.start as f64 + k.t);
         let color = if on { MARK } else { MARK.gamma_multiply(0.65) };
         if let [first, .., last] = k {
             inside.hline(x(first).max(seen.0 - 2.0)..=x(last).min(seen.1 + 2.0), y, Stroke::new(1.0, color.gamma_multiply(0.45)));
         }
-        let g = inside.layout_no_wrap(s.name(c), font.clone(), white(if on { 190 } else { 130 }));
+        let name = if graphic { String::new() } else { s[0].name(c) };
+        let g = inside.layout_no_wrap(name, font.clone(), white(if on { 190 } else { 130 }));
         // The name stands in the first gap between the keyframes that is wide enough.
         let mut left = seen.0 + 11.0;
         for q in k.iter().map(x).filter(|q| *q > seen.0 - 8.0) {
@@ -979,14 +1030,16 @@ fn lanes(a: &App, p: &Painter, v: &View, c: &Clip, row: &Row, on: bool) {
             left = seen.0 + 11.0;
         }
         let b = Rect::from_min_size(pos2(left, y - g.size().y / 2.0), g.size());
-        inside.rect_filled(b.expand2(vec2(2.0, 0.0)), 2.0, Color32::from_rgba_unmultiplied(0x2c, 0x2c, 0x2c, 215));
+        if !graphic {
+            inside.rect_filled(b.expand2(vec2(2.0, 0.0)), 2.0, Color32::from_rgba_unmultiplied(0x2c, 0x2c, 0x2c, 215));
+        }
         inside.galley(b.min, g, Color32::WHITE);
         for (j, q) in k.iter().enumerate() {
             let at = pos2(x(q), y);
             if at.x < v.r.left() - 8.0 || at.x > v.r.right() + 8.0 || q.t < -0.5 || q.t > c.dur as f64 + 0.5 {
                 continue;
             }
-            let chosen = !a.ui.keys.is_empty() && a.ui.keys.iter().any(|d| d.clip == c.id && d.spot == *s && anim::same(d.t, q.t));
+            let chosen = !a.ui.keys.is_empty() && a.ui.keys.iter().any(|d| d.clip == c.id && s.contains(&d.spot) && anim::same(d.t, q.t));
             sign(p, at, 5.0, anim::way(k, j), if chosen { Color32::WHITE } else { color }, chosen);
         }
     }
@@ -1026,7 +1079,9 @@ fn draw(a: &mut App, ui: &Ui, v: &View, rows: &Rows, st: &State, ghost: Option<(
         let bg = Color32::from_gray(if q.t.locked { 0x20 } else { 0x26 });
         p.rect_filled(Rect::from_min_size(pos2(r.left(), top + q.y), vec2(r.width(), q.full())), 0.0, bg);
     }
-    p.rect_filled(Rect::from_min_size(pos2(r.left(), top + rows.split), vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x11));
+    if !a.seq().graphic {
+        p.rect_filled(Rect::from_min_size(pos2(r.left(), top + rows.split), vec2(r.width(), 4.0)), 0.0, Color32::from_gray(0x11));
+    }
     let clamp = |x: f32| x.clamp(r.left() - 20.0, r.right() + 20.0);
     let range = (s.mark_in.is_some() || s.mark_out.is_some()).then(|| {
         let (i, o) = (s.mark_in.unwrap_or(0), s.mark_out.unwrap_or(s.duration()));
@@ -1196,8 +1251,9 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
         return;
     }
     let Some(row) = h.row.map(|i| &rows.list[i]) else { return };
-    if let Some((_, spot, dot)) = h.lane {
-        if dot.is_some() || !a.ui.keys.is_empty() {
+    if let Some((_, spots, dot)) = h.lane {
+        let spot = spots.first().cloned();
+        if !dot.is_empty() || !a.ui.keys.is_empty() {
             return key_menu(a, ui);
         }
         let Some(c) = h.clip else { return };
@@ -1215,7 +1271,9 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
         }
         cmd(a, ui, "paste", "Paste keyframes", !a.copied_keys.is_empty(), false);
         ui.separator();
-        cmd(a, ui, "keyRows", "Hide keyframe rows", true, false);
+        if !s.graphic {
+            cmd(a, ui, "keyRows", "Hide keyframe rows", true, false);
+        }
         return;
     }
     if let Some((t, _)) = h.trans {
@@ -1333,7 +1391,12 @@ fn context(a: &mut App, ui: &mut Ui, v: &View, rows: &Rows, at: Pos2) {
     cmd(a, ui, "enable", if c.enabled { "Disable" } else { "Enable" }, true, false);
     cmd(a, ui, "link", if c.link_id.is_some() { "Unlink" } else { "Link" }, true, false);
     cmd(a, ui, "nest", "Nest into one clip", true, false);
-    if let Some(q) = m.as_ref().and_then(|m| m.sequence_id.as_ref())
+    if video || row.t.kind == TrackKind::Audio {
+        cmd(a, ui, "toGraphic", "Turn into a graphic…", true, false);
+    }
+    if a.graphic_of(&c).is_some() {
+        cmd(a, ui, "editGraphic", "", true, false);
+    } else if let Some(q) = m.as_ref().and_then(|m| m.sequence_id.as_ref())
         && plain(ui, "Open nested sequence", true)
     {
         a.open_seq(q);
@@ -1658,9 +1721,15 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     let all = ui.max_rect();
     let mut st: State = ui.data_mut(|d| d.remove_temp(state_id())).unwrap_or_default();
     let low = 14.0;
-    let r = Rect::from_min_max(pos2(all.left() + HEAD, all.top()), pos2(all.right() - 1.0, all.bottom() - low));
+    let graphic = a.seq().graphic;
+    let head = if graphic { super::layers::width(a, all.width()) } else { HEAD };
+    let r = Rect::from_min_max(pos2(all.left() + head, all.top()), pos2(all.right() - 1.0, all.bottom() - low));
     ui.data_mut(|d| d.insert_temp(state_id(), r));
     a.ui.lane = r.width();
+    if graphic && a.ui.fitted.as_ref() != Some(&a.doc.p.active) {
+        a.ui.fitted = Some(a.doc.p.active.clone());
+        a.fit();
+    }
     let rows = self::rows(a);
     let most = (rows.total - r.height() + RULER).max(0.0) as f64;
     a.ui.scroll_y = a.ui.scroll_y.clamp(0.0, most);
@@ -1747,9 +1816,9 @@ pub fn show(a: &mut App, ui: &mut Ui) {
         if let Some(c) = h.clip.filter(|c| h.trans.is_none() && !a.ui.sel.contains(&c.id)) {
             a.pick([c.id.clone()]);
         }
-        match h.lane.and_then(|l| l.2) {
-            Some(d) if a.ui.keys.contains(&d) => {}
-            Some(d) => a.ui.keys = vec![d],
+        match h.lane.map(|l| l.2).filter(|l| !l.is_empty()) {
+            Some(d) if d.iter().any(|d| a.ui.keys.contains(d)) => {}
+            Some(d) => a.ui.keys = d,
             None => a.ui.keys.clear(),
         }
     }
@@ -1768,7 +1837,7 @@ pub fn show(a: &mut App, ui: &mut Ui) {
             }
         } else if st.drag.is_none() && resp.hovered() {
             let h = hit(a, &v, &rows, p);
-            if h.lane.as_ref().is_some_and(|l| l.2.is_some()) {
+            if h.lane.as_ref().is_some_and(|l| !l.2.is_empty()) {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             } else {
                 ui.ctx().set_cursor_icon(match (a.ui.tool, &h.trans, h.zone) {
@@ -1795,9 +1864,33 @@ pub fn show(a: &mut App, ui: &mut Ui) {
     draw(a, ui, &v, &rows, &st, g);
     let side = Rect::from_min_max(all.min, pos2(r.left(), all.bottom()));
     ui.painter().rect_filled(side, 0.0, PANEL);
-    heads(a, ui, side.with_min_y(all.top() + RULER), &rows, v.sy);
+    if graphic {
+        let l: Vec<_> = rows.list.iter().map(|r| (r.t.clone(), r.y, r.full())).collect();
+        super::layers::heads(a, ui, side.with_min_y(all.top() + RULER), &l, v.sy);
+    } else {
+        heads(a, ui, side.with_min_y(all.top() + RULER), &rows, v.sy);
+    }
     ui.painter().rect_filled(side.with_max_y(all.top() + RULER), 0.0, PANEL);
     clock(a, ui, side.with_max_y(all.top() + RULER), &mut st);
+    if graphic {
+        super::layers::titles(ui, side.with_max_y(all.top() + RULER));
+        // The edge between the list and the time can be dragged.
+        let e = ui.interact(
+            Rect::from_x_y_ranges(r.left() - 4.0..=r.left() + 1.0, all.y_range()),
+            ui.scope_id().with("list edge"),
+            Sense::drag(),
+        );
+        if e.dragged()
+            && let Some(p) = e.interact_pointer_pos()
+        {
+            a.prefs.layers = p.x - all.left();
+        }
+        if e.drag_stopped() {
+            a.prefs.layers = super::layers::width(a, all.width());
+            a.prefs.save();
+        }
+        e.on_hover_cursor(CursorIcon::ResizeColumn);
+    }
     scroll_bar(a, ui, Rect::from_min_max(pos2(r.left(), r.bottom()), pos2(r.right(), all.bottom())));
     // Two values live under the same id: this one, and the place on screen.
     ui.data_mut(|d| d.insert_temp(state_id(), st));
@@ -1811,16 +1904,17 @@ fn double(a: &mut App, v: &View, rows: &Rows, p: Pos2) {
         return;
     }
     let Some(c) = h.clip else { return };
-    if let Some((_, spot, dot)) = h.lane {
-        if let (Some(s), None) = (spot, dot)
+    if let Some((_, spots, dots)) = h.lane {
+        if let (Some(s), true) = (spots.first(), dots.is_empty())
             && !rows.list[h.row.unwrap()].t.locked
         {
-            a.add_key(&c, &s, h.f.round() as i64 - c.start, None);
+            a.add_key(&c, s, h.f.round() as i64 - c.start, None);
         }
         return;
     }
     if let Some(m) = a.doc.p.media_of(&c).cloned() {
         match &m.sequence_id {
+            _ if m.comp.is_some() => a.edit_graphic(&m.path),
             Some(q) if m.kind == MediaKind::Sequence => a.open_seq(q),
             _ => a.open_source(&m.id),
         }

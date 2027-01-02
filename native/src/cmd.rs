@@ -6,8 +6,11 @@ use crate::looks;
 use crate::model::*;
 use crate::ops::*;
 use crate::prefs::{self, Saved};
+use crate::suite;
 use crate::ui::desk::Panel;
+use crate::ui::draw::Draw;
 use crate::ui::kit::Path as Setting;
+use crate::ui::layers::Reveal;
 use crate::ui::nodes::Join;
 use crate::work::Ask as _;
 use crate::work::Task;
@@ -50,6 +53,7 @@ impl App {
         self.ui.sel = l.into_iter().collect();
         self.ui.sel_trans = None;
         self.ui.keys.clear();
+        self.ui.draw.part = None;
         (self.ui.typing, self.ui.letters) = (None, None);
     }
     /// Selects clips together with the sound or picture that belongs to them.
@@ -180,6 +184,17 @@ impl App {
         }
         self.seek(if end { self.seq().duration() } else { 0 });
     }
+    fn to_key(&mut self, dir: i64) {
+        let (f, ids) = (self.playhead(), self.sel());
+        let l = self.seq().clips().filter(|c| ids.is_empty() || ids.contains(&c.id));
+        let l = l.flat_map(|c| {
+            anim::moving(c).into_iter().flat_map(|s| s.get(c).map_or(vec![], |p| p.keys().to_vec())).map(|k| c.start + k.t.round() as i64)
+        });
+        let to = if dir > 0 { l.filter(|x| *x > f).min() } else { l.filter(|x| *x < f).max() };
+        if let Some(t) = to {
+            self.seek(t);
+        }
+    }
     fn nav(&mut self, dir: i64) {
         let (f, s) = (self.playhead(), self.seq());
         let edges =
@@ -226,7 +241,11 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        self.edit_seq(if ripple { "Ripple delete" } else { "Delete" }, |s| s.remove(&ids, ripple));
+        let f = self.playhead();
+        self.edit_seq(if ripple { "Ripple delete" } else { "Delete" }, |s| {
+            s.release(&ids, f);
+            s.remove(&ids, ripple && !s.graphic)
+        });
         self.set_sel([]);
     }
     pub fn delete_media(&mut self) {
@@ -428,12 +447,19 @@ impl App {
         let Some(at) = l.iter().map(|x| x.0.start).min() else { return };
         self.copied = Some(Copied { clips: l, at });
         // Windows only reports pasting when there is something to paste.
-        self.ctx.copy_text("Motion Picture Pro clips".into());
+        self.ctx.copy_text(format!("{} clips", suite::me().name()));
+        self.offer();
         if cut {
             self.delete(false);
         }
     }
     pub fn paste(&mut self, insert: bool) {
+        if let Some(b) = self.take_offer() {
+            if let Some(t) = b.clips {
+                return self.add_packed("Paste", t);
+            }
+            self.copied_keys = b.keys;
+        }
         if !self.copied_keys.is_empty() {
             return self.paste_keys();
         }
@@ -444,8 +470,18 @@ impl App {
             if insert {
                 s.insert_gap(f, len);
             }
-            let (mut links, mut out) = (HashMap::new(), vec![]);
+            let (mut links, mut out, mut names) = (HashMap::new(), vec![], HashMap::new());
             for (c, kind, track) in &clips {
+                if s.graphic {
+                    // Layers land on top, at the time they had.
+                    let mut n = c.copy();
+                    n.link_id = n.link_id.map(|l| links.entry(l).or_insert_with(uid).clone());
+                    names.insert(c.id.clone(), n.id.clone());
+                    out.push(n.id.clone());
+                    let t = s.add_track(*kind);
+                    s.track_mut(&t).unwrap().clips.push(Arc::new(n));
+                    continue;
+                }
                 let i = match s.tracks.get(*track) {
                     Some(t) if t.kind == *kind => Some(*track),
                     _ => s.tracks.iter().position(|t| t.kind == *kind && !t.locked),
@@ -466,12 +502,15 @@ impl App {
                 t.clips.push(Arc::new(n));
                 t.sort();
             }
+            s.regroup(&names);
             s.heal_links();
             s.tidy();
             out
         });
         self.set_sel(out);
-        self.seek(f + len);
+        if !self.seq().graphic {
+            self.seek(f + len);
+        }
     }
     pub fn has_attrs(&self) -> bool {
         self.copied.is_some() && self.copied_keys.is_empty()
@@ -506,7 +545,8 @@ impl App {
         let (ids, s) = (self.sel(), self.seq());
         let l: Vec<_> = s.clips().filter(|c| ids.contains(&c.id)).collect();
         let (Some(a), Some(b)) = (l.iter().map(|c| c.start).min(), l.iter().map(|c| c.end()).max()) else { return };
-        let out = self.edit_seq("Duplicate", |s| s.move_clips(&ids, b - a, 0, 0, true));
+        let by = if s.graphic { 0 } else { b - a };
+        let out = self.edit_seq("Duplicate", |s| s.move_clips(&ids, by, 0, 0, true));
         self.set_sel(out);
     }
     pub fn link(&mut self, on: bool) {
@@ -516,7 +556,8 @@ impl App {
     pub fn nest(&mut self) {
         let ids = self.sel();
         if !ids.is_empty() {
-            let name = format!("Nest {}", self.doc.p.seq_order.len());
+            let n = self.doc.p.seq_order.len();
+            let name = if suite::graphics() { format!("Composition {}", n + 1) } else { format!("Nest {n}") };
             self.doc.edit("Nest clips", false, |p| _ = p.nest(&ids, &name));
             self.set_sel([]);
         }
@@ -573,6 +614,7 @@ impl App {
             ClipKind::Text => ("Title", "title"),
             ClipKind::Solid => ("Solid color", "solid"),
             ClipKind::Adjustment => ("Adjustment layer", "adjustment"),
+            ClipKind::Null => ("Null", "null"),
             _ => ("Shape", "shape"),
         };
         let mut c = like.unwrap_or_else(|| Clip {
@@ -583,7 +625,11 @@ impl App {
             ..Clip::new(kind, 0, 1)
         });
         (c.id, c.start) = (uid(), at);
-        if c.dur <= 1 {
+        if self.seq().graphic {
+            // A layer stays to the end, or is there all the time.
+            (c.start, c.dur) =
+                if at > 0 && at < self.seq().duration() { (at, self.seq().duration() - at) } else { (0, self.seq().duration()) };
+        } else if c.dur <= 1 {
             c.dur = dur;
         }
         let (a, b) = (at, at + c.dur);
@@ -671,7 +717,8 @@ impl App {
             return self.say("Keyframes of the speed cannot be copied. Use a ready-made speed ramp instead");
         }
         self.copied_keys = l;
-        self.ctx.copy_text("Motion Picture Pro keyframes".into());
+        self.ctx.copy_text(format!("{} keyframes", suite::me().name()));
+        self.offer();
         if cut {
             self.delete_keys();
         }
@@ -715,6 +762,10 @@ impl App {
     }
     /// Shows the keyframe rows of the track that a clip is on.
     pub fn open_lanes(&mut self, clip: &Id) {
+        if self.seq().graphic {
+            self.ui.layers.open.entry(clip.clone()).or_insert(Reveal::Moving);
+            return;
+        }
         if let Some((t, _)) = self.seq().find(clip) {
             let id = self.seq().tracks[t].id.clone();
             self.ui.lanes.insert(id);
@@ -722,6 +773,9 @@ impl App {
     }
     /// Shows or hides the rows for the selected clips, or for everything that has keyframes.
     pub fn toggle_lanes(&mut self) {
+        if self.seq().graphic {
+            return self.reveal_lines(Reveal::Moving);
+        }
         let (s, sel) = (self.seq().clone(), self.sel());
         if sel.is_empty() && !self.ui.lanes.is_empty() {
             return self.ui.lanes.clear();
@@ -968,19 +1022,19 @@ impl App {
         if let Some(f) = self.doc.path.clone().filter(|_| !other) {
             return self.save_to(f, then);
         }
-        let name = format!("{}.mppro", self.doc.p.name);
+        let name = format!("{}.{}", self.doc.p.name, suite::me().ext());
         self.work.aside(
             move || {
                 let d = rfd::FileDialog::new()
                     .set_title("Save project")
                     .set_file_name(name)
-                    .add_filter("Motion Picture Pro project", &["mppro"]);
+                    .add_filter(suite::me().work(), &[suite::me().ext()]);
                 d.ask_save().map(|p| p.to_string_lossy().into_owned())
             },
             |a, f| {
                 if let Some(f) = f {
                     let name = short(&f);
-                    let name = name.strip_suffix(".mppro").or(name.strip_suffix(".rwproj")).unwrap_or(name).to_string();
+                    let name = suite::bare(name).to_string();
                     Arc::make_mut(&mut a.doc.p).name = name;
                     a.save_to(f, then);
                 }
@@ -1018,7 +1072,7 @@ impl App {
         self.guard(|a| {
             a.work.aside(
                 || {
-                    let d = rfd::FileDialog::new().set_title("Open project").add_filter("Motion Picture Pro project", &["mppro", "rwproj"]);
+                    let d = rfd::FileDialog::new().set_title("Open project").add_filter(suite::me().work(), suite::me().opens());
                     d.ask_file().map(|p| p.to_string_lossy().into_owned())
                 },
                 |a, f| {
@@ -1070,7 +1124,7 @@ impl App {
     }
     pub fn create_project(&mut self) {
         self.guard(|a| {
-            a.load(Project::new("Untitled"));
+            a.load(Project::start("Untitled"));
             prefs::autosave_done();
             a.ui.dialog = Some(Dialog::Welcome);
         });
@@ -1149,14 +1203,59 @@ cmds! {
         "renderPv" "Render previews" ["Enter"] |a| a.render_previews(crate::previews::What::Usual);
     }
     "Tools": {
-        "select" "Selection tool" ["V"] |a| a.ui.tool = Tool::Select;
+        "select" "Selection tool" ["V"] |a| (a.ui.tool, a.ui.draw.tool) = (Tool::Select, None);
         "razor" "Razor tool" ["C"] |a| a.ui.tool = Tool::Razor;
         "ripple" "Ripple trim tool" ["B"] |a| a.ui.tool = Tool::Ripple;
         "roll" "Roll trim tool" ["N"] |a| a.ui.tool = Tool::Roll;
         "slip" "Slip tool" ["Y"] |a| a.ui.tool = Tool::Slip;
         "slide" "Slide tool" ["U"] |a| a.ui.tool = Tool::Slide;
-        "hand" "Hand tool" ["H"] |a| a.ui.tool = Tool::Hand;
+        "hand" "Hand tool" ["H"] |a| (a.ui.tool, a.ui.draw.tool) = (Tool::Hand, None);
         "trackfwd" "Select forward tool" ["A"] |a| a.ui.tool = Tool::Forward;
+    }
+    "Drawing": {
+        "drawRect" "Draw rectangle" [] |a| a.draw(Draw::Rect);
+        "drawEllipse" "Draw ellipse" [] |a| a.draw(Draw::Ellipse);
+        "drawPolygon" "Draw polygon" [] |a| a.draw(Draw::Polygon);
+        "drawStar" "Draw star" [] |a| a.draw(Draw::Star);
+        "drawPen" "Pen" [] |a| a.draw(Draw::Pen);
+        "drawText" "Write text" [] |a| a.draw(Draw::Text);
+    }
+    "Graphics": {
+        "newGraphic" "New graphic" [] |a| a.new_graphic();
+        "toGraphic" "Turn clips into a graphic" [] |a| a.into_graphic();
+        "editGraphic" "Edit graphic" ["Ctrl+Shift+G"] |a| a.edit_chosen();
+    }
+    "Layers": {
+        "splitLayer" "Split layer at playhead" [] |a| a.split(false);
+        "layerIn" "Move start to playhead" [] |a| a.to_playhead(Edge::In, false);
+        "layerOut" "Move end to playhead" [] |a| a.to_playhead(Edge::Out, false);
+        "layerTrimIn" "Trim start to playhead" [] |a| a.to_playhead(Edge::In, true);
+        "layerTrimOut" "Trim end to playhead" [] |a| a.to_playhead(Edge::Out, true);
+        "layerUp" "Move up" [] |a| a.restack(true, false);
+        "layerDown" "Move down" [] |a| a.restack(false, false);
+        "layerTop" "Move to the top" [] |a| a.restack(true, true);
+        "layerBottom" "Move to the bottom" [] |a| a.restack(false, true);
+        "center" "Center in frame" [] |a| a.center();
+        "addSolid" "Add solid color" [] |a| _ = a.add_made(ClipKind::Solid, None, 0, None);
+        "addNull" "Add null" [] |a| a.add_null();
+        "addAdjust" "Add adjustment layer" [] |a| _ = a.add_made(ClipKind::Adjustment, None, 0, None);
+        "showPlace" "Show position" [] |a| a.reveal_lines(Reveal::Only(vec![anim::X]));
+        "showScale" "Show scale" [] |a| a.reveal_lines(Reveal::Only(vec![anim::SCALE]));
+        "showTurn" "Show rotation" [] |a| a.reveal_lines(Reveal::Only(vec![anim::ROTATION]));
+        "showSeen" "Show opacity" [] |a| a.reveal_lines(Reveal::Only(vec![anim::OPACITY]));
+        "showPivot" "Show pivot" [] |a| a.reveal_lines(Reveal::Only(vec![8]));
+        "showMoving" "Show keyframes" [] |a| a.reveal_lines(Reveal::Moving);
+        "showFx" "Show effects" [] |a| a.reveal_lines(Reveal::Effects);
+        "showMasks" "Show masks" [] |a| a.reveal_lines(Reveal::Masks);
+        "prevKey" "Previous keyframe" [] |a| a.to_key(-1);
+        "nextKey" "Next keyframe" [] |a| a.to_key(1);
+        "easeKeys" "Ease keyframes" [] |a| a.ease_keys(Way::Ease);
+        "compSettings" "Composition settings" [] |a| {
+            let id = a.doc.p.active.clone();
+            a.open_sequence(Some(id));
+        };
+        "newComp" "New composition" [] |a| a.open_sequence(None);
+        "grid" "Transparency grid" [] |a| a.ui.grid ^= true;
     }
     "Editing": {
         "split" "Split at playhead" ["Ctrl+K", "S"] |a| a.split(false);
@@ -1262,6 +1361,115 @@ cmds! {
         "cam9" "Cut to camera angle 9" ["9"] |a| a.switch_angle(8);
     }
 }
+/// Shortcuts of Motion Graphics Pro that differ from those of the editor. People who switch from other programs know them.
+const GRAPHICS: &[(&str, &[&str])] = &[
+    ("select", &["V"]),
+    ("hand", &["H"]),
+    ("drawRect", &["Q"]),
+    ("drawPen", &["G"]),
+    ("drawText", &["Ctrl+T"]),
+    ("splitLayer", &["Ctrl+Shift+D"]),
+    ("dup", &["Ctrl+D"]),
+    ("nest", &["Ctrl+Shift+C"]),
+    ("layerIn", &["["]),
+    ("layerOut", &["]"]),
+    ("layerTrimIn", &["Alt+["]),
+    ("layerTrimOut", &["Alt+]"]),
+    ("layerUp", &["Ctrl+]"]),
+    ("layerDown", &["Ctrl+["]),
+    ("layerTop", &["Ctrl+Shift+]"]),
+    ("layerBottom", &["Ctrl+Shift+["]),
+    ("center", &["Ctrl+Home"]),
+    ("addSolid", &["Ctrl+Y"]),
+    ("redo", &["Ctrl+Shift+Z"]),
+    ("addNull", &["Ctrl+Alt+Shift+Y"]),
+    ("addAdjust", &["Ctrl+Alt+Y"]),
+    ("showPlace", &["P"]),
+    ("showScale", &["S"]),
+    ("showTurn", &["R"]),
+    ("showSeen", &["T"]),
+    ("showPivot", &["A"]),
+    ("showMoving", &["U"]),
+    ("showFx", &["E"]),
+    ("showMasks", &["M"]),
+    ("prevKey", &["J"]),
+    ("nextKey", &["K"]),
+    ("easeKeys", &["F9"]),
+    ("graph", &["Shift+F3"]),
+    ("compSettings", &["Ctrl+K"]),
+    ("newComp", &["Ctrl+N"]),
+    ("new", &["Ctrl+Alt+N"]),
+    ("in", &["B"]),
+    ("out", &["N"]),
+    ("marker", &["*", "Shift+8"]),
+    ("back1", &["PageUp", "Left"]),
+    ("fwd1", &["PageDown", "Right"]),
+    ("back10", &["Shift+PageUp", "Shift+Left"]),
+    ("fwd10", &["Shift+PageDown", "Shift+Right"]),
+    ("export", &["Ctrl+M"]),
+    ("grid", &["Shift+G"]),
+    ("zfit", &["\\"]),
+];
+/// Commands for cutting films. A graphic has no use for them.
+const FILM: &[&str] = &[
+    "jklJ",
+    "jklK",
+    "jklL",
+    "razor",
+    "ripple",
+    "roll",
+    "slip",
+    "slide",
+    "trackfwd",
+    "split",
+    "splitAll",
+    "rdelete",
+    "trimIn",
+    "trimOut",
+    "insert",
+    "overwrite",
+    "extract",
+    "lift",
+    "transition",
+    "freeze",
+    "link",
+    "keyRows",
+    "match",
+    "title",
+    "pasteIns",
+    "wAudio",
+    "wCap",
+    "cam1",
+    "cam2",
+    "cam3",
+    "cam4",
+    "cam5",
+    "cam6",
+    "cam7",
+    "cam8",
+    "cam9",
+    "goto",
+];
+impl Cmd {
+    /// The shortcuts that it has in this program when nobody changed them.
+    pub fn usual(&self) -> &'static [&'static str] {
+        self.keys_in(suite::me())
+    }
+    pub fn keys_in(&self, p: suite::Program) -> &'static [&'static str] {
+        match GRAPHICS.iter().find(|g| g.0 == self.id) {
+            Some(g) if p == suite::Program::Graphics => g.1,
+            _ if p == suite::Program::Graphics && !self.fits(p) => &[],
+            _ => self.keys,
+        }
+    }
+    /// Is it of any use in this program?
+    pub fn fits(&self, p: suite::Program) -> bool {
+        match p {
+            suite::Program::Graphics => !FILM.contains(&self.id) && self.group != "Graphics",
+            suite::Program::Picture => !matches!(self.group, "Drawing" | "Layers"),
+        }
+    }
+}
 pub fn command(id: &str) -> &'static Cmd {
     COMMANDS.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no command {id}"))
 }
@@ -1350,7 +1558,7 @@ impl App {
         }
     }
     pub fn keys_of(&self, id: &str) -> Vec<String> {
-        self.prefs.keys.get(id).cloned().unwrap_or_else(|| command(id).keys.iter().map(|k| k.to_string()).collect())
+        self.prefs.keys.get(id).cloned().unwrap_or_else(|| command(id).usual().iter().map(|k| k.to_string()).collect())
     }
     /// The shortcut in brackets, for hints.
     pub fn hint(&self, text: &str, id: &str) -> String {
@@ -1363,7 +1571,7 @@ impl App {
         let typing = self.ctx.egui_wants_keyboard_input();
         let focus = self.ctx.memory(|m| m.focused().is_some());
         for (k, repeat) in pressed(&self.ctx) {
-            let Some(c) = COMMANDS.iter().find(|c| self.keys_of(c.id).contains(&k)) else { continue };
+            let Some(c) = COMMANDS.iter().filter(|c| c.fits(suite::me())).find(|c| self.keys_of(c.id).contains(&k)) else { continue };
             let always = matches!(k.as_str(), "Ctrl+S" | "Ctrl+O" | "Ctrl+E" | "Ctrl+M" | "Ctrl+I" | "F11" | "Shift+F11" | "F1");
             if typing && !always || focus && matches!(k.as_str(), "Enter" | "Space" | "Escape") && !typing && k != "Space" {
                 continue;

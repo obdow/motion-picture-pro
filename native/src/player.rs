@@ -606,7 +606,7 @@ fn draw_loop(
         }
         let t = Instant::now();
         let pic = r.frame(&v.project, &v.seq, d.frame, v.size.0, v.size.1, &d.got, &v.opts, Which::All);
-        r.finish(&pic, &slot.tex, &v.seq.bg, v.seq.hdr, false);
+        r.finish(&pic, &slot.tex, &v.seq.bg, v.seq.hdr, v.opts.grid);
         // Reading the picture back takes a moment, so while playing it happens a few times per second.
         let sample = v.sample && (d.still || sampled.elapsed() > Duration::from_millis(120));
         if sample {

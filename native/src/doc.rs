@@ -35,6 +35,7 @@ impl Doc {
     pub fn edit<R>(&mut self, label: &str, merge: bool, f: impl FnOnce(&mut Project) -> R) -> R {
         let mut next = self.p.clone();
         let r = f(Arc::make_mut(&mut next));
+        Arc::make_mut(&mut next).settle();
         if same(&next, &self.p) {
             return r;
         }
@@ -81,6 +82,7 @@ impl Doc {
     }
     pub fn commit(&mut self) {
         if let Some((label, b)) = self.base.take() {
+            Arc::make_mut(&mut self.p).settle();
             if !same(&b, &self.p) {
                 self.push(&label, b);
             }
@@ -106,6 +108,15 @@ impl Doc {
             Arc::make_mut(b).media.insert(id.into(), n);
         }
     }
+    /// A graphic was changed in its own program. Not a step that can be undone either.
+    pub fn graphic(&mut self, id: &Id, g: &crate::graphic::Graft) {
+        Arc::make_mut(&mut self.p).take_graphic(id, g.clone());
+        if let Some((_, b)) = &mut self.base
+            && b.media.contains_key(id)
+        {
+            Arc::make_mut(b).take_graphic(id, g.clone());
+        }
+    }
     /// Facts about files stay as they are now when stepping through history.
     fn with_facts(to: &Arc<Project>, now: &Project) -> Arc<Project> {
         let mut to = to.clone();
@@ -124,7 +135,16 @@ impl Doc {
                 input_lut: old.input_lut.clone(),
                 ..(**cur).clone()
             };
-            Arc::make_mut(&mut to).media.insert(id, Arc::new(m));
+            let changed = cur.comp.is_some() && cur.owner.is_none() && (cur.mtime, cur.size) != (old.mtime, old.size);
+            let p = Arc::make_mut(&mut to);
+            p.media.insert(id.clone(), Arc::new(m));
+            if changed {
+                // What is in a graphic is decided in its file, not here.
+                p.drop_graphic(&id);
+                let own = |o: &Option<Id>| o.as_ref() == Some(&id);
+                p.media.extend(now.media.iter().filter(|x| own(&x.1.owner)).map(|(k, v)| (k.clone(), v.clone())));
+                p.sequences.extend(now.sequences.iter().filter(|x| own(&x.1.owner)).map(|(k, v)| (k.clone(), v.clone())));
+            }
         }
         to
     }
