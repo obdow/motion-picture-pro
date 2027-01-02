@@ -36,6 +36,23 @@ $own = (Get-ItemProperty 'HKCU:\Software\Classes\.mgpro').'(default)'
 if ($own -ne 'MotionGraphicsPro.Project') { Write-Host "FAIL Graphics open with: $own"; $script:bad++ }
 Write-Host 'ok   The installer ran'
 
+# People can leave out one of the programs. What they chose has to stay that way in an update.
+function Choice($name, [string[]]$with, $picture, $design) {
+  Start-Process $setup.FullName -ArgumentList $with -Wait
+  $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MotionPicturePro'
+  $links = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+  $is = @((Test-Path $exe), (Test-Path "$links\Motion Picture Pro.lnk"), (Test-Path 'HKCU:\Software\Classes\MotionPicturePro.Project'),
+    (Test-Path $graphics), (Test-Path "$links\Motion Graphics Pro.lnk"), (Test-Path 'HKCU:\Software\Classes\MotionGraphicsPro.Project'))
+  $ok = -not (Compare-Object $is @($picture, $picture, $picture, $design, $design, $design) -SyncWindow 0) -and (Test-Path "$dir\avcodec-62.dll")
+  if (-not $ok) { $script:bad++ }
+  Write-Host ("{0} {1}: {2}, {3}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name, $key.DisplayName, ($is -join ' '))
+}
+Choice 'Only the editor' @('/S', '/APPS=picture') $true $false
+Choice 'An update leaves the other one out' @('/S', '/UPDATE') $true $false
+Choice 'Only Motion Graphics Pro' @('/S', '/APPS=graphics') $false $true
+Try-It 'Motion Graphics Pro without the editor' 3 @('--selftest') $fine $null $graphics
+Choice 'Both again' @('/S', '/APPS=both') $true $true
+
 # The guide has to open in a browser, not in the file explorer.
 Try-It 'Opens the guide' 1 @('--guide') {
   param($o)

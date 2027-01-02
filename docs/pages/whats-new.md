@@ -4,6 +4,7 @@
 **A second program: Motion Graphics Pro**
 
 - [Make titles, logos and name banners](#graphics) from layers, shapes, text, pictures and video. It looks like the editor, has its own icon, and comes with the same installer
+- [Install both apps or only one](#install--install-only-one-of-them). The installer asks, and updates keep your choice
 - [Use a graphic in the editor](#graphics-editor) without exporting it. Save a change in Motion Graphics Pro, and the editor shows it
 - [Turn clips into a graphic](#graphics-editor--turn-clips-into-a-graphic), and copy clips, layers and keyframes from one program to the other
 - [Draw shapes](#graphics-shapes) that stay sharp at any size, draw themselves, repeat, or change into other forms

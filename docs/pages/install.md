@@ -14,7 +14,16 @@ An NVIDIA, AMD or Intel graphics chip also speeds up export. You don't need one:
 
 1. Run `Motion-Picture-Pro-Setup` and follow the steps. It installs for your Windows account only, so it doesn't ask for an administrator password.
 2. Windows may show a blue **Windows protected your PC** message, because the installer isn't signed. Check that you got the file from a source you trust, then choose **More info** and **Run anyway**.
-3. Open Motion Picture Pro from the Start menu or the desktop.
+3. Choose your apps: **Motion Picture Pro**, the video editor, **Motion Graphics Pro** for titles and logos, or both.
+4. Open them from the Start menu or the desktop.
+
+### Install only one of them
+
+Each app works without the other. Leaving one out saves little space, because they share most of their files.
+
+- **Only the editor:** it shows and exports finished graphics, but you need Motion Graphics Pro to make or change them.
+- **Change your mind:** run the installer again and tick what you want. An app that isn't ticked is removed. Your projects and settings stay.
+- **Updates** keep your choice.
 
 ## Update
 
@@ -41,7 +50,7 @@ Version 2 takes the place of version 1. The installer removes the old program, a
 
 ## Uninstall
 
-Use **Settings > Apps** in Windows. Your projects, recordings and settings are kept. To remove the settings and cache too, delete the folder `%APPDATA%\Motion Picture Pro 2`.
+Use **Settings > Apps** in Windows. That removes both apps. To remove only one, [run the installer again](#install--install-only-one-of-them). Your projects, recordings and settings are kept. To remove the settings and cache too, delete the folder `%APPDATA%\Motion Picture Pro 2`.
 
 :::warn
 Clearing the cache or deleting that folder also deletes finished background cut-outs and stabilized or smoothed clips. Projects that use them need those steps done again.

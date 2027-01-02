@@ -1,6 +1,8 @@
 # Graphics in the editor
 Use a graphic in Motion Picture Pro without exporting it. When you save a change in Motion Graphics Pro, the editor shows it right away.
 
+Both apps have to be installed for this. If Motion Graphics Pro is missing, [run the installer again](#install--install-only-one-of-them) and tick it.
+
 ## Make one from the editor
 
 Choose {m:Clip > New graphic…} and give it a name. Motion Graphics Pro opens with an empty graphic in the size of your sequence. It's already on the timeline, at the playhead, with a transparent background.

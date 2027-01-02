@@ -160,9 +160,17 @@ impl App {
         if !Path::new(f).exists() {
             return self.error("The file of this graphic is missing. Use Replace file… in the media panel to find it");
         }
-        if !call(f) && !suite::launch(Program::Graphics, f) {
-            self.error("Motion Graphics Pro could not be started. Install the app again to repair it");
+        if self.has_graphics() && !call(f) && !suite::launch(Program::Graphics, f) {
+            self.error("Motion Graphics Pro could not be started. Run the installer again to repair it");
         }
+    }
+    /// People can leave out Motion Graphics Pro when they install the editor. Says so when it is needed.
+    fn has_graphics(&mut self) -> bool {
+        let there = Program::Graphics.exe().is_some();
+        if !there {
+            self.error("Motion Graphics Pro isn't installed. Run the installer again and tick it");
+        }
+        there
     }
     pub fn split_shapes(&mut self, id: &Id) {
         let l = self.edit_seq("Split shapes into layers", |s| s.split_shapes(id));
@@ -231,6 +239,9 @@ impl App {
     }
     /// An empty graphic in the size of this sequence, at the playhead.
     pub fn new_graphic(&mut self) {
+        if !self.has_graphics() {
+            return;
+        }
         self.ask_graphic("New graphic", "Graphic", |a, f| {
             let s = a.seq();
             let n = bare(&f).to_string();
@@ -255,6 +266,9 @@ impl App {
         let sel = self.sel();
         if sel.is_empty() {
             return self.say("Select the clips for the graphic first");
+        }
+        if !self.has_graphics() {
+            return;
         }
         self.ask_graphic("Turn clips into a graphic", "Graphic", move |a, f| {
             let n = bare(&f).to_string();

@@ -1,5 +1,5 @@
 # Your first graphic
-Motion Graphics Pro makes titles, logos, name banners and everything else that moves. It's a program of its own, installs together with Motion Picture Pro, and looks and works like it.
+Motion Graphics Pro makes titles, logos, name banners and everything else that moves. It's a program of its own, comes with the same installer as Motion Picture Pro, and looks and works like it.
 
 A graphic is a stack of **layers**: shapes, text, pictures and video. The upper ones cover the lower ones. Each has settings that can change over time. If you know After Effects, you'll feel at home: many shortcuts are the same, and [there's a list of what is called what](#graphics-shortcuts--coming-from-after-effects).
 
